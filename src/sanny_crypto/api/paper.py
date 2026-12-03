@@ -9,6 +9,7 @@ from sanny_crypto.paper.models import (
     PaperEntryRequest,
     PaperExecutionOutcome,
     PaperManageResponse,
+    PaperPerformanceReport,
     PaperPortfolioResponse,
     PaperSchedulerStatus,
 )
@@ -68,3 +69,17 @@ async def manage_paper_positions(request: Request) -> PaperManageResponse:
 async def get_paper_scheduler_status(request: Request) -> PaperSchedulerStatus:
     """Return local scheduler health and shared database lease ownership."""
     return await request.app.state.paper_position_scheduler.status()
+
+
+
+@router.get("/performance", response_model=PaperPerformanceReport)
+async def get_paper_performance(request: Request) -> PaperPerformanceReport:
+    """Return ledger-derived paper performance using fresh ticker marks for open positions."""
+    try:
+        return await request.app.state.paper_performance_service.get_report(
+            now_ms=int(__import__("time").time() * 1000)
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=503, detail="Paper account is not initialized.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
