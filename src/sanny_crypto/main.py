@@ -35,6 +35,7 @@ from sanny_crypto.news.feeds import NewsFeedClient
 from sanny_crypto.news.service import NewsIntelligenceService, parse_sources
 from sanny_crypto.news.storage import SQLAlchemyNewsRepository
 from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
+from sanny_crypto.paper.execution import PaperExecutionSimulator
 from sanny_crypto.risk.engine import PortfolioRiskEngine
 from sanny_crypto.selection.engine import WalkForwardSelectionEngine
 from sanny_crypto.selection.service import WalkForwardSelectionService
@@ -71,6 +72,10 @@ async def lifespan(application: FastAPI):
     application.state.bitbank_catalog_client = catalog_client
     application.state.market_event_repository = repository
     application.state.paper_ledger_repository = paper_repository
+    application.state.paper_execution_simulator = PaperExecutionSimulator(
+        maximum_book_age_seconds=settings.microstructure_maximum_book_age_seconds,
+        maximum_slippage_bps=settings.microstructure_maximum_slippage_bps,
+    )
     application.state.market_data_processor = processor
     application.state.technical_analysis_service = TechnicalAnalysisService(repository)
     application.state.market_intelligence_service = MarketIntelligenceService(repository)

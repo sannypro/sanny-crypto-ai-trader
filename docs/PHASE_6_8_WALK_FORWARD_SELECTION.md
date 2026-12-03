@@ -100,3 +100,10 @@ Alternatively, enable the Bitbank public stream for the selected pairs and verif
 The paper ledger is initialized with a configurable virtual JPY balance (PAPER_INITIAL_CASH_JPY, default 100,000 JPY). It persists accounts, market-fill orders, individual fills, open spot positions and signed cash-ledger entries. A BUY debits notional plus fee and adds the fee to position cost basis. A SELL credits proceeds net of fee and realizes P&L against the fee-inclusive average entry cost. Order, fill, position, account balance and ledger updates are written in one database transaction. An idempotency key prevents a repeated paper fill from changing cash or quantity twice; reusing a key with a different fill is rejected.
 
 GET /api/v1/paper/portfolio is read-only. This foundation does not yet generate paper orders from strategy signals, simulate order-book execution, schedule forward tests, or send any exchange order. The fill repository method is intended to be called only by a later paper execution service after market-data and risk validation. Reported virtual cash is not marked-to-market equity.
+
+
+## Order-book paper-fill simulation
+
+The internal PaperExecutionSimulator estimates a full marketable paper fill by walking the current visible ask levels for BUY or bid levels for SELL. It returns quantity-weighted average price, notional, fee, slippage versus the best executable top-of-book price, book age and each consumed price level. It fails closed on missing, stale or future-dated books, invalid/empty/locked/crossed depth, circuit-break depth flags, insufficient full-fill quantity or slippage above the configured bound.
+
+This is a snapshot simulation, not a guaranteed fill. It does not model queue priority, cancellations, network latency or intervening market movement. The simulator is internal and read-only: it cannot submit exchange orders and does not write to the paper ledger. The next integration stage must bind it to strategy approval, fresh news/market checks and portfolio risk before a simulated fill can be recorded.

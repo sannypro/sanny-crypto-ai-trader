@@ -82,3 +82,31 @@ class PaperPortfolioResponse(BaseModel):
         "Paper-only cash and fill ledger. Position market value is not marked to market. "
         "No exchange order is submitted and this snapshot is not a profit forecast."
     )
+
+
+class PaperExecutionLevelFill(BaseModel):
+    price: Decimal
+    quantity: Decimal
+    notional_jpy: Decimal
+
+
+class PaperExecutionResult(BaseModel):
+    pair: str
+    side: PaperSide
+    state: Literal["simulated_full_fill"] = "simulated_full_fill"
+    quantity: Decimal
+    average_fill_price: Decimal
+    notional_jpy: Decimal
+    fee_bps_per_side: Decimal
+    estimated_fee_jpy: Decimal
+    top_of_book_price: Decimal
+    slippage_bps: Decimal
+    book_timestamp_ms: int
+    book_age_seconds: Decimal
+    simulated_at_ms: int
+    levels_consumed: list[PaperExecutionLevelFill]
+    note: str = (
+        "Deterministic paper fill estimate from one public order-book snapshot. "
+        "No order was submitted; latency, queue priority, cancellations and market movement are not modeled."
+    )
+

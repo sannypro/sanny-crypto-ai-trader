@@ -66,3 +66,8 @@ After backfill, refresh today's 1m, 5m and 15m candles using GET /api/v1/market/
 The paper ledger provisions a virtual JPY account using PAPER_INITIAL_CASH_JPY (default 100,000 JPY), stores open positions, simulated market-fill records and an immutable cash-movement history, and exposes a read-only portfolio snapshot at GET /api/v1/paper/portfolio. BUY fills debit notional plus fee; SELL fills credit notional less fee and realize P&L against fee-inclusive average entry cost. Fill recording is transactional and idempotent. Insufficient cash and overselling are rejected without partial writes.
 
 This phase adds the ledger foundation only. It does not create paper orders from market signals, estimate order-book fills, run a paper-forward scheduler, or send exchange orders. The fill-recording method is an internal repository boundary for the next paper execution stage. The reported account balance is virtual cash; position value is not marked to market.
+
+
+## Phase 6.8.2 — Order-book paper-fill simulator
+
+The internal PaperExecutionSimulator walks visible asks for BUY and bids for SELL, calculates a full-fill VWAP, fee and slippage against the top executable price, and rejects stale/future books, invalid or crossed books, circuit-break depth, insufficient displayed quantity and slippage above the configured limit. It is a deterministic snapshot model only. It does not account for queue priority, cancellations, latency or market movement, and it neither sends an exchange order nor writes a fill to the ledger.
