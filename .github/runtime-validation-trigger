@@ -1,1 +1,1 @@
-Runtime validation retry after DATABASE_URL update. Paper mode only.
+Runtime validation after DATABASE_URL format correction. Paper mode only.
