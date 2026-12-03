@@ -32,7 +32,7 @@ Each of the five OOS windows is evaluated with the strategy selected from its pr
 - effective profit factor at least 1.05;
 - a flash-crash stop-gap stress result with max drawdown no greater than 6% and return no worse than -2.5%.
 
-The pair/strategy can pass only when at least four of five folds pass, at least four folds have positive net return, at least 25 OOS trades exist in total, the same strategy is selected in at least 80% of training folds, compounded OOS return is positive, and aggregate OOS/stress drawdown limits pass.
+The pair/strategy can pass only when at least four of five folds pass, at least four folds have positive net return, at least 25 OOS trades exist in total, the same strategy is selected in 100% of training folds, compounded OOS return is positive, and aggregate OOS/stress drawdown limits pass.
 
 ## Market-wide endpoint
 
@@ -47,3 +47,8 @@ The scanner ranks live Bitbank JPY spot pairs by observable market-data quality.
 - The emergency kill switch and portfolio risk controls remain separate.
 - The thresholds are conservative engineering gates, not statistically optimized guarantees. A selector pass is permission to continue paper-forward validation only, never proof of profitability or zero future losses.
 - If no pair clears every gate, the only valid result is NO STRATEGY PASSED / NO TRADE.
+
+
+## Cross-pair selection and compute controls
+
+OOS results are used as qualification gates, not as a leaderboard. If multiple pairs pass, the selector uses their pre-validation Bitbank scanner rank (which measures live spread/liquidity/freshness) as the deterministic tie-breaker rather than selecting the highest OOS return. All five folds must select the identical strategy family (100% consistency); a strategy switch across folds means no selection. Rolling market-intelligence context is bounded to the latest 250 closed candles per timeframe; this covers the longest current EMA warm-up plus ADX/volatility/volume lookbacks while avoiding repeated full-history recalculation.

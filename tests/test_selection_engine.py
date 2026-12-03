@@ -155,3 +155,19 @@ def test_market_selector_never_names_winner_without_a_passing_candidate():
     assert result.status == "no_strategy_passed"
     assert result.selected_pair is None
     assert result.no_trade_recommendation is True
+
+
+def test_market_selector_uses_scanner_rank_not_best_oos_return():
+    selector_engine = selector()
+    lower_rank = selector_engine.evaluate_pair("eth_jpy", make_frames()).model_copy(
+        update={"scanner_rank": 2, "selection_score": Decimal("99")}
+    )
+    higher_rank = selector_engine.evaluate_pair("btc_jpy", make_frames()).model_copy(
+        update={"scanner_rank": 1, "selection_score": Decimal("1")}
+    )
+    result = selector_engine.select_market(
+        [lower_rank, higher_rank], generated_at_ms=1_800_000_000_000,
+        total_scanner_eligible_pairs=2,
+    )
+    assert result.selected_pair == "btc_jpy"
+    assert result.candidates[0].pair == "btc_jpy"

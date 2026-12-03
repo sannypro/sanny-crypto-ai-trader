@@ -23,6 +23,7 @@ ONE = Decimal("1")
 HUNDRED = Decimal("100")
 TEN_THOUSAND = Decimal("10000")
 INTERVAL_MS = {"1min": 60_000, "5min": 300_000, "15min": 900_000}
+INTELLIGENCE_CONTEXT_CANDLES = 250
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,15 @@ class ShortTermBacktestEngine:
         return (value / step).to_integral_value(rounding=ROUND_DOWN) * step
 
     @staticmethod
+    def _intelligence_context(
+        candles: Sequence[AnalysisCandle], end_index: int
+    ) -> Sequence[AnalysisCandle]:
+        """Bound rolling context; 250 bars covers EMA50/ADX14/volatility/volume warm-up."""
+        start = max(0, end_index + 1 - INTELLIGENCE_CONTEXT_CANDLES)
+        return candles[start : end_index + 1]
+
+
+    @staticmethod
     def _validate_frames(pair: str, frames: dict[str, Sequence[AnalysisCandle]]) -> None:
         for interval in ("1min", "5min", "15min"):
             candles = list(frames.get(interval, []))
@@ -131,9 +141,9 @@ class ShortTermBacktestEngine:
                 continue
 
             if idx5 not in intel_5m_cache:
-                intel_5m_cache[idx5] = self.intelligence.analyze(five[: idx5 + 1])
+                intel_5m_cache[idx5] = self.intelligence.analyze(self._intelligence_context(five, idx5))
             if idx15 not in intel_15m_cache:
-                intel_15m_cache[idx15] = self.intelligence.analyze(fifteen[: idx15 + 1])
+                intel_15m_cache[idx15] = self.intelligence.analyze(self._intelligence_context(fifteen, idx15))
             intel5 = intel_5m_cache[idx5]
             intel15 = intel_15m_cache[idx15]
             if intel5.market_regime != "bullish" or intel15.market_regime != "bullish":
@@ -144,7 +154,7 @@ class ShortTermBacktestEngine:
             if intel5.volatility_regime == "high" or intel15.volatility_regime == "high":
                 continue
 
-            one_intel = self.intelligence.analyze(one[: index + 1])
+            one_intel = self.intelligence.analyze(self._intelligence_context(one, index))
             if one_intel.volatility_regime == "high":
                 continue
             if strategy == "trend_pullback":

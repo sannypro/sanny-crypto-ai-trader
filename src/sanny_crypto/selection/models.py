@@ -32,6 +32,7 @@ class WalkForwardFold(BaseModel):
 
 class AssetStrategyCandidate(BaseModel):
     pair: str
+    scanner_rank: int | None = Field(default=None, ge=1)
     state: Literal["passed", "rejected", "insufficient_data"]
     selected_strategy: StrategyName | None = None
     folds_evaluated: int
@@ -61,6 +62,7 @@ class WalkForwardSelectionResponse(BaseModel):
     minimum_test_candles_1m: int = 240
     minimum_out_of_sample_folds: int = 5
     minimum_positive_out_of_sample_folds: int = 4
+    minimum_strategy_consistency_pct: Decimal = Decimal("100")
     minimum_total_out_of_sample_trades: int = 25
     maximum_acceptable_drawdown_pct: Decimal = Decimal("3")
     maximum_stress_drawdown_pct: Decimal = Decimal("6")

@@ -41,7 +41,7 @@ class WalkForwardSelectionEngine:
         maximum_training_drawdown_pct: Decimal = Decimal("6"),
         minimum_training_profit_factor: Decimal = Decimal("1.05"),
         minimum_out_of_sample_profit_factor: Decimal = Decimal("1.05"),
-        minimum_strategy_consistency_pct: Decimal = Decimal("80"),
+        minimum_strategy_consistency_pct: Decimal = Decimal("100"),
         maximum_stress_drawdown_pct: Decimal = Decimal("6"),
         minimum_stress_return_pct: Decimal = Decimal("-2.5"),
         drawdown_penalty: Decimal = Decimal("0.75"),
@@ -386,13 +386,12 @@ class WalkForwardSelectionEngine:
         ranked = sorted(
             candidates,
             key=lambda item: (
-                item.state == "passed",
-                item.selection_score if item.selection_score is not None else Decimal("-999999"),
-                item.compounded_out_of_sample_return_pct
-                if item.compounded_out_of_sample_return_pct is not None else Decimal("-999999"),
+                item.scanner_rank if item.scanner_rank is not None else candidates.index(item) + 1
             ),
-            reverse=True,
         )
+        # OOS return is a pass/fail gate only. When multiple pairs pass, use the
+        # scanner's pre-validation liquidity/data-quality rank, not OOS return,
+        # to avoid selecting the luckiest result among multiple test samples.
         winner = next((item for item in ranked if item.state == "passed"), None)
         return WalkForwardSelectionResponse(
             generated_at_ms=generated_at_ms,

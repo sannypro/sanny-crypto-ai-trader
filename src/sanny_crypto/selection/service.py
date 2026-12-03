@@ -28,7 +28,7 @@ class WalkForwardSelectionService:
     ) -> WalkForwardSelectionResponse:
         semaphore = asyncio.Semaphore(2)
 
-        async def evaluate(pair: str) -> AssetStrategyCandidate:
+        async def evaluate(pair: str, scanner_rank: int) -> AssetStrategyCandidate:
             async with semaphore:
                 try:
                     frames = await self.backtest_service.load_frames(pair, limit=limit)
@@ -42,7 +42,7 @@ class WalkForwardSelectionService:
                             fee_source = "bitbank_pair_metadata"
                         if metadata.unit_amount > 0:
                             quantity_step = metadata.unit_amount
-                    return self.selection_engine.evaluate_pair(
+                    candidate = self.selection_engine.evaluate_pair(
                         pair, frames,
                         initial_capital_jpy=self.initial_capital_jpy,
                         taker_fee_bps_per_side=fee,
@@ -51,14 +51,18 @@ class WalkForwardSelectionService:
                         quantity_step=quantity_step,
                         fee_source=fee_source,
                     )
+                    return candidate.model_copy(update={"scanner_rank": scanner_rank})
                 except (LookupError, ValueError) as exc:
                     return AssetStrategyCandidate(
-                        pair=pair, state="insufficient_data", folds_evaluated=0,
+                        pair=pair, scanner_rank=scanner_rank,
+                        state="insufficient_data", folds_evaluated=0,
                         folds_passed=0,
                         reasons=[f"historical_data_unavailable:{type(exc).__name__}"],
                     )
 
-        candidates = await asyncio.gather(*(evaluate(pair) for pair in pairs))
+        candidates = await asyncio.gather(
+            *(evaluate(pair, rank) for rank, pair in enumerate(pairs, start=1))
+        )
         return self.selection_engine.select_market(
             candidates, generated_at_ms=int(time.time() * 1000),
             total_scanner_eligible_pairs=total_scanner_eligible_pairs,
