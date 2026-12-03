@@ -21,7 +21,7 @@ def complete_frames(pair="btc_jpy", now_ms=NOW):
         ("5min", 300_000, 1920),
         ("15min", 900_000, 640),
     ):
-        last_timestamp = now_ms - duration
+        last_timestamp = now_ms - 2 * duration
         first_timestamp = last_timestamp - (count - 1) * duration
         frames[interval] = [
             candle(pair, interval, first_timestamp + index * duration, duration)
