@@ -23,7 +23,7 @@ A safety-first cryptocurrency research and paper-trading platform. Initial excha
     GET  /api/v1/risk/controls
     POST /api/v1/risk/evaluate
     GET  /api/v1/backtest/run/btc_jpy?strategy=trend_pullback
-    GET  /api/v1/selection/market-wide?max_pairs=5&candle_limit=1000
+    GET  /api/v1/selection/market-wide?max_pairs=5&candle_limit=2000
 
 ## Quick start
 

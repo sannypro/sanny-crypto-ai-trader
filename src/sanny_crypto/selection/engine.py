@@ -167,7 +167,7 @@ class WalkForwardSelectionEngine:
                 continue
 
             training_runs.sort(key=lambda item: (item[0], item[2].total_return_pct), reverse=True)
-            train_score, selected_strategy, train_metrics = training_runs[0]
+            _, selected_strategy, train_metrics = training_runs[0]
             oos_result = self.backtest_engine.run(
                 pair, selected_strategy, oos_frames,
                 initial_capital_jpy=initial_capital_jpy,

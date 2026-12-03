@@ -22,7 +22,7 @@ If a fold fails, the strategy selection changes across folds, or history is insu
 
 ## API
 
-GET /api/v1/selection/market-wide?max_pairs=5&candle_limit=1000
+GET /api/v1/selection/market-wide?max_pairs=5&candle_limit=2000
 
 The endpoint refreshes Bitbank pair catalogue/status/tickers; applies existing scanner filters; evaluates up to five eligible pairs; uses current pair-specific taker fee metadata where available; otherwise uses the configured fallback fee; loads stored closed 1m/5m/15m history; and runs at most two pair jobs concurrently.
 

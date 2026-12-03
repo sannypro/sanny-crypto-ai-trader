@@ -14,6 +14,7 @@ class CandleEventRepository(Protocol):
         self, *, limit: int = 100, pair: str | None = None,
         event_type: str | None = None,
     ) -> list[NormalizedMarketEvent]: ...
+    async def list_candle_events(self, *, pair: str, limit: int = 12000) -> list[NormalizedMarketEvent]: ...
 
 
 class BacktestService:
@@ -44,11 +45,19 @@ class BacktestService:
             return None
 
     async def load_frames(self, pair: str, *, limit: int = 1000, now_ms: int | None = None) -> dict[str, list[AnalysisCandle]]:
-        if not 60 <= limit <= 1000:
-            raise ValueError("Backtest lookback must be between 60 and 1000 candles.")
+        if not 60 <= limit <= 5000:
+            raise ValueError("Backtest lookback must be between 60 and 5000 candles.")
         now = now_ms if now_ms is not None else int(time.time() * 1000)
         normalized_pair = pair.strip().lower()
-        events = await self.repository.list_events(limit=1000, pair=normalized_pair, event_type="candle")
+        candle_reader = getattr(self.repository, "list_candle_events", None)
+        if candle_reader is not None:
+            events = await candle_reader(
+                pair=normalized_pair, limit=min(20_000, max(1_000, limit * 5))
+            )
+        else:
+            events = await self.repository.list_events(
+                limit=1000, pair=normalized_pair, event_type="candle"
+            )
         revisions: dict[tuple[str, int], tuple[int, AnalysisCandle]] = {}
         for event in events:
             candle = self._closed_candle(event, now_ms=now)
@@ -65,7 +74,7 @@ class BacktestService:
         return frames
 
     async def run(
-        self, pair: str, strategy: StrategyName, *, limit: int = 1000,
+        self, pair: str, strategy: StrategyName, *, limit: int = 2000,
         initial_capital_jpy, taker_fee_bps_per_side, slippage_bps_per_side,
         spread_cost_buffer_bps, quantity_step, max_holding_bars: int = 30,
         fee_source: str = "configured_assumption",
