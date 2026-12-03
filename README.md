@@ -4,13 +4,15 @@ A modular, safety-first cryptocurrency trading research and paper-trading platfo
 
 ## Safety status
 
-**Live trading is disabled by default.** The current project implements unauthenticated public market-data access only. It cannot submit orders, access account balances, or cancel orders.
+**Live trading is disabled by default.** The current project implements unauthenticated public market-data access and deterministic analysis only. It cannot submit orders, access account balances, or cancel orders.
 
-## Market data
+## Market data and analysis
 
 Bitbank REST routes are available under /api/v1/market/bitbank. Normalized event history and health are available under /api/v1/market-data.
 
-Phase 3 adds data normalization, duplicate/stale/out-of-order checks, trade-driven 1-minute/5-minute/15-minute candle aggregation, and persistent append-only market event storage.
+The Phase 3 pipeline normalizes exchange events, rejects duplicate/stale/out-of-order data, aggregates trade-driven 1-minute/5-minute/15-minute candles, and stores append-only events.
+
+Phase 4 exposes deterministic technical indicators and pivot-based support/resistance at /api/v1/analysis/indicators/{pair}. Supported calculations include SMA, EMA, RSI, MACD, Bollinger Bands, ATR, rolling VWAP, and descriptive market context. Indicator values are not trading signals.
 
 ## Quick start
 
@@ -33,7 +35,7 @@ The Bitbank Socket.IO consumer is disabled by default. Set MARKET_DATA_STREAM_EN
     ruff check .
     pytest
 
-Tests use mocked exchange transports and in-memory SQLite. They do not prove continuous production connectivity or trading profitability.
+Tests use mocked exchange transports and local SQLite. They do not prove continuous production connectivity or trading profitability.
 
 ## Configuration and secrets
 
@@ -41,4 +43,4 @@ Copy .env.example to .env. Defaults are safe: TRADING_MODE=paper, LIVE_TRADING_E
 
 ## Roadmap
 
-Phase 1: foundation and CI. Phase 2: Bitbank public API. Phase 3: normalized market-data pipeline and persistence. Later phases add indicators, strategy research, risk controls, paper execution, and only then separately gated live execution.
+Phase 1: foundation and CI. Phase 2: Bitbank public API. Phase 3: normalized market-data pipeline and persistence. Phase 4: technical indicator engine. Later phases add strategy research, risk controls, backtesting, paper execution, and only then separately gated live execution.
