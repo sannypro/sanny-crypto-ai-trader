@@ -1,1 +1,1 @@
-One-time marker to start the initial Crypto paper runtime validation after Phase 6.9 deployment.
+Runtime validation retry after DATABASE_URL update. Paper mode only.
