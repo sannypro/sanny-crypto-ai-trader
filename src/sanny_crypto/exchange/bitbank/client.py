@@ -164,16 +164,20 @@ class BitbankPublicClient:
             raise BitbankAPIError("Bitbank returned malformed ticker data.") from exc
 
     async def get_tickers(self, quote_currency: str | None = None) -> list[Ticker]:
-        if quote_currency is not None and quote_currency.strip().upper() == "JPY":
+        quote = quote_currency.strip().lower() if quote_currency else None
+        if quote == "jpy":
             data = await self._get("/tickers_jpy")
         else:
             data = await self._get("/tickers")
         if not isinstance(data, list):
             raise BitbankAPIError("Bitbank tickers response is not a list.")
         try:
-            return [Ticker.model_validate(item) for item in data]
+            tickers = [Ticker.model_validate(item) for item in data]
         except Exception as exc:
             raise BitbankAPIError("Bitbank returned malformed ticker data.") from exc
+        if quote is not None:
+            tickers = [ticker for ticker in tickers if ticker.pair.endswith(f"_{quote}")]
+        return tickers
 
     async def get_depth(self, pair: str) -> OrderBook:
         pair = normalize_pair(pair)
