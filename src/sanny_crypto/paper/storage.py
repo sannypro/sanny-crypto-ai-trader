@@ -901,6 +901,84 @@ class SQLAlchemyPaperLedgerRepository:
                 ).values(high_watermark_price_jpy=highest, updated_at_ms=now_ms))
             return highest
 
+
+    async def get_performance_ledger_summary(
+        self,
+        *,
+        account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
+    ) -> dict:
+        """Aggregate order, fill, fee and realized-exit metrics from persisted paper history."""
+        async with self.engine.connect() as connection:
+            account = (await connection.execute(
+                select(paper_accounts).where(paper_accounts.c.account_id == account_id)
+            )).mappings().first()
+            if account is None:
+                raise LookupError("Paper account is not initialized.")
+            order_rows = (await connection.execute(
+                select(paper_orders.c.side, func.count().label("order_count"))
+                .where(paper_orders.c.account_id == account_id)
+                .group_by(paper_orders.c.side)
+            )).all()
+            fill_rows = (await connection.execute(
+                select(
+                    paper_fills.c.side,
+                    paper_fills.c.notional_jpy,
+                    paper_fills.c.fee_jpy,
+                ).where(paper_fills.c.account_id == account_id)
+            )).all()
+            exit_rows = (await connection.execute(
+                select(paper_realized_exits.c.realized_pnl_jpy)
+                .where(paper_realized_exits.c.account_id == account_id)
+                .order_by(paper_realized_exits.c.timestamp_ms.asc())
+            )).all()
+
+        order_counts = {str(row.side): int(row.order_count) for row in order_rows}
+        buy_turnover = Decimal("0")
+        sell_turnover = Decimal("0")
+        total_fees = Decimal("0")
+        for row in fill_rows:
+            notional = Decimal(row.notional_jpy)
+            total_fees += Decimal(row.fee_jpy)
+            if row.side == "buy":
+                buy_turnover += notional
+            elif row.side == "sell":
+                sell_turnover += notional
+
+        exits = [Decimal(row.realized_pnl_jpy) for row in exit_rows]
+        winners = [value for value in exits if value > 0]
+        losers = [value for value in exits if value < 0]
+        gross_profit = sum(winners, Decimal("0"))
+        gross_loss = abs(sum(losers, Decimal("0")))
+        return {
+            "initial_cash_jpy": Decimal(account["initial_cash_jpy"]),
+            "cash_balance_jpy": Decimal(account["cash_balance_jpy"]),
+            "total_orders": sum(order_counts.values()),
+            "buy_orders": order_counts.get("buy", 0),
+            "sell_orders": order_counts.get("sell", 0),
+            "total_fills": len(fill_rows),
+            "total_fees_jpy": total_fees,
+            "buy_turnover_jpy": buy_turnover,
+            "sell_turnover_jpy": sell_turnover,
+            "realized_exit_count": len(exits),
+            "winning_exits": len(winners),
+            "losing_exits": len(losers),
+            "breakeven_exits": len(exits) - len(winners) - len(losers),
+            "gross_profit_jpy": gross_profit,
+            "gross_loss_jpy": gross_loss,
+            "net_realized_pnl_jpy": sum(exits, Decimal("0")),
+            "profit_factor": gross_profit / gross_loss if gross_loss > 0 else None,
+            "win_rate_pct": (
+                Decimal(len(winners)) * Decimal("100") / Decimal(len(exits))
+                if exits else Decimal("0")
+            ),
+            "average_winning_exit_jpy": (
+                gross_profit / Decimal(len(winners)) if winners else Decimal("0")
+            ),
+            "average_losing_exit_jpy": (
+                sum(losers, Decimal("0")) / Decimal(len(losers)) if losers else Decimal("0")
+            ),
+        }
+
     async def get_portfolio_snapshot(
         self,
         *,
