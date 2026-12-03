@@ -10,11 +10,12 @@ def level(price, amount):
     return OrderBookLevel(price=Decimal(str(price)), amount=Decimal(str(amount)))
 
 
-def book(*, timestamp=NOW - 1000, asks=None, bids=None):
+def book(*, timestamp=NOW - 1000, asks=None, bids=None, **extra):
     return OrderBook(
         pair="btc_jpy", timestamp=timestamp, sequence_id="123",
         asks=asks or [level("100.10", "10"), level("100.20", "10")],
         bids=bids or [level("99.90", "10"), level("99.80", "10")],
+        **extra,
     )
 
 
@@ -75,3 +76,11 @@ def test_microstructure_flags_invalid_negative_depth_levels():
         requested_notional_jpy=Decimal("100"), now_ms=NOW,
     )
     assert result.state == "rejected" and "invalid_order_book_level" in result.state_flags
+
+
+def test_microstructure_rejects_circuit_break_crossed_depth_flags():
+    result = OrderBookMicrostructureEngine().analyze(
+        book(asks_under=Decimal("0.1")), requested_notional_jpy=Decimal("1000"), now_ms=NOW
+    )
+    assert result.state == "rejected"
+    assert "circuit_break_crossed_depth" in result.state_flags

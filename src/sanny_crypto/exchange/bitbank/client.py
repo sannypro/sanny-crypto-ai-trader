@@ -59,7 +59,6 @@ def normalize_candle_date(
     required_length = 8 if interval in _SHORT_CANDLE_INTERVALS else 4
     if requested_date is None:
         return now.strftime("%Y%m%d" if required_length == 8 else "%Y")
-
     value = requested_date.strip()
     if not value.isdigit() or len(value) != required_length:
         expected = "YYYYMMDD" if required_length == 8 else "YYYY"
@@ -121,23 +120,19 @@ class BitbankPublicClient:
                     raise BitbankAPIError("Could not reach Bitbank public API.") from exc
                 await asyncio.sleep(self._retry_backoff_seconds * (2**attempt))
                 continue
-
             if response.status_code == 429 or response.status_code >= 500:
                 if attempt < retries:
                     await asyncio.sleep(self._retry_backoff_seconds * (2**attempt))
                     continue
-
             if response.status_code >= 400:
                 raise BitbankAPIError(
                     f"Bitbank public API returned HTTP {response.status_code}.",
                     status_code=response.status_code,
                 )
-
             try:
                 payload = response.json()
             except ValueError as exc:
                 raise BitbankAPIError("Bitbank public API returned invalid JSON.") from exc
-
             if not isinstance(payload, dict) or payload.get("success") != 1:
                 code = None
                 if isinstance(payload, dict):
@@ -146,13 +141,11 @@ class BitbankPublicClient:
                         code = data.get("code")
                 raise BitbankAPIError(
                     "Bitbank public API reported an application error.",
-                    status_code=response.status_code,
-                    api_code=code,
+                    status_code=response.status_code, api_code=code,
                 )
             if "data" not in payload:
                 raise BitbankAPIError("Bitbank public API response is missing data.")
             return payload["data"]
-
         raise BitbankAPIError("Bitbank public API retry budget exhausted.")
 
     async def get_ticker(self, pair: str) -> Ticker:
@@ -165,10 +158,7 @@ class BitbankPublicClient:
 
     async def get_tickers(self, quote_currency: str | None = None) -> list[Ticker]:
         quote = quote_currency.strip().lower() if quote_currency else None
-        if quote == "jpy":
-            data = await self._get("/tickers_jpy")
-        else:
-            data = await self._get("/tickers")
+        data = await self._get("/tickers_jpy" if quote == "jpy" else "/tickers")
         if not isinstance(data, list):
             raise BitbankAPIError("Bitbank tickers response is not a list.")
         try:
@@ -184,38 +174,29 @@ class BitbankPublicClient:
         data = await self._get(f"/{pair}/depth")
         try:
             asks = [
-                OrderBookLevel(
-                    price=_decimal(level[0], "ask price"),
-                    amount=_decimal(level[1], "ask amount"),
-                )
+                OrderBookLevel(price=_decimal(level[0], "ask price"), amount=_decimal(level[1], "ask amount"))
                 for level in data.get("asks", [])
             ]
             bids = [
-                OrderBookLevel(
-                    price=_decimal(level[0], "bid price"),
-                    amount=_decimal(level[1], "bid amount"),
-                )
+                OrderBookLevel(price=_decimal(level[0], "bid price"), amount=_decimal(level[1], "bid amount"))
                 for level in data.get("bids", [])
             ]
             return OrderBook(
-                pair=pair,
-                asks=asks,
-                bids=bids,
-                timestamp=data.get("timestamp"),
-                sequence_id=(
-                    str(data["sequenceId"]) if data.get("sequenceId") is not None else None
-                ),
+                pair=pair, asks=asks, bids=bids, timestamp=data.get("timestamp"),
+                sequence_id=str(data["sequenceId"]) if data.get("sequenceId") is not None else None,
+                asks_over=_decimal(data.get("asks_over", "0"), "asks_over"),
+                bids_under=_decimal(data.get("bids_under", "0"), "bids_under"),
+                asks_under=_decimal(data.get("asks_under", "0"), "asks_under"),
+                bids_over=_decimal(data.get("bids_over", "0"), "bids_over"),
+                ask_market=_decimal(data.get("ask_market", "0"), "ask_market"),
+                bid_market=_decimal(data.get("bid_market", "0"), "bid_market"),
             )
         except (IndexError, TypeError, KeyError, ValueError) as exc:
             if isinstance(exc, BitbankAPIError):
                 raise
             raise BitbankAPIError("Bitbank returned malformed order-book data.") from exc
 
-    async def get_transactions(
-        self,
-        pair: str,
-        date: str | None = None,
-    ) -> list[Transaction]:
+    async def get_transactions(self, pair: str, date: str | None = None) -> list[Transaction]:
         pair = normalize_pair(pair)
         if date is not None:
             date = date.strip()
@@ -231,17 +212,10 @@ class BitbankPublicClient:
             raise BitbankAPIError("Bitbank returned malformed transaction data.") from exc
 
     async def get_candlesticks(
-        self,
-        pair: str,
-        interval: CandleInterval,
-        date: str | None = None,
+        self, pair: str, interval: CandleInterval, date: str | None = None,
     ) -> list[Candle]:
         pair = normalize_pair(pair)
-        date_part = normalize_candle_date(
-            interval,
-            date,
-            timezone_name=self.settings.default_timezone,
-        )
+        date_part = normalize_candle_date(interval, date, timezone_name=self.settings.default_timezone)
         data = await self._get(f"/{pair}/candlestick/{interval}/{date_part}")
         series = data.get("candlestick", []) if isinstance(data, dict) else []
         selected = next((item for item in series if item.get("type") == interval), None)
@@ -252,18 +226,12 @@ class BitbankPublicClient:
             for row in selected.get("ohlcv", []):
                 if len(row) != 6:
                     raise ValueError("OHLCV row must contain six values.")
-                candles.append(
-                    Candle(
-                        pair=pair,
-                        interval=interval,
-                        open=_decimal(row[0], "candle open"),
-                        high=_decimal(row[1], "candle high"),
-                        low=_decimal(row[2], "candle low"),
-                        close=_decimal(row[3], "candle close"),
-                        volume=_decimal(row[4], "candle volume"),
-                        timestamp=int(row[5]),
-                    )
-                )
+                candles.append(Candle(
+                    pair=pair, interval=interval,
+                    open=_decimal(row[0], "candle open"), high=_decimal(row[1], "candle high"),
+                    low=_decimal(row[2], "candle low"), close=_decimal(row[3], "candle close"),
+                    volume=_decimal(row[4], "candle volume"), timestamp=int(row[5]),
+                ))
         except (TypeError, ValueError, IndexError) as exc:
             if isinstance(exc, BitbankAPIError):
                 raise

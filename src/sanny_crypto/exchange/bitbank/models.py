@@ -1,5 +1,4 @@
 """Normalized, decimal-safe Bitbank market-data models."""
-
 from decimal import Decimal
 from typing import Literal
 
@@ -14,7 +13,6 @@ CandleInterval = Literal[
 
 class Ticker(BaseModel):
     model_config = ConfigDict(extra="ignore")
-
     pair: str
     sell: Decimal
     buy: Decimal
@@ -33,17 +31,21 @@ class OrderBookLevel(BaseModel):
 
 class OrderBook(BaseModel):
     model_config = ConfigDict(extra="ignore")
-
     pair: str
     asks: list[OrderBookLevel]
     bids: list[OrderBookLevel]
     timestamp: int | None = None
     sequence_id: str | None = None
+    asks_over: Decimal = Field(default=Decimal("0"), ge=0)
+    bids_under: Decimal = Field(default=Decimal("0"), ge=0)
+    asks_under: Decimal = Field(default=Decimal("0"), ge=0)
+    bids_over: Decimal = Field(default=Decimal("0"), ge=0)
+    ask_market: Decimal = Field(default=Decimal("0"), ge=0)
+    bid_market: Decimal = Field(default=Decimal("0"), ge=0)
 
 
 class Transaction(BaseModel):
     model_config = ConfigDict(extra="ignore")
-
     transaction_id: int
     side: Literal["buy", "sell"]
     price: Decimal
@@ -53,7 +55,6 @@ class Transaction(BaseModel):
 
 class Candle(BaseModel):
     model_config = ConfigDict(extra="ignore")
-
     pair: str
     interval: CandleInterval
     open: Decimal
