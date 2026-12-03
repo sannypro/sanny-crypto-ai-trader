@@ -31,6 +31,40 @@ class PaperPositionResponse(BaseModel):
     realized_pnl_jpy: Decimal
     opened_at_ms: int
     updated_at_ms: int
+    stop_price_jpy: Decimal | None = None
+    target_price_jpy: Decimal | None = None
+    trailing_stop_bps: Decimal = Decimal("0")
+    high_watermark_price_jpy: Decimal | None = None
+    target_triggered: bool = False
+    controls_active: bool = False
+    unit_amount: Decimal = Decimal("0")
+    minimum_amount: Decimal = Decimal("0")
+
+
+class PaperManageAction(BaseModel):
+    pair: str
+    state: Literal["holding", "partial_exit", "closed", "blocked"]
+    reason: str
+    mark_price_jpy: Decimal | None = None
+    effective_stop_price_jpy: Decimal | None = None
+    exit_quantity: Decimal = Decimal("0")
+    remaining_quantity: Decimal = Decimal("0")
+    order: PaperOrderResponse | None = None
+    execution: PaperExecutionResult | None = None
+    rejection_reasons: list[str] = Field(default_factory=list)
+
+
+class PaperManageResponse(BaseModel):
+    generated_at_ms: int
+    checked_positions: int
+    holding_count: int
+    exited_count: int
+    blocked_count: int
+    actions: list[PaperManageAction]
+    note: str = (
+        "Paper-only position management using public ticker and order-book snapshots. "
+        "Exits are simulated and not guaranteed exchange fills."
+    )
 
 
 class PaperOrderResponse(BaseModel):

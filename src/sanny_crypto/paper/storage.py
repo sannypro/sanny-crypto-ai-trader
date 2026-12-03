@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     Column,
     ForeignKey,
     Index,
@@ -97,6 +98,23 @@ paper_positions = Table(
     Column("updated_at_ms", BigInteger, nullable=False),
 )
 Index("ix_paper_positions_account_quantity", paper_positions.c.account_id, paper_positions.c.quantity)
+
+
+paper_position_controls = Table(
+    "paper_position_controls",
+    metadata,
+    Column("account_id", String(40), ForeignKey("paper_accounts.account_id"), primary_key=True),
+    Column("pair", String(40), primary_key=True),
+    Column("stop_price_jpy", AMOUNT, nullable=False),
+    Column("target_price_jpy", AMOUNT, nullable=False),
+    Column("trailing_stop_bps", AMOUNT, nullable=False),
+    Column("high_watermark_price_jpy", AMOUNT, nullable=False),
+    Column("target_triggered", Boolean, nullable=False, default=False),
+    Column("active", Boolean, nullable=False, default=True),
+    Column("unit_amount", AMOUNT, nullable=False),
+    Column("minimum_amount", AMOUNT, nullable=False),
+    Column("updated_at_ms", BigInteger, nullable=False),
+)
 
 paper_ledger_entries = Table(
     "paper_ledger_entries",
@@ -226,6 +244,8 @@ class SQLAlchemyPaperLedgerRepository:
         idempotency_key: str,
         now_ms: int,
         metadata_json: dict | None = None,
+        position_rules: dict | None = None,
+        control_updates: dict | None = None,
         account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
     ) -> tuple[PaperOrderResponse, bool]:
         """Record one fully simulated market fill exactly once in a single DB transaction."""
@@ -395,6 +415,69 @@ class SQLAlchemyPaperLedgerRepository:
                     if key not in {"account_id", "pair"}
                 }))
 
+            if normalized_side == "buy" and position_rules is not None:
+                control_values = {
+                    "account_id": account_id,
+                    "pair": normalized_pair,
+                    "stop_price_jpy": self._decimal(position_rules["stop_price_jpy"], "stop price"),
+                    "target_price_jpy": self._decimal(position_rules["target_price_jpy"], "target price"),
+                    "trailing_stop_bps": self._decimal(
+                        position_rules.get("trailing_stop_bps", Decimal("0")), "trailing stop bps"
+                    ),
+                    "high_watermark_price_jpy": self._decimal(
+                        position_rules.get("high_watermark_price_jpy", fill_price), "high watermark"
+                    ),
+                    "target_triggered": bool(position_rules.get("target_triggered", False)),
+                    "active": True,
+                    "unit_amount": self._decimal(position_rules.get("unit_amount", Decimal("0")), "unit amount"),
+                    "minimum_amount": self._decimal(
+                        position_rules.get("minimum_amount", Decimal("0")), "minimum amount"
+                    ),
+                    "updated_at_ms": now_ms,
+                }
+                if (
+                    control_values["stop_price_jpy"] <= 0
+                    or control_values["target_price_jpy"] <= fill_price
+                    or control_values["trailing_stop_bps"] < 0
+                    or control_values["unit_amount"] <= 0
+                    or control_values["minimum_amount"] < 0
+                ):
+                    raise ValueError("Paper position exit rules are invalid.")
+                inserted_control = await self._insert_if_absent(
+                    connection, paper_position_controls, control_values,
+                    ["account_id", "pair"],
+                )
+                if not inserted_control:
+                    await connection.execute(update(paper_position_controls).where(
+                        paper_position_controls.c.account_id == account_id,
+                        paper_position_controls.c.pair == normalized_pair,
+                    ).values(**{
+                        key: value for key, value in control_values.items()
+                        if key not in {"account_id", "pair"}
+                    }))
+            elif normalized_side == "sell":
+                updates = dict(control_updates or {})
+                if new_quantity <= 0:
+                    updates["active"] = False
+                if updates:
+                    allowed = {
+                        "high_watermark_price_jpy",
+                        "target_triggered",
+                        "active",
+                        "updated_at_ms",
+                    }
+                    if set(updates) - allowed:
+                        raise ValueError("Unsupported paper position control update.")
+                    if "high_watermark_price_jpy" in updates:
+                        updates["high_watermark_price_jpy"] = self._decimal(
+                            updates["high_watermark_price_jpy"], "high watermark"
+                        )
+                    updates.setdefault("updated_at_ms", now_ms)
+                    await connection.execute(update(paper_position_controls).where(
+                        paper_position_controls.c.account_id == account_id,
+                        paper_position_controls.c.pair == normalized_pair,
+                    ).values(**updates))
+
         output_values = {key: value for key, value in order_values.items() if key != "metadata_json"}
         output_values["metadata"] = order_metadata
         return PaperOrderResponse.model_validate(output_values), True
@@ -538,6 +621,76 @@ class SQLAlchemyPaperLedgerRepository:
             last_loss_at_ms=last_loss_at_ms,
             open_position_pairs=[str(row["pair"]).lower() for row in positions],
         )
+
+    async def get_open_positions_for_management(
+        self,
+        *,
+        account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
+    ) -> list[PaperPositionResponse]:
+        """Return open positions with persisted exit controls; missing controls remain inactive."""
+        async with self.engine.connect() as connection:
+            positions = (await connection.execute(
+                select(paper_positions).where(
+                    paper_positions.c.account_id == account_id,
+                    paper_positions.c.quantity > 0,
+                ).order_by(paper_positions.c.pair.asc())
+            )).mappings().all()
+            controls = (await connection.execute(
+                select(paper_position_controls).where(
+                    paper_position_controls.c.account_id == account_id,
+                )
+            )).mappings().all()
+        controls_by_pair = {str(row["pair"]).lower(): dict(row) for row in controls}
+        output = []
+        for position in positions:
+            values = dict(position)
+            control = controls_by_pair.get(str(position["pair"]).lower())
+            if control is not None:
+                values.update({
+                    "stop_price_jpy": control["stop_price_jpy"],
+                    "target_price_jpy": control["target_price_jpy"],
+                    "trailing_stop_bps": control["trailing_stop_bps"],
+                    "high_watermark_price_jpy": control["high_watermark_price_jpy"],
+                    "target_triggered": control["target_triggered"],
+                    "controls_active": control["active"],
+                    "unit_amount": control["unit_amount"],
+                    "minimum_amount": control["minimum_amount"],
+                })
+            output.append(PaperPositionResponse.model_validate(values))
+        return output
+
+    async def update_position_high_watermark(
+        self,
+        *,
+        pair: str,
+        high_watermark_price_jpy: Decimal,
+        now_ms: int,
+        account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
+    ) -> Decimal:
+        """Raise, never lower, the persisted high-water mark for a trailing stop."""
+        normalized_pair = pair.strip().lower()
+        price = self._decimal(high_watermark_price_jpy, "high watermark")
+        if price <= 0:
+            raise ValueError("High watermark must be positive.")
+        async with self.engine.begin() as connection:
+            row = (await connection.execute(
+                select(paper_position_controls).where(
+                    paper_position_controls.c.account_id == account_id,
+                    paper_position_controls.c.pair == normalized_pair,
+                    paper_position_controls.c.active.is_(True),
+                ).with_for_update()
+            )).mappings().first()
+            if row is None:
+                raise LookupError("Active paper position exit controls are unavailable.")
+            current = Decimal(row["high_watermark_price_jpy"])
+            highest = max(current, price)
+            if highest > current:
+                await connection.execute(update(paper_position_controls).where(
+                    paper_position_controls.c.account_id == account_id,
+                    paper_position_controls.c.pair == normalized_pair,
+                    paper_position_controls.c.active.is_(True),
+                ).values(high_watermark_price_jpy=highest, updated_at_ms=now_ms))
+            return highest
 
     async def get_portfolio_snapshot(
         self,
