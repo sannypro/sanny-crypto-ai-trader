@@ -1,11 +1,10 @@
 """Read-only paper portfolio risk evaluation; never submits an exchange order."""
 import asyncio
-from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Request
 
-from sanny_crypto.exchange.bitbank.catalog import BitbankCatalogError
 from sanny_crypto.exchange.bitbank.client import InvalidPairError, normalize_pair
+from sanny_crypto.exchange.bitbank.catalog import BitbankCatalogError
 from sanny_crypto.risk.models import (
     RiskControlsResponse,
     RiskEvaluationRequest,

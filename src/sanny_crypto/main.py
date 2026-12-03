@@ -91,16 +91,18 @@ async def lifespan(application: FastAPI):
         repository, news_repository, strategy_engine,
     )
     application.state.portfolio_risk_engine = PortfolioRiskEngine(
-        max_daily_loss_pct=Decimal(str(settings.max_daily_loss_pct)),
         risk_per_trade_pct=settings.risk_per_trade_pct,
-        max_open_risk_pct=settings.risk_max_open_risk_pct,
-        max_position_pct=settings.risk_max_position_pct,
-        max_total_exposure_pct=settings.risk_max_total_exposure_pct,
-        cash_reserve_pct=settings.risk_cash_reserve_pct,
-        max_open_positions=settings.risk_max_open_positions,
-        max_trades_per_day=settings.risk_max_trades_per_day,
-        max_consecutive_losses=settings.risk_max_consecutive_losses,
-        loss_cooldown_minutes=settings.risk_loss_cooldown_minutes,
+        maximum_daily_loss_pct=Decimal(str(settings.max_daily_loss_pct)),
+        maximum_position_pct=settings.risk_maximum_position_pct,
+        maximum_portfolio_exposure_pct=settings.risk_maximum_portfolio_exposure_pct,
+        maximum_open_positions=settings.risk_maximum_open_positions,
+        maximum_trades_per_day=settings.risk_maximum_trades_per_day,
+        maximum_consecutive_losses=settings.risk_maximum_consecutive_losses,
+        loss_cooldown_seconds=settings.risk_loss_cooldown_seconds,
+        minimum_order_notional_jpy=settings.risk_minimum_order_notional_jpy,
+        minimum_reward_risk_ratio=settings.risk_minimum_reward_risk_ratio,
+        assumed_taker_fee_bps_per_side=settings.strategy_assumed_taker_fee_bps_per_side,
+        kill_switch_enabled=settings.risk_kill_switch_enabled,
     )
     stream_task = None
     if settings.market_data_stream_enabled:
@@ -154,6 +156,7 @@ def root() -> dict[str, str]:
         "news_ingest": f"{settings.api_prefix}/news/ingest",
         "market_scanner": f"{settings.api_prefix}/scanner/bitbank/jpy",
         "microstructure": f"{settings.api_prefix}/microstructure/bitbank/jpy",
-        "strategy_research": f"{settings.api_prefix}/strategy/research/{{pair}}",
-        "portfolio_risk": f"{settings.api_prefix}/risk/evaluate",
+        "strategy_research": f"{settings.api_prefix}/strategy/research/{pair}",
+        "risk_controls": f"{settings.api_prefix}/risk/controls",
+        "risk_evaluate": f"{settings.api_prefix}/risk/evaluate",
     }
