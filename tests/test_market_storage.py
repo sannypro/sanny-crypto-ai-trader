@@ -144,3 +144,46 @@ async def test_sqlite_candle_history_returns_latest_revision_per_timeframe():
         assert rows[0].received_at_ms == timestamp + 20
     finally:
         await repository.close()
+
+@pytest.mark.asyncio
+async def test_candle_history_deduplicates_revisions_before_applying_limit():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        timestamp = 1_800_000_000_000
+        events = (
+            _candle_event("btc_jpy", "1min", timestamp, timestamp + 10),
+            _candle_event(
+                "btc_jpy", "1min", timestamp, timestamp + 20,
+                source="aggregated_trade",
+            ),
+            _candle_event(
+                "btc_jpy", "1min", timestamp + 60_000, timestamp + 60_010,
+            ),
+            _candle_event(
+                "btc_jpy", "1min", timestamp + 60_000, timestamp + 60_020,
+                source="aggregated_trade",
+            ),
+            _candle_event(
+                "btc_jpy", "1min", timestamp + 120_000, timestamp + 120_010,
+            ),
+        )
+        for event in events:
+            assert await repository.append_event(event) is True
+
+        rows = await repository.list_candle_events(
+            pair="btc_jpy", interval="1min", limit=2,
+        )
+
+        assert [row.event_timestamp_ms for row in rows] == [
+            timestamp + 120_000,
+            timestamp + 60_000,
+        ]
+        assert [row.received_at_ms for row in rows] == [
+            timestamp + 120_010,
+            timestamp + 60_020,
+        ]
+        assert len({row.event_timestamp_ms for row in rows}) == 2
+    finally:
+        await repository.close()
+

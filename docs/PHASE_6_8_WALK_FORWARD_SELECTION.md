@@ -81,7 +81,7 @@ Trade aggregation maintains open candles in memory but persists only completed b
 
 GET /api/v1/selection/data-readiness/{pair}
 
-This read-only endpoint reports observed closed candles per timeframe, 1m latest age, large candle gaps and blocking reasons. It reports ready only when the minimum 9,600 1m / 1,200 5m / 400 15m coverage is present, frames are monotonic and gap-bounded, and the latest 1m candle is no more than five minutes old. A ready response is only a historical data precondition; the market-wide selector still runs its independent strategy, OOS and stress gates.
+This read-only endpoint reports observed closed candles per timeframe, 1m latest age, large candle gaps and blocking reasons. It reports ready only when the minimum 9,600 1m / 1,920 5m / 640 15m coverage is present, frames are monotonic and gap-bounded, and the latest 1m candle is no more than five minutes old. A ready response is only a historical data precondition; the market-wide selector still runs its independent strategy, OOS and stress gates.
 
 
 ### Keeping the latest data fresh
