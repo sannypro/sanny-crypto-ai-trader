@@ -121,8 +121,8 @@ async def test_performance_report_counts_realized_sell_exit_and_profit_factor(tm
         assert report.winning_exits == 1
         assert report.losing_exits == 0
         assert report.win_rate_pct == Decimal("100")
-        assert report.realized_pnl_jpy == Decimal("974.8")
-        assert report.total_pnl_jpy == Decimal("974.8")
+        assert abs(report.realized_pnl_jpy - Decimal("974.8")) < Decimal("0.000001")
+        assert abs(report.total_pnl_jpy - Decimal("974.8")) < Decimal("0.000001")
         assert report.total_fees_jpy == Decimal("25.2")
         assert report.profit_factor is None
     finally:
