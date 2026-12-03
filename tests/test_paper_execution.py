@@ -36,7 +36,7 @@ def test_paper_buy_simulates_vwap_fee_and_slippage_across_ask_levels():
         now_ms=NOW + 1000,
     )
     assert result.state == "simulated_full_fill"
-    assert result.average_fill_price == Decimal("152") / Decimal("0.015") / Decimal("1000")
+    assert result.average_fill_price == Decimal("1.52") / Decimal("0.015")
     assert result.notional_jpy == Decimal("1520")
     assert result.estimated_fee_jpy == Decimal("1.824")
     assert result.top_of_book_price == Decimal("101")
