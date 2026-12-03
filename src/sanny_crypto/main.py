@@ -13,6 +13,7 @@ from sanny_crypto.api.market import router as market_router
 from sanny_crypto.api.market_data import router as market_data_router
 from sanny_crypto.config import get_settings
 from sanny_crypto.exchange.bitbank.client import BitbankPublicClient
+from sanny_crypto.intelligence.gemini import GeminiMarketInterpreter
 from sanny_crypto.intelligence.service import MarketIntelligenceService
 from sanny_crypto.market_data.processor import MarketDataProcessor
 from sanny_crypto.market_data.storage import SQLAlchemyMarketEventRepository
@@ -33,6 +34,10 @@ async def lifespan(application: FastAPI):
     application.state.market_data_processor = processor
     application.state.technical_analysis_service = TechnicalAnalysisService(repository)
     application.state.market_intelligence_service = MarketIntelligenceService(repository)
+    application.state.gemini_market_interpreter = GeminiMarketInterpreter(
+        settings.gemini_api_key,
+        model=settings.gemini_model,
+    )
 
     stream_task = None
     if settings.market_data_stream_enabled:
@@ -75,4 +80,5 @@ def root() -> dict[str, str]:
         "normalized_events": f"{settings.api_prefix}/market-data/events",
         "technical_analysis": f"{settings.api_prefix}/analysis/indicators",
         "market_intelligence": f"{settings.api_prefix}/intelligence/market",
+        "gemini_interpretation": f"{settings.api_prefix}/intelligence/interpret",
     }

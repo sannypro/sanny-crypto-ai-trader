@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./sanny_crypto_market.db"
     market_data_stream_enabled: bool = False
     market_data_pairs: str = "btc_jpy,eth_jpy,xrp_jpy"
+
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.8-flash"
 
     @model_validator(mode="after")
     def prevent_unapproved_live_mode(self) -> "Settings":
