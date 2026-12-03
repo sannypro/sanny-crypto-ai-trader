@@ -6,10 +6,7 @@ from sanny_crypto.exchange.bitbank.catalog import BitbankPairInfo, BitbankPairSt
 from sanny_crypto.exchange.bitbank.models import OrderBook, OrderBookLevel, Ticker
 from sanny_crypto.microstructure.engine import OrderBookMicrostructureEngine
 from sanny_crypto.paper.execution import PaperExecutionSimulator
-from sanny_crypto.paper.models import (
-    PaperEntryRequest,
-    PaperExecutionOutcome,
-)
+from sanny_crypto.paper.models import PaperEntryRequest
 from sanny_crypto.paper.service import PaperExecutionService
 from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
 from sanny_crypto.risk.engine import PortfolioRiskEngine
