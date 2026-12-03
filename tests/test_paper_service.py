@@ -1,3 +1,4 @@
+import asyncio
 from decimal import Decimal
 
 import pytest
@@ -379,3 +380,34 @@ async def test_paper_entry_rejects_conflicting_idempotency_key_reuse():
         assert first.state == "filled"
     finally:
         await repository.close()
+
+@pytest.mark.asyncio
+async def test_concurrent_paper_entries_cannot_both_use_the_same_pre_fill_risk_snapshot():
+    repository = await initialized_ledger()
+    try:
+        service = make_service(repository)
+        requests = [
+            PaperEntryRequest(
+                pair="btc_jpy",
+                strategy="trend_pullback",
+                idempotency_key="entry-concurrent-01",
+            ),
+            PaperEntryRequest(
+                pair="btc_jpy",
+                strategy="trend_pullback",
+                idempotency_key="entry-concurrent-02",
+            ),
+        ]
+        results = await asyncio.gather(
+            *(service.execute_entry(item, now_ms=NOW) for item in requests)
+        )
+        snapshot = await repository.get_portfolio_snapshot()
+
+        assert sorted(item.state for item in results) == ["blocked", "filled"]
+        blocked = next(item for item in results if item.state == "blocked")
+        assert "position_already_open_for_pair" in blocked.rejection_reasons
+        assert len(snapshot.recent_orders) == 1
+        assert len(snapshot.open_positions) == 1
+    finally:
+        await repository.close()
+

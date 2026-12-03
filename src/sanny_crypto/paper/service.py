@@ -46,6 +46,7 @@ class PaperExecutionService:
         self.maximum_ticker_age_seconds = maximum_ticker_age_seconds
         self.quote_currency = quote_currency.strip().upper()
         self.timezone_name = timezone_name
+        self._execution_lock = asyncio.Lock()
 
     @staticmethod
     def _blocked(
@@ -83,6 +84,16 @@ class PaperExecutionService:
         return True
 
     async def execute_entry(
+        self,
+        request: PaperEntryRequest,
+        *,
+        now_ms: int | None = None,
+    ) -> PaperExecutionOutcome:
+        """Serialize same-process portfolio checks and writes to prevent snapshot races."""
+        async with self._execution_lock:
+            return await self._execute_entry_locked(request, now_ms=now_ms)
+
+    async def _execute_entry_locked(
         self,
         request: PaperEntryRequest,
         *,
