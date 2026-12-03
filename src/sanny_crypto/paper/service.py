@@ -33,6 +33,7 @@ class PaperExecutionService:
         maximum_ticker_age_seconds: int = 90,
         quote_currency: str = "JPY",
         timezone_name: str = "Asia/Tokyo",
+        trailing_stop_bps: Decimal = Decimal("100"),
     ) -> None:
         self.strategy_research_service = strategy_research_service
         self.paper_ledger_repository = paper_ledger_repository
@@ -46,6 +47,9 @@ class PaperExecutionService:
         self.maximum_ticker_age_seconds = maximum_ticker_age_seconds
         self.quote_currency = quote_currency.strip().upper()
         self.timezone_name = timezone_name
+        self.trailing_stop_bps = Decimal(trailing_stop_bps)
+        if self.trailing_stop_bps < 0:
+            raise ValueError("Trailing stop distance cannot be negative.")
         self._execution_lock = asyncio.Lock()
 
     @staticmethod
@@ -339,6 +343,7 @@ class PaperExecutionService:
             "entry_stop_reference_price": str(candidate.stop_reference_price),
             "entry_target_reference_price": str(candidate.target_reference_price),
             "risk_session_timezone": self.timezone_name,
+            "trailing_stop_bps": str(self.trailing_stop_bps),
         }
         order, created = await self.paper_ledger_repository.record_fill(
             pair=pair,
@@ -349,6 +354,14 @@ class PaperExecutionService:
             idempotency_key=request.idempotency_key,
             now_ms=now,
             metadata_json=metadata,
+            position_rules={
+                "stop_price_jpy": candidate.stop_reference_price,
+                "target_price_jpy": candidate.target_reference_price,
+                "trailing_stop_bps": self.trailing_stop_bps,
+                "high_watermark_price_jpy": execution.average_fill_price,
+                "unit_amount": pair_info.unit_amount,
+                "minimum_amount": pair_status.min_amount,
+            },
         )
         return PaperExecutionOutcome(
             state="filled" if created else "already_processed",

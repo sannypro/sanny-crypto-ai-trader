@@ -162,6 +162,10 @@ class InsufficientPaperPositionError(ValueError):
     """A paper SELL would exceed the currently open virtual position."""
 
 
+class PaperExitAlreadyTriggeredError(ValueError):
+    """A partial target exit was already recorded by another management pass."""
+
+
 class SQLAlchemyPaperLedgerRepository:
     """Atomic virtual-cash and position accounting; it has no exchange client."""
 
@@ -474,10 +478,20 @@ class SQLAlchemyPaperLedgerRepository:
                             updates["high_watermark_price_jpy"], "high watermark"
                         )
                     updates.setdefault("updated_at_ms", now_ms)
-                    await connection.execute(update(paper_position_controls).where(
+                    control_statement = update(paper_position_controls).where(
                         paper_position_controls.c.account_id == account_id,
                         paper_position_controls.c.pair == normalized_pair,
-                    ).values(**updates))
+                        paper_position_controls.c.active.is_(True),
+                    )
+                    if updates.get("target_triggered") is True:
+                        control_statement = control_statement.where(
+                            paper_position_controls.c.target_triggered.is_(False)
+                        )
+                    result = await connection.execute(control_statement.values(**updates))
+                    if updates.get("target_triggered") is True and result.rowcount != 1:
+                        raise PaperExitAlreadyTriggeredError(
+                            "Target partial exit was already claimed by another management pass."
+                        )
 
         output_values = {key: value for key, value in order_values.items() if key != "metadata_json"}
         output_values["metadata"] = order_metadata

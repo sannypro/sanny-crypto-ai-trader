@@ -140,6 +140,7 @@ async def lifespan(application: FastAPI):
         maximum_ticker_age_seconds=settings.scanner_maximum_ticker_age_seconds,
         quote_currency=settings.quote_currency,
         timezone_name=settings.default_timezone,
+        trailing_stop_bps=settings.paper_trailing_stop_bps,
     )
     backtest_engine = ShortTermBacktestEngine(
         risk_per_trade_pct=settings.risk_per_trade_pct,

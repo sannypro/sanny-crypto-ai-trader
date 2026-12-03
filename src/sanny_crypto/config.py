@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     trading_mode: Literal["paper", "live"] = "paper"
     paper_initial_cash_jpy: Decimal = Field(default=Decimal("100000"), gt=0, le=Decimal("1000000000"))
+    paper_trailing_stop_bps: Decimal = Field(default=Decimal("100"), ge=0, le=2000)
     live_trading_enabled: bool = False
     exchange_id: str = "bitbank"
     quote_currency: str = "JPY"
