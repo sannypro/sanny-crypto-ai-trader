@@ -37,6 +37,7 @@ from sanny_crypto.news.storage import SQLAlchemyNewsRepository
 from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
 from sanny_crypto.paper.execution import PaperExecutionSimulator
 from sanny_crypto.paper.service import PaperExecutionService
+from sanny_crypto.paper.manager import PaperPositionManager
 from sanny_crypto.risk.engine import PortfolioRiskEngine
 from sanny_crypto.selection.engine import WalkForwardSelectionEngine
 from sanny_crypto.selection.service import WalkForwardSelectionService
@@ -142,6 +143,18 @@ async def lifespan(application: FastAPI):
         timezone_name=settings.default_timezone,
         trailing_stop_bps=settings.paper_trailing_stop_bps,
     )
+
+    application.state.paper_position_manager = PaperPositionManager(
+        paper_ledger_repository=paper_repository,
+        market_client=client,
+        catalog_client=catalog_client,
+        paper_execution_simulator=application.state.paper_execution_simulator,
+        microstructure_engine=application.state.order_book_microstructure_engine,
+        fallback_fee_bps_per_side=settings.strategy_assumed_taker_fee_bps_per_side,
+        minimum_order_notional_jpy=settings.risk_minimum_order_notional_jpy,
+        maximum_ticker_age_seconds=settings.scanner_maximum_ticker_age_seconds,
+        quote_currency=settings.quote_currency,
+    )
     backtest_engine = ShortTermBacktestEngine(
         risk_per_trade_pct=settings.risk_per_trade_pct,
         maximum_daily_loss_pct=Decimal(str(settings.max_daily_loss_pct)),
@@ -219,6 +232,7 @@ def root() -> dict[str, str]:
         "portfolio_risk": f"{settings.api_prefix}/risk/evaluate",
         "paper_portfolio": f"{settings.api_prefix}/paper/portfolio",
         "paper_execute": f"{settings.api_prefix}/paper/execute",
+        "paper_manage": f"{settings.api_prefix}/paper/manage",
         "backtest_simulation": f"{settings.api_prefix}/backtest/run/{{pair}}",
         "walk_forward_selection": f"{settings.api_prefix}/selection/market-wide",
     }

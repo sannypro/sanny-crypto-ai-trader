@@ -5,7 +5,12 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from sanny_crypto.exchange.bitbank.catalog import BitbankCatalogError
 from sanny_crypto.exchange.bitbank.client import BitbankAPIError
 
-from sanny_crypto.paper.models import PaperEntryRequest, PaperExecutionOutcome, PaperPortfolioResponse
+from sanny_crypto.paper.models import (
+    PaperEntryRequest,
+    PaperExecutionOutcome,
+    PaperManageResponse,
+    PaperPortfolioResponse,
+)
 
 router = APIRouter(prefix="/paper", tags=["paper-trading"])
 
@@ -40,3 +45,18 @@ async def execute_paper_entry(
         raise HTTPException(status_code=503, detail="Paper portfolio is not initialized.") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+
+@router.post("/manage", response_model=PaperManageResponse)
+async def manage_paper_positions(request: Request) -> PaperManageResponse:
+    """Evaluate stored paper exits and simulate reduce-only SELL fills from public market data."""
+    try:
+        return await request.app.state.paper_position_manager.manage_positions()
+    except (BitbankAPIError, BitbankCatalogError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Fresh public market data or pair metadata is unavailable; no paper exit was recorded.",
+        ) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=503, detail="Paper position controls or ledger are unavailable.") from exc
