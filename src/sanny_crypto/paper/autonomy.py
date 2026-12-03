@@ -1,11 +1,12 @@
-"""Market-wide walk-forward selection followed by a single risk-gated paper entry."""
+"""Gemini-first market analysis followed by independent Python validation and paper entry."""
 
 import asyncio
+
 from sanny_crypto.paper.models import PaperAutoEntryCycleResponse, PaperEntryRequest
 
 
 class PaperAutoEntryService:
-    """Select at most one eligible pair/strategy, then use the existing paper execution gate."""
+    """Require Gemini context, Python strategy confirmation and walk-forward qualification."""
 
     def __init__(
         self,
@@ -15,6 +16,9 @@ class PaperAutoEntryService:
         scanner_engine,
         selection_service,
         paper_execution_service,
+        gemini_interpreter,
+        backtest_service,
+        strategy_research_service,
         max_pairs: int = 3,
         candle_limit: int = 12000,
         entry_interval_seconds: int = 3600,
@@ -31,10 +35,128 @@ class PaperAutoEntryService:
         self.scanner_engine = scanner_engine
         self.selection_service = selection_service
         self.paper_execution_service = paper_execution_service
+        self.gemini_interpreter = gemini_interpreter
+        self.backtest_service = backtest_service
+        self.strategy_research_service = strategy_research_service
         self.max_pairs = max_pairs
         self.candle_limit = candle_limit
         self.entry_interval_seconds = entry_interval_seconds
         self.enabled = enabled
+
+    @staticmethod
+    def _candle_payload(candle) -> dict:
+        payload = {}
+        for field in (
+            "pair", "interval", "open", "high", "low", "close", "volume",
+            "timestamp", "is_closed",
+        ):
+            value = getattr(candle, field, None)
+            if value is None:
+                continue
+            payload[field] = str(value) if field in {"open", "high", "low", "close", "volume"} else value
+        return payload
+
+    @staticmethod
+    def _level_payload(level) -> dict:
+        return {"price": str(level.price), "amount": str(level.amount)}
+
+    @classmethod
+    def _order_book_payload(cls, depth) -> dict:
+        if depth is None:
+            return {"state": "unavailable"}
+        return {
+            "state": "available",
+            "timestamp_ms": depth.timestamp,
+            "sequence_id": depth.sequence_id,
+            "asks": [cls._level_payload(item) for item in depth.asks[:8]],
+            "bids": [cls._level_payload(item) for item in depth.bids[:8]],
+            "asks_over": str(depth.asks_over),
+            "bids_under": str(depth.bids_under),
+            "asks_under": str(depth.asks_under),
+            "bids_over": str(depth.bids_over),
+        }
+
+    @staticmethod
+    def _gemini_allows_python_review(analysis) -> bool:
+        return (
+            analysis.market_bias == "bullish"
+            and analysis.trend_state == "uptrend"
+            and analysis.momentum_state == "positive"
+            and analysis.volatility_risk in {"low", "moderate"}
+            and analysis.liquidity_risk in {"low", "moderate"}
+            and analysis.news_risk in {"low", "moderate"}
+            and analysis.abstain is False
+        )
+
+    async def _build_market_snapshot(self, pair: str, ticker, *, now_ms: int):
+        frames = await self.backtest_service.load_frames(
+            pair, limit=self.candle_limit, now_ms=now_ms
+        )
+        required = ("1min", "5min", "15min")
+        missing = [interval for interval in required if len(frames.get(interval, [])) < 60]
+        if missing:
+            raise LookupError("insufficient_closed_candles:" + ",".join(missing))
+
+        depth = None
+        try:
+            depth = await self.market_client.get_depth(pair)
+        except Exception:
+            # The unavailable state is explicit; Python's final microstructure gate still blocks it.
+            depth = None
+
+        articles = await self.strategy_research_service.news_repository.list_recent(limit=50)
+        base_asset = pair.split("_", 1)[0].upper()
+        relevant = [
+            article for article in articles
+            if base_asset in article.asset_symbols
+            or article.event_category in {"macro", "regulatory", "exchange_outage", "security_incident"}
+        ][:12]
+
+        ticker_payload = {
+            "pair": ticker.pair,
+            "sell": str(ticker.sell),
+            "buy": str(ticker.buy),
+            "high": str(ticker.high),
+            "low": str(ticker.low),
+            "open": str(ticker.open),
+            "last": str(ticker.last),
+            "volume_24h": str(ticker.vol),
+            "timestamp_ms": ticker.timestamp,
+        }
+        news_payload = [
+            {
+                "source": article.source_name,
+                "title": article.title[:500],
+                "summary": article.summary[:700],
+                "published_at_ms": article.published_at_ms,
+                "fetched_at_ms": article.fetched_at_ms,
+                "event_category": article.event_category,
+                "impact": article.impact,
+                "sentiment": article.sentiment,
+                "asset_symbols": article.asset_symbols,
+            }
+            for article in relevant
+        ]
+        snapshot = {
+            "as_of_timestamp_ms": now_ms,
+            "pair": pair,
+            "quote_currency": "JPY",
+            "ticker": ticker_payload,
+            "order_book": self._order_book_payload(depth),
+            "closed_candles": {
+                interval: [
+                    self._candle_payload(item)
+                    for item in frames[interval][-60:]
+                ]
+                for interval in required
+            },
+            "recent_news": news_payload,
+            "data_policy": (
+                "Raw closed OHLCV candles and public market snapshots. Missing order book or news "
+                "must be treated as unknown, never inferred as safe."
+            ),
+        }
+        return snapshot
 
     async def run_cycle(self, *, now_ms: int) -> PaperAutoEntryCycleResponse:
         if not self.enabled:
@@ -43,6 +165,14 @@ class PaperAutoEntryService:
                 generated_at_ms=now_ms,
                 rejection_reasons=["autonomous_paper_entry_disabled"],
             )
+        if self.gemini_interpreter is None or not self.gemini_interpreter.is_configured:
+            return PaperAutoEntryCycleResponse(
+                state="no_trade",
+                generated_at_ms=now_ms,
+                analysis_order="gemini_then_python",
+                rejection_reasons=["gemini_primary_analyst_not_configured"],
+            )
+
         pairs, statuses, tickers = await asyncio.gather(
             self.catalog_client.get_pairs(),
             self.catalog_client.get_statuses(),
@@ -68,9 +198,97 @@ class PaperAutoEntryService:
                 rejection_reasons=["scanner_returned_no_eligible_jpy_spot_pairs"],
             )
 
+        ticker_by_pair = {item.pair.lower(): item for item in tickers}
         pair_metadata = {item.name.lower(): item for item in pairs}
+        gemini_assessments = []
+        python_validations = []
+        python_approved_pairs = []
+        python_approved_strategies = {}
+        rejections = []
+
+        # Stage 1: Gemini sees the bounded raw snapshot before Python strategy analysis.
+        for item in eligible:
+            pair = item.pair
+            ticker = ticker_by_pair.get(pair.lower())
+            if ticker is None:
+                rejections.append(f"ticker_missing:{pair}")
+                continue
+            try:
+                snapshot = await self._build_market_snapshot(pair, ticker, now_ms=now_ms)
+                gemini_result = await self.gemini_interpreter.analyze_market(snapshot)
+            except Exception as exc:
+                return PaperAutoEntryCycleResponse(
+                    state="no_trade",
+                    generated_at_ms=now_ms,
+                    scanner_eligible_pairs=scan.eligible_count,
+                    pairs_evaluated=len(gemini_assessments) + 1,
+                    analysis_order="gemini_then_python",
+                    gemini_assessments=gemini_assessments,
+                    python_validations=python_validations,
+                    rejection_reasons=[
+                        f"gemini_primary_analysis_failed:{type(exc).__name__}"
+                    ],
+                )
+
+            assessment = {"pair": pair, **gemini_result.model_dump(mode="json")}
+            gemini_assessments.append(assessment)
+            if not self._gemini_allows_python_review(gemini_result):
+                rejections.append(f"gemini_market_context_not_suitable_for_long_spot:{pair}")
+                continue
+
+            # Stage 2: Python independently recomputes multi-timeframe indicators and strategy rules.
+            try:
+                python_result = await self.strategy_research_service.research(
+                    pair, limit=250, now_ms=now_ms
+                )
+            except Exception as exc:
+                python_validations.append({
+                    "pair": pair,
+                    "state": "error",
+                    "error_type": type(exc).__name__,
+                    "passing_strategies": [],
+                })
+                rejections.append(f"python_strategy_analysis_failed:{pair}")
+                continue
+
+            passing = [
+                candidate.strategy
+                for candidate in python_result.candidates
+                if candidate.state == "research_candidate"
+                and not candidate.rejection_reasons
+            ]
+            python_ok = python_result.news_guard.state == "clear" and bool(passing)
+            python_validations.append({
+                "pair": pair,
+                "state": "passed" if python_ok else "rejected",
+                "news_guard_state": python_result.news_guard.state,
+                "passing_strategies": passing,
+                "rejection_reasons": sorted({
+                    reason
+                    for candidate in python_result.candidates
+                    for reason in candidate.rejection_reasons
+                }),
+            })
+            if python_ok:
+                python_approved_pairs.append(pair)
+                python_approved_strategies[pair] = set(passing)
+            else:
+                rejections.append(f"python_strategy_validation_failed:{pair}")
+
+        if not python_approved_pairs:
+            return PaperAutoEntryCycleResponse(
+                state="no_trade",
+                generated_at_ms=now_ms,
+                scanner_eligible_pairs=scan.eligible_count,
+                pairs_evaluated=len(gemini_assessments),
+                analysis_order="gemini_then_python",
+                gemini_assessments=gemini_assessments,
+                python_validations=python_validations,
+                rejection_reasons=rejections or ["no_pair_passed_gemini_and_python_analysis"],
+            )
+
         selection = await self.selection_service.select(
-            [item.pair for item in eligible],
+            python_approved_pairs,
             pair_metadata=pair_metadata,
             total_scanner_eligible_pairs=scan.eligible_count,
             limit=self.candle_limit,
@@ -92,6 +310,8 @@ class PaperAutoEntryService:
             and selected_pair is not None
             and selected_strategy is not None
             and selected_candidate is not None
+            and selected_pair in python_approved_strategies
+            and selected_strategy in python_approved_strategies[selected_pair]
         )
         if not selection_is_approved:
             return PaperAutoEntryCycleResponse(
@@ -100,7 +320,12 @@ class PaperAutoEntryService:
                 scanner_eligible_pairs=scan.eligible_count,
                 pairs_evaluated=selection.pairs_evaluated,
                 selection_status=selection.status,
-                rejection_reasons=["walk_forward_selector_recommended_no_trade_or_had_no_verified_candidate"],
+                analysis_order="gemini_then_python",
+                gemini_assessments=gemini_assessments,
+                python_validations=python_validations,
+                rejection_reasons=rejections + [
+                    "walk_forward_selector_recommended_no_trade_or_strategy_not_python_approved"
+                ],
             )
 
         interval_ms = self.entry_interval_seconds * 1000
@@ -131,5 +356,8 @@ class PaperAutoEntryService:
             selected_strategy=selected_strategy,
             selection_status=selection.status,
             paper_execution=execution,
-            rejection_reasons=execution.rejection_reasons,
+            analysis_order="gemini_then_python",
+            gemini_assessments=gemini_assessments,
+            python_validations=python_validations,
+            rejection_reasons=rejections + execution.rejection_reasons,
         )

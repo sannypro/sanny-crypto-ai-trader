@@ -6,6 +6,7 @@ from pydantic import SecretStr
 from sanny_crypto.intelligence.engine import MarketIntelligenceEngine
 from sanny_crypto.intelligence.gemini import (
     GeminiMarketInterpretation,
+    GeminiPrimaryMarketAnalysis,
     GeminiMarketInterpreter,
     GeminiNotConfiguredError,
 )
@@ -88,3 +89,62 @@ async def test_gemini_interpreter_requires_api_key():
     interpreter = GeminiMarketInterpreter(None)
     with pytest.raises(GeminiNotConfiguredError):
         await interpreter.interpret(_analysis())
+
+
+class _FakePrimaryModels:
+    async def generate_content(self, *, model, contents, config):
+        assert "PRIMARY market analyst" in contents
+        assert "Raw market snapshot" in contents
+        return SimpleNamespace(
+            parsed=GeminiPrimaryMarketAnalysis(
+                market_bias="bullish",
+                trend_state="uptrend",
+                momentum_state="positive",
+                volatility_risk="moderate",
+                liquidity_risk="low",
+                news_risk="low",
+                thesis="The submitted snapshot shows positive current structure.",
+                observations=["Closed candles are directionally aligned."],
+                risk_flags=[],
+                data_gaps=[],
+                abstain=False,
+            )
+        )
+
+
+class _FakePrimaryAsyncClient:
+    def __init__(self):
+        self.models = _FakePrimaryModels()
+        self.closed = False
+
+    async def aclose(self):
+        self.closed = True
+
+
+class _FakePrimaryClient:
+    def __init__(self):
+        self.aio = _FakePrimaryAsyncClient()
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.asyncio
+async def test_gemini_primary_market_analysis_returns_structured_thesis_and_closes_client():
+    client = _FakePrimaryClient()
+    interpreter = GeminiMarketInterpreter(
+        SecretStr("not-a-real-key"),
+        model="gemini-3.8-flash",
+        client_factory=lambda key: client,
+    )
+    result = await interpreter.analyze_market({
+        "pair": "btc_jpy",
+        "closed_candles": {"1min": [{"close": "100"}]},
+        "ticker": {"last": "100"},
+    })
+
+    assert result.market_bias == "bullish"
+    assert result.abstain is False
+    assert client.aio.closed is True
+    assert client.closed is True
