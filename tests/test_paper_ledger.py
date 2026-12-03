@@ -149,3 +149,88 @@ async def test_paper_ledger_rejects_idempotency_key_reuse_for_different_fill():
             )
     finally:
         await repository.close()
+
+@pytest.mark.asyncio
+async def test_paper_risk_snapshot_uses_persistent_session_baseline_and_marked_equity():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        baseline = await repository.get_risk_snapshot(mark_prices_jpy={}, now_ms=NOW)
+        assert baseline.equity_jpy == Decimal("100000")
+        assert baseline.day_start_equity_jpy == Decimal("100000")
+        assert baseline.daily_pnl_jpy == 0
+
+        await repository.record_fill(
+            pair="btc_jpy", side="buy", quantity=Decimal("0.001"),
+            price=Decimal("10000000"), fee_jpy=Decimal("10"),
+            idempotency_key="risk-mark-buy", now_ms=NOW + 1,
+        )
+        marked = await repository.get_risk_snapshot(
+            mark_prices_jpy={"btc_jpy": Decimal("9000000")},
+            now_ms=NOW + 2,
+        )
+        assert marked.available_cash_jpy == Decimal("89990")
+        assert marked.current_open_exposure_jpy == Decimal("9000")
+        assert marked.equity_jpy == Decimal("98990")
+        assert marked.day_start_equity_jpy == Decimal("100000")
+        assert marked.daily_pnl_jpy == Decimal("-1010")
+        assert marked.trades_today == 1
+        assert marked.open_position_pairs == ["btc_jpy"]
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_risk_snapshot_records_realized_loss_and_post_loss_cooldown_state():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        await repository.get_risk_snapshot(mark_prices_jpy={}, now_ms=NOW)
+        await repository.record_fill(
+            pair="btc_jpy", side="buy", quantity=Decimal("0.001"),
+            price=Decimal("10000000"), fee_jpy=Decimal("10"),
+            idempotency_key="loss-buy", now_ms=NOW + 1,
+        )
+        await repository.record_fill(
+            pair="btc_jpy", side="sell", quantity=Decimal("0.001"),
+            price=Decimal("9000000"), fee_jpy=Decimal("9"),
+            idempotency_key="loss-sell", now_ms=NOW + 2,
+        )
+        snapshot = await repository.get_risk_snapshot(
+            mark_prices_jpy={}, now_ms=NOW + 3,
+        )
+        assert snapshot.open_position_pairs == []
+        assert snapshot.consecutive_losses == 1
+        assert snapshot.last_loss_at_ms == NOW + 2
+        assert snapshot.trades_today == 2
+        assert snapshot.daily_pnl_jpy == Decimal("-1019")
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_paper_ledger_can_lookup_order_by_idempotency_key():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        assert await repository.get_order_by_idempotency_key("not-found") is None
+        order, created = await repository.record_fill(
+            pair="btc_jpy", side="buy", quantity=Decimal("0.001"),
+            price=Decimal("10000000"), fee_jpy=Decimal("10"),
+            idempotency_key="ledger-lookup", now_ms=NOW + 1,
+            metadata_json={"strategy": "trend_pullback"},
+        )
+        fetched = await repository.get_order_by_idempotency_key("ledger-lookup")
+        assert created is True
+        assert fetched is not None
+        assert fetched.order_id == order.order_id
+        assert fetched.metadata["strategy"] == "trend_pullback"
+    finally:
+        await repository.close()
+
