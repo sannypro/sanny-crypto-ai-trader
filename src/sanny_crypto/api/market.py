@@ -1,4 +1,4 @@
-"""Read-only Bitbank market-data HTTP routes."""
+"""Read-only Bitbank market-data routes with normalized ingestion."""
 
 from collections.abc import AsyncIterator
 
@@ -10,6 +10,7 @@ from sanny_crypto.exchange.bitbank.client import (
     InvalidPairError,
 )
 from sanny_crypto.exchange.bitbank.models import CandleInterval
+from sanny_crypto.market_data.processor import MarketDataProcessor
 
 
 router = APIRouter(prefix="/market/bitbank", tags=["market-data"])
@@ -37,13 +38,22 @@ def _translate_error(error: Exception) -> HTTPException:
     return HTTPException(status_code=502, detail="Bitbank market-data request failed.")
 
 
+def _processor(request: Request) -> MarketDataProcessor:
+    return request.app.state.market_data_processor
+
+
 @router.get("/pairs")
 async def list_market_pairs(
+    request: Request,
     quote: str = Query(default="JPY", min_length=2, max_length=10),
     client: BitbankPublicClient = Depends(get_bitbank_client),
 ):
     try:
-        return await client.get_tickers(quote_currency=quote)
+        tickers = await client.get_tickers(quote_currency=quote)
+        processor = _processor(request)
+        for ticker in tickers:
+            await processor.ingest_ticker(ticker, source="rest")
+        return tickers
     except (BitbankAPIError, InvalidPairError, ValueError) as exc:
         raise _translate_error(exc) from exc
 
@@ -51,10 +61,13 @@ async def list_market_pairs(
 @router.get("/ticker/{pair}")
 async def get_ticker(
     pair: str,
+    request: Request,
     client: BitbankPublicClient = Depends(get_bitbank_client),
 ):
     try:
-        return await client.get_ticker(pair)
+        ticker = await client.get_ticker(pair)
+        await _processor(request).ingest_ticker(ticker, source="rest")
+        return ticker
     except (BitbankAPIError, InvalidPairError, ValueError) as exc:
         raise _translate_error(exc) from exc
 
@@ -62,10 +75,13 @@ async def get_ticker(
 @router.get("/depth/{pair}")
 async def get_order_book(
     pair: str,
+    request: Request,
     client: BitbankPublicClient = Depends(get_bitbank_client),
 ):
     try:
-        return await client.get_depth(pair)
+        order_book = await client.get_depth(pair)
+        await _processor(request).ingest_order_book(order_book, source="rest")
+        return order_book
     except (BitbankAPIError, InvalidPairError, ValueError) as exc:
         raise _translate_error(exc) from exc
 
@@ -73,11 +89,15 @@ async def get_order_book(
 @router.get("/transactions/{pair}")
 async def get_transactions(
     pair: str,
+    request: Request,
     date: str | None = Query(default=None, pattern=r"^\d{8}$"),
     client: BitbankPublicClient = Depends(get_bitbank_client),
 ):
     try:
-        return await client.get_transactions(pair, date=date)
+        transactions = await client.get_transactions(pair, date=date)
+        source = "rest_historical" if date else "rest"
+        await _processor(request).ingest_transactions(pair, transactions, source=source)
+        return transactions
     except (BitbankAPIError, InvalidPairError, ValueError) as exc:
         raise _translate_error(exc) from exc
 
@@ -85,11 +105,14 @@ async def get_transactions(
 @router.get("/candlesticks/{pair}")
 async def get_candlesticks(
     pair: str,
+    request: Request,
     interval: CandleInterval = Query(default="1min"),
     date: str | None = Query(default=None),
     client: BitbankPublicClient = Depends(get_bitbank_client),
 ):
     try:
-        return await client.get_candlesticks(pair, interval, date=date)
+        candles = await client.get_candlesticks(pair, interval, date=date)
+        await _processor(request).ingest_candles(candles, source="rest_historical")
+        return candles
     except (BitbankAPIError, InvalidPairError, ValueError) as exc:
         raise _translate_error(exc) from exc

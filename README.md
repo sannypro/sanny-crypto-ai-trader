@@ -4,13 +4,13 @@ A modular, safety-first cryptocurrency trading research and paper-trading platfo
 
 ## Safety status
 
-**Live trading is disabled by default.** The project currently implements unauthenticated public market-data access only. It cannot submit orders, access account balances, or cancel orders.
+**Live trading is disabled by default.** The current project implements unauthenticated public market-data access only. It cannot submit orders, access account balances, or cancel orders.
 
-## Phase 2 market data
+## Market data
 
-The Bitbank public integration supports ticker data, JPY/all-pair ticker catalogues, order-book snapshots, recent transactions, historical candlesticks, and Socket.IO ticker/transaction streams.
+Bitbank REST routes are available under /api/v1/market/bitbank. Normalized event history and health are available under /api/v1/market-data.
 
-API routes are available under /api/v1/market/bitbank. See the Bitbank Public Market Data guide in docs/BITBANK_PUBLIC_MARKET_DATA.md and the Architecture guide in docs/ARCHITECTURE.md.
+Phase 3 adds data normalization, duplicate/stale/out-of-order checks, trade-driven 1-minute/5-minute/15-minute candle aggregation, and persistent append-only market event storage.
 
 ## Quick start
 
@@ -22,17 +22,23 @@ API routes are available under /api/v1/market/bitbank. See the Bitbank Public Ma
 
 Open http://127.0.0.1:8000/docs or http://127.0.0.1:8000/api/v1/health.
 
+## Storage and optional stream
+
+Local development defaults to SQLite at ./sanny_crypto_market.db. Hosted deployments can set DATABASE_URL to a PostgreSQL async URL, for example postgresql+asyncpg://user:password@host:5432/database.
+
+The Bitbank Socket.IO consumer is disabled by default. Set MARKET_DATA_STREAM_ENABLED=true and configure MARKET_DATA_PAIRS to opt in to public ticker and transaction streaming. The consumer does not submit orders.
+
 ## Tests
 
     ruff check .
     pytest
 
-Tests use mocked HTTP and Socket.IO transports; they do not place orders or rely on live trading credentials.
+Tests use mocked exchange transports and in-memory SQLite. They do not prove continuous production connectivity or trading profitability.
 
-## Configuration
+## Configuration and secrets
 
-Copy .env.example to .env. Defaults are safe: TRADING_MODE=paper and LIVE_TRADING_ENABLED=false. Never commit API keys or the .env file. Phase 2 uses public endpoints without credentials.
+Copy .env.example to .env. Defaults are safe: TRADING_MODE=paper, LIVE_TRADING_ENABLED=false, and MARKET_DATA_STREAM_ENABLED=false. Never commit API keys or the .env file. Current market-data integration uses public endpoints without credentials.
 
 ## Roadmap
 
-Phase 1: project foundation and CI. Phase 2: Bitbank public market data. Future phases add normalization/storage, quantitative research, strategies, risk controls, paper execution, and only then carefully gated live execution.
+Phase 1: foundation and CI. Phase 2: Bitbank public API. Phase 3: normalized market-data pipeline and persistence. Later phases add indicators, strategy research, risk controls, paper execution, and only then separately gated live execution.

@@ -1,3 +1,4 @@
+import time
 from decimal import Decimal
 
 import pytest
@@ -6,7 +7,7 @@ from sanny_crypto.exchange.bitbank.models import Ticker, Transaction
 from sanny_crypto.exchange.bitbank.stream import PublicStreamEvent
 from sanny_crypto.market_data.aggregation import CandleAggregator
 from sanny_crypto.market_data.models import NormalizedMarketEvent
-from sanny_crypto.market_data.normalization import ticker_event, trade_event
+from sanny_crypto.market_data.normalization import ticker_event
 from sanny_crypto.market_data.processor import MarketDataProcessor
 from sanny_crypto.market_data.quality import DataQualityGate
 
@@ -107,7 +108,8 @@ def test_candle_aggregation_builds_ohlcv_and_closes_previous_bucket():
 async def test_processor_ingests_ticker_and_deduplicates_it():
     repo = MemoryRepository()
     processor = MarketDataProcessor(repo)
-    ticker = _ticker(timestamp=1_700_000_000_000)
+    now_ms = int(time.time() * 1000)
+    ticker = _ticker(timestamp=now_ms)
     assert await processor.ingest_ticker(ticker, received_at_ms=ticker.timestamp) == "accepted"
     assert await processor.ingest_ticker(ticker, received_at_ms=ticker.timestamp + 1) == "duplicate"
     assert len(repo.events) == 1
@@ -117,7 +119,7 @@ async def test_processor_ingests_ticker_and_deduplicates_it():
 async def test_processor_orders_trades_then_creates_aggregated_candles():
     repo = MemoryRepository()
     processor = MarketDataProcessor(repo)
-    base = 1_700_000_000_000
+    base = int(time.time() * 1000)
     summary = await processor.ingest_transactions(
         "btc_jpy",
         [
@@ -136,7 +138,7 @@ async def test_processor_orders_trades_then_creates_aggregated_candles():
 async def test_stream_ticker_payload_is_normalized():
     repo = MemoryRepository()
     processor = MarketDataProcessor(repo)
-    timestamp = 1_700_000_000_000
+    timestamp = int(time.time() * 1000)
     event = PublicStreamEvent(
         room_name="ticker_btc_jpy",
         channel="ticker",
@@ -170,6 +172,8 @@ async def test_historical_candles_are_not_rejected_as_stale():
 
 
 def test_market_event_contract_requires_sha256_event_id():
+    import pytest
+
     with pytest.raises(ValueError):
         NormalizedMarketEvent(
             event_id="bad",

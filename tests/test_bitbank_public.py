@@ -1,4 +1,5 @@
 import asyncio
+import time
 from decimal import Decimal
 
 import httpx
@@ -14,6 +15,7 @@ from sanny_crypto.exchange.bitbank.client import (
     normalize_candle_date,
     normalize_pair,
 )
+from sanny_crypto.exchange.bitbank.models import Ticker
 from sanny_crypto.exchange.bitbank.stream import BitbankPublicStream
 from sanny_crypto.main import app
 
@@ -227,7 +229,18 @@ async def test_socketio_public_stream_subscribe_and_decode_event():
 def test_market_api_routes_use_dependency_override():
     class FakeClient:
         async def get_ticker(self, pair):
-            return {"pair": pair, "last": "123"}
+            now_ms = int(time.time() * 1000)
+            return Ticker(
+                pair=pair,
+                sell=Decimal("101"),
+                buy=Decimal("99"),
+                high=Decimal("110"),
+                low=Decimal("90"),
+                open=Decimal("95"),
+                last=Decimal("100"),
+                vol=Decimal("10"),
+                timestamp=now_ms,
+            )
 
     async def override_client():
         yield FakeClient()
@@ -238,6 +251,9 @@ def test_market_api_routes_use_dependency_override():
             response = test_client.get("/api/v1/market/bitbank/ticker/btc_jpy")
             assert response.status_code == 200
             assert response.json()["pair"] == "btc_jpy"
+            stored = test_client.get("/api/v1/market-data/events?event_type=ticker")
+            assert stored.status_code == 200
+            assert len(stored.json()) == 1
     finally:
         app.dependency_overrides.pop(get_bitbank_client, None)
 

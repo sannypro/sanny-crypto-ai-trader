@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     bitbank_request_timeout_seconds: float = Field(default=8.0, gt=0, le=60)
     bitbank_max_retries: int = Field(default=2, ge=0, le=5)
 
+    database_url: str = "sqlite+aiosqlite:///./sanny_crypto_market.db"
+    market_data_stream_enabled: bool = False
+    market_data_pairs: str = "btc_jpy,eth_jpy,xrp_jpy"
+
     @model_validator(mode="after")
     def prevent_unapproved_live_mode(self) -> "Settings":
         if self.trading_mode == "live" and not self.live_trading_enabled:
