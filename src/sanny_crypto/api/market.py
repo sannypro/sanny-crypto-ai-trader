@@ -1,6 +1,5 @@
 """Read-only Bitbank market-data routes with normalized ingestion."""
 
-import asyncio
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
