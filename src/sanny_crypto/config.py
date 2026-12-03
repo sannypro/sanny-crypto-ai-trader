@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     microstructure_maximum_book_age_seconds: int = Field(default=15, ge=1, le=120)
     microstructure_maximum_slippage_bps: Decimal = Field(default=Decimal("40"), gt=0, le=1000)
     microstructure_maximum_ticker_dislocation_bps: Decimal = Field(default=Decimal("50"), gt=0, le=1000)
+    strategy_assumed_taker_fee_bps_per_side: Decimal = Field(default=Decimal("12"), ge=0, le=100)
+    strategy_slippage_buffer_bps_per_side: Decimal = Field(default=Decimal("5"), ge=0, le=500)
+    strategy_spread_cost_buffer_bps: Decimal = Field(default=Decimal("10"), ge=0, le=500)
+    strategy_minimum_net_target_headroom_bps: Decimal = Field(default=Decimal("10"), ge=0, le=1000)
+    strategy_minimum_reward_risk_ratio: Decimal = Field(default=Decimal("1.4"), gt=0, le=10)
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
 

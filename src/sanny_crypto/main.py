@@ -13,6 +13,7 @@ from sanny_crypto.api.market_data import router as market_data_router
 from sanny_crypto.api.microstructure import router as microstructure_router
 from sanny_crypto.api.news import router as news_router
 from sanny_crypto.api.scanner import router as scanner_router
+from sanny_crypto.api.strategy import router as strategy_router
 from sanny_crypto.config import get_settings
 from sanny_crypto.exchange.bitbank.catalog import BitbankMarketCatalogClient
 from sanny_crypto.exchange.bitbank.client import BitbankPublicClient
@@ -26,6 +27,8 @@ from sanny_crypto.news.feeds import NewsFeedClient
 from sanny_crypto.news.service import NewsIntelligenceService, parse_sources
 from sanny_crypto.news.storage import SQLAlchemyNewsRepository
 from sanny_crypto.scanner.engine import MarketScannerEngine
+from sanny_crypto.strategy.engine import StrategyResearchEngine
+from sanny_crypto.strategy.service import StrategyResearchService
 
 
 @asynccontextmanager
@@ -73,6 +76,17 @@ async def lifespan(application: FastAPI):
         maximum_slippage_bps=settings.microstructure_maximum_slippage_bps,
         maximum_ticker_dislocation_bps=settings.microstructure_maximum_ticker_dislocation_bps,
     )
+    strategy_engine = StrategyResearchEngine(
+        assumed_taker_fee_bps_per_side=settings.strategy_assumed_taker_fee_bps_per_side,
+        slippage_buffer_bps_per_side=settings.strategy_slippage_buffer_bps_per_side,
+        spread_cost_buffer_bps=settings.strategy_spread_cost_buffer_bps,
+        minimum_net_target_headroom_bps=settings.strategy_minimum_net_target_headroom_bps,
+        minimum_reward_risk_ratio=settings.strategy_minimum_reward_risk_ratio,
+    )
+    application.state.strategy_assumed_taker_fee_bps_per_side = settings.strategy_assumed_taker_fee_bps_per_side
+    application.state.strategy_research_service = StrategyResearchService(
+        repository, news_repository, strategy_engine,
+    )
     stream_task = None
     if settings.market_data_stream_enabled:
         worker = BitbankStreamIngestor(settings, processor)
@@ -107,6 +121,7 @@ app.include_router(intelligence_router, prefix=settings.api_prefix)
 app.include_router(news_router, prefix=settings.api_prefix)
 app.include_router(scanner_router, prefix=settings.api_prefix)
 app.include_router(microstructure_router, prefix=settings.api_prefix)
+app.include_router(strategy_router, prefix=settings.api_prefix)
 
 
 @app.get("/")
@@ -123,4 +138,5 @@ def root() -> dict[str, str]:
         "news_ingest": f"{settings.api_prefix}/news/ingest",
         "market_scanner": f"{settings.api_prefix}/scanner/bitbank/jpy",
         "microstructure": f"{settings.api_prefix}/microstructure/bitbank/jpy",
+        "strategy_research": f"{settings.api_prefix}/strategy/research/{pair}",
     }
