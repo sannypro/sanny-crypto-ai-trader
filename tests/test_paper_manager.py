@@ -96,6 +96,10 @@ async def seed_position(repository, *, trailing_stop_bps=Decimal("100"), quantit
         quote_currency="JPY",
         now_ms=NOW - 10,
     )
+    await repository.get_risk_snapshot(
+        mark_prices_jpy={},
+        now_ms=NOW - 9,
+    )
     await repository.record_fill(
         pair="btc_jpy",
         side="buy",
@@ -177,10 +181,10 @@ async def test_trailing_stop_recovers_after_repository_restart_and_closes_remain
         recovered_manager = manager(
             recovered_repository,
             FakeMarketClient(
-                ticker(last="10240000", timestamp=NOW + 1000),
+                ticker(last="10140000", timestamp=NOW + 1000),
                 book(
-                    bid="10239000",
-                    ask="10241000",
+                    bid="10139000",
+                    ask="10141000",
                     timestamp=NOW + 1000,
                 ),
             ),
