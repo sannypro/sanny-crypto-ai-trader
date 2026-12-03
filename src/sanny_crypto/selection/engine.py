@@ -1,19 +1,22 @@
-"""Expanding-window walk-forward strategy selection on untouched future segments."""
+"""Conservative expanding-window walk-forward selection on untouched future segments."""
+from collections import Counter
 from decimal import Decimal
 from typing import Protocol, Sequence
 
 from sanny_crypto.analysis.models import AnalysisCandle
 from sanny_crypto.backtest.engine import INTERVAL_MS, ShortTermBacktestEngine
-from sanny_crypto.strategy.models import StrategyName
 from sanny_crypto.selection.models import (
     AssetStrategyCandidate,
     WalkForwardFold,
     WalkForwardSelectionResponse,
 )
+from sanny_crypto.strategy.models import StrategyName
 
 ZERO = Decimal("0")
+ONE = Decimal("1")
 HUNDRED = Decimal("100")
 STRATEGIES: tuple[StrategyName, ...] = ("trend_pullback", "confirmed_breakout")
+STRESS_SCENARIO_NAME = "flash_crash_stop_gap"
 
 
 class BacktestRunner(Protocol):
@@ -21,39 +24,61 @@ class BacktestRunner(Protocol):
 
 
 class WalkForwardSelectionEngine:
+    """Selects only after repeated chronological OOS checks; otherwise recommends no trade."""
+
     def __init__(
         self,
         backtest_engine: BacktestRunner | None = None,
         *,
-        initial_train_fraction: Decimal = Decimal("0.65"),
-        minimum_train_candles_1m: int = 930,
-        minimum_test_candles_1m: int = 60,
-        minimum_train_trades: int = 2,
-        minimum_out_of_sample_trades: int = 2,
-        minimum_out_of_sample_folds: int = 2,
-        maximum_acceptable_drawdown_pct: Decimal = Decimal("5"),
-        maximum_training_drawdown_pct: Decimal = Decimal("10"),
+        minimum_train_candles_1m: int = 1800,
+        minimum_test_candles_1m: int = 240,
+        minimum_train_trades: int = 12,
+        minimum_out_of_sample_trades: int = 5,
+        minimum_out_of_sample_folds: int = 5,
+        minimum_positive_out_of_sample_folds: int = 4,
+        minimum_total_out_of_sample_trades: int = 25,
+        maximum_acceptable_drawdown_pct: Decimal = Decimal("3"),
+        maximum_training_drawdown_pct: Decimal = Decimal("6"),
+        minimum_training_profit_factor: Decimal = Decimal("1.05"),
+        minimum_out_of_sample_profit_factor: Decimal = Decimal("1.05"),
+        minimum_strategy_consistency_pct: Decimal = Decimal("80"),
+        maximum_stress_drawdown_pct: Decimal = Decimal("6"),
+        minimum_stress_return_pct: Decimal = Decimal("-2.5"),
         drawdown_penalty: Decimal = Decimal("0.75"),
     ) -> None:
-        if not Decimal("0.5") <= initial_train_fraction < Decimal("0.9"):
-            raise ValueError("Initial train fraction must be between 0.5 and 0.9.")
-        if min(
+        integer_limits = (
             minimum_train_candles_1m, minimum_test_candles_1m,
             minimum_train_trades, minimum_out_of_sample_trades,
-            minimum_out_of_sample_folds,
-        ) < 1:
+            minimum_out_of_sample_folds, minimum_positive_out_of_sample_folds,
+            minimum_total_out_of_sample_trades,
+        )
+        if min(integer_limits) < 1:
             raise ValueError("Walk-forward minimum counts must be positive.")
+        if minimum_positive_out_of_sample_folds > minimum_out_of_sample_folds:
+            raise ValueError("Positive OOS fold requirement cannot exceed total folds.")
         if maximum_acceptable_drawdown_pct <= ZERO or maximum_training_drawdown_pct <= ZERO:
-            raise ValueError("Drawdown limits must be positive.")
+            raise ValueError("Training and OOS drawdown limits must be positive.")
+        if maximum_stress_drawdown_pct <= ZERO or drawdown_penalty < ZERO:
+            raise ValueError("Stress drawdown limit and drawdown penalty are invalid.")
+        if minimum_training_profit_factor <= ONE or minimum_out_of_sample_profit_factor <= ONE:
+            raise ValueError("Profit-factor hurdles must be greater than one.")
+        if not ZERO < minimum_strategy_consistency_pct <= HUNDRED:
+            raise ValueError("Strategy consistency requirement must be within (0, 100].")
         self.backtest_engine = backtest_engine or ShortTermBacktestEngine()
-        self.initial_train_fraction = initial_train_fraction
         self.minimum_train_candles_1m = minimum_train_candles_1m
         self.minimum_test_candles_1m = minimum_test_candles_1m
         self.minimum_train_trades = minimum_train_trades
         self.minimum_out_of_sample_trades = minimum_out_of_sample_trades
         self.minimum_out_of_sample_folds = minimum_out_of_sample_folds
+        self.minimum_positive_out_of_sample_folds = minimum_positive_out_of_sample_folds
+        self.minimum_total_out_of_sample_trades = minimum_total_out_of_sample_trades
         self.maximum_acceptable_drawdown_pct = maximum_acceptable_drawdown_pct
         self.maximum_training_drawdown_pct = maximum_training_drawdown_pct
+        self.minimum_training_profit_factor = minimum_training_profit_factor
+        self.minimum_out_of_sample_profit_factor = minimum_out_of_sample_profit_factor
+        self.minimum_strategy_consistency_pct = minimum_strategy_consistency_pct
+        self.maximum_stress_drawdown_pct = maximum_stress_drawdown_pct
+        self.minimum_stress_return_pct = minimum_stress_return_pct
         self.drawdown_penalty = drawdown_penalty
 
     @staticmethod
@@ -70,10 +95,29 @@ class WalkForwardSelectionEngine:
 
     @staticmethod
     def _compound_returns(values: list[Decimal]) -> Decimal:
-        factor = Decimal("1")
+        factor = ONE
         for value in values:
-            factor *= Decimal("1") + value / HUNDRED
-        return (factor - Decimal("1")) * HUNDRED
+            factor *= ONE + value / HUNDRED
+        return (factor - ONE) * HUNDRED
+
+    @staticmethod
+    def _effective_profit_factor(metrics) -> Decimal:
+        if metrics.profit_factor is not None:
+            return metrics.profit_factor
+        if metrics.winning_trades > 0 and metrics.losing_trades == 0:
+            return Decimal("1000")
+        return ZERO
+
+    @staticmethod
+    def _frame_is_valid(pair: str, interval: str, rows: Sequence[AnalysisCandle]) -> bool:
+        if not rows:
+            return False
+        for index, candle in enumerate(rows):
+            if candle.pair != pair.lower() or candle.interval != interval or candle.is_closed is not True:
+                return False
+            if index and candle.timestamp <= rows[index - 1].timestamp:
+                return False
+        return True
 
     def evaluate_pair(
         self,
@@ -88,42 +132,54 @@ class WalkForwardSelectionEngine:
         max_holding_bars: int = 30,
         fee_source: str = "configured_assumption",
     ) -> AssetStrategyCandidate:
+        normalized_pair = pair.strip().lower()
         one_minute = list(frames.get("1min", []))
-        if len(one_minute) < self.minimum_train_candles_1m + (
-            self.minimum_out_of_sample_folds * self.minimum_test_candles_1m
-        ):
-            return AssetStrategyCandidate(
-                pair=pair, state="insufficient_data", folds_evaluated=0,
-                folds_passed=0, reasons=["insufficient_1m_history_for_two_walk_forward_folds"],
-            )
-        train_size = max(
-            self.minimum_train_candles_1m,
-            int(Decimal(len(one_minute)) * self.initial_train_fraction),
+        required_history = (
+            self.minimum_train_candles_1m
+            + self.minimum_out_of_sample_folds * self.minimum_test_candles_1m
         )
-        test_size = (len(one_minute) - train_size) // self.minimum_out_of_sample_folds
-        if test_size < self.minimum_test_candles_1m:
+        if len(one_minute) < required_history:
             return AssetStrategyCandidate(
-                pair=pair, state="insufficient_data", folds_evaluated=0,
-                folds_passed=0, reasons=["out_of_sample_windows_are_too_short"],
+                pair=normalized_pair, state="insufficient_data", folds_evaluated=0,
+                folds_passed=0,
+                reasons=[f"requires_at_least_{required_history}_closed_1m_candles"],
+            )
+        for interval in ("1min", "5min", "15min"):
+            if not self._frame_is_valid(normalized_pair, interval, frames.get(interval, [])):
+                return AssetStrategyCandidate(
+                    pair=normalized_pair, state="insufficient_data", folds_evaluated=0,
+                    folds_passed=0, reasons=[f"invalid_or_unclosed_{interval}_candle_history"],
+                )
+
+        # Use the most recent sample; folds are expanding and their test windows do not overlap.
+        test_size = self.minimum_test_candles_1m
+        train_size = len(one_minute) - self.minimum_out_of_sample_folds * test_size
+        if train_size < self.minimum_train_candles_1m:
+            return AssetStrategyCandidate(
+                pair=normalized_pair, state="insufficient_data", folds_evaluated=0,
+                folds_passed=0, reasons=["not_enough_training_history_after_oos_reservation"],
             )
 
         fold_reports: list[WalkForwardFold] = []
+        strategy_trials = 0
         for fold_index in range(self.minimum_out_of_sample_folds):
             test_start_index = train_size + fold_index * test_size
-            test_end_index = min(test_start_index + test_size, len(one_minute))
-            if test_end_index - test_start_index < self.minimum_test_candles_1m:
-                continue
-
+            test_end_index = test_start_index + test_size
             oos_start_ms = one_minute[test_start_index].timestamp
             oos_end_ms = one_minute[test_end_index - 1].timestamp + INTERVAL_MS["1min"]
             train_frames = self._slice_by_close(frames, oos_start_ms)
             oos_frames = self._slice_by_close(frames, oos_end_ms)
-            train_counts_ok = all(len(train_frames[name]) >= 60 for name in ("1min", "5min", "15min"))
-            oos_counts_ok = all(len(oos_frames[name]) >= 60 for name in ("1min", "5min", "15min"))
+            training_start_ms = one_minute[0].timestamp
+            train_counts_ok = all(
+                len(train_frames[name]) >= 60 for name in ("1min", "5min", "15min")
+            )
+            oos_counts_ok = all(
+                len(oos_frames[name]) >= 60 for name in ("1min", "5min", "15min")
+            )
             if not train_counts_ok or not oos_counts_ok:
                 fold_reports.append(WalkForwardFold(
                     fold_index=fold_index + 1,
-                    training_start_ms=one_minute[0].timestamp,
+                    training_start_ms=training_start_ms,
                     training_end_ms=oos_start_ms,
                     out_of_sample_start_ms=oos_start_ms,
                     out_of_sample_end_ms=oos_end_ms,
@@ -134,8 +190,9 @@ class WalkForwardSelectionEngine:
 
             training_runs = []
             for strategy in STRATEGIES:
+                strategy_trials += 1
                 result = self.backtest_engine.run(
-                    pair, strategy, train_frames,
+                    normalized_pair, strategy, train_frames,
                     initial_capital_jpy=initial_capital_jpy,
                     taker_fee_bps_per_side=taker_fee_bps_per_side,
                     slippage_bps_per_side=slippage_bps_per_side,
@@ -150,6 +207,7 @@ class WalkForwardSelectionEngine:
                     metrics.total_trades >= self.minimum_train_trades
                     and metrics.total_return_pct > ZERO
                     and metrics.max_drawdown_pct <= self.maximum_training_drawdown_pct
+                    and self._effective_profit_factor(metrics) >= self.minimum_training_profit_factor
                 ):
                     score = metrics.total_return_pct - self.drawdown_penalty * metrics.max_drawdown_pct
                     training_runs.append((score, strategy, metrics))
@@ -157,19 +215,26 @@ class WalkForwardSelectionEngine:
             if not training_runs:
                 fold_reports.append(WalkForwardFold(
                     fold_index=fold_index + 1,
-                    training_start_ms=one_minute[0].timestamp,
+                    training_start_ms=training_start_ms,
                     training_end_ms=oos_start_ms,
                     out_of_sample_start_ms=oos_start_ms,
                     out_of_sample_end_ms=oos_end_ms,
+                    training_strategies_tested=len(STRATEGIES),
                     state="no_training_candidate",
-                    reasons=["no_strategy_cleared_training_return_trade_and_drawdown_hurdles"],
+                    reasons=["no_strategy_cleared_training_return_trade_drawdown_and_profit_factor_hurdles"],
                 ))
                 continue
 
-            training_runs.sort(key=lambda item: (item[0], item[2].total_return_pct), reverse=True)
+            training_runs.sort(
+                key=lambda item: (
+                    item[0], self._effective_profit_factor(item[2]),
+                    -item[2].max_drawdown_pct,
+                ),
+                reverse=True,
+            )
             _, selected_strategy, train_metrics = training_runs[0]
             oos_result = self.backtest_engine.run(
-                pair, selected_strategy, oos_frames,
+                normalized_pair, selected_strategy, oos_frames,
                 initial_capital_jpy=initial_capital_jpy,
                 taker_fee_bps_per_side=taker_fee_bps_per_side,
                 slippage_bps_per_side=slippage_bps_per_side,
@@ -178,9 +243,13 @@ class WalkForwardSelectionEngine:
                 max_holding_bars=max_holding_bars,
                 fee_source=fee_source,
                 trade_start_timestamp_ms=oos_start_ms,
-                include_stress_scenarios=False,
+                include_stress_scenarios=True,
             )
             oos = oos_result.metrics
+            stress = next(
+                (item for item in oos_result.stress_scenarios if item.scenario == STRESS_SCENARIO_NAME),
+                None,
+            )
             reasons: list[str] = []
             if oos.total_trades < self.minimum_out_of_sample_trades:
                 reasons.append("too_few_out_of_sample_trades")
@@ -188,17 +257,22 @@ class WalkForwardSelectionEngine:
                 reasons.append("out_of_sample_net_return_not_positive")
             if oos.max_drawdown_pct > self.maximum_acceptable_drawdown_pct:
                 reasons.append("out_of_sample_drawdown_above_limit")
-            if oos.profit_factor is None:
-                if oos.winning_trades == 0 or oos.losing_trades > 0:
-                    reasons.append("out_of_sample_profit_factor_not_above_one")
-            elif oos.profit_factor <= Decimal("1"):
-                reasons.append("out_of_sample_profit_factor_not_above_one")
+            if self._effective_profit_factor(oos) < self.minimum_out_of_sample_profit_factor:
+                reasons.append("out_of_sample_profit_factor_below_hurdle")
+            if stress is None:
+                reasons.append("flash_crash_stress_result_missing")
+            elif stress.max_drawdown_pct > self.maximum_stress_drawdown_pct:
+                reasons.append("flash_crash_stress_drawdown_above_limit")
+            elif stress.total_return_pct < self.minimum_stress_return_pct:
+                reasons.append("flash_crash_stress_return_below_floor")
+
             fold_reports.append(WalkForwardFold(
                 fold_index=fold_index + 1,
-                training_start_ms=one_minute[0].timestamp,
+                training_start_ms=training_start_ms,
                 training_end_ms=oos_start_ms,
                 out_of_sample_start_ms=oos_start_ms,
                 out_of_sample_end_ms=oos_end_ms,
+                training_strategies_tested=len(STRATEGIES),
                 training_selected_strategy=selected_strategy,
                 training_return_pct=train_metrics.total_return_pct,
                 training_drawdown_pct=train_metrics.max_drawdown_pct,
@@ -206,54 +280,93 @@ class WalkForwardSelectionEngine:
                 out_of_sample_drawdown_pct=oos.max_drawdown_pct,
                 out_of_sample_trades=oos.total_trades,
                 out_of_sample_profit_factor=oos.profit_factor,
+                stress_return_pct=stress.total_return_pct if stress is not None else None,
+                stress_drawdown_pct=stress.max_drawdown_pct if stress is not None else None,
                 state="passed" if not reasons else "failed",
                 reasons=reasons,
             ))
 
-        valid_folds = [fold for fold in fold_reports if fold.training_selected_strategy is not None]
+        valid_folds = [
+            fold for fold in fold_reports if fold.training_selected_strategy is not None
+        ]
         passed_folds = [fold for fold in fold_reports if fold.state == "passed"]
-        selected_strategy: StrategyName | None = None
-        reasons: list[str] = []
-        if len(valid_folds) < self.minimum_out_of_sample_folds:
-            reasons.append("not_enough_walk_forward_folds_with_training_candidate")
-        elif len(passed_folds) != self.minimum_out_of_sample_folds:
-            reasons.append("one_or_more_out_of_sample_folds_failed")
-        else:
-            selected_names = {fold.training_selected_strategy for fold in valid_folds}
-            if len(selected_names) != 1:
-                reasons.append("strategy_selection_not_stable_across_folds")
-            else:
-                selected_strategy = next(iter(selected_names))
         returns = [
-            fold.out_of_sample_return_pct for fold in passed_folds
+            fold.out_of_sample_return_pct for fold in fold_reports
             if fold.out_of_sample_return_pct is not None
         ]
         drawdowns = [
-            fold.out_of_sample_drawdown_pct for fold in passed_folds
+            fold.out_of_sample_drawdown_pct for fold in fold_reports
             if fold.out_of_sample_drawdown_pct is not None
         ]
+        stress_returns = [
+            fold.stress_return_pct for fold in fold_reports
+            if fold.stress_return_pct is not None
+        ]
+        stress_drawdowns = [
+            fold.stress_drawdown_pct for fold in fold_reports
+            if fold.stress_drawdown_pct is not None
+        ]
         compounded = self._compound_returns(returns) if returns else None
-        mean_return = (
-            sum(returns, ZERO) / Decimal(len(returns)) if returns else None
-        )
+        mean_return = sum(returns, ZERO) / Decimal(len(returns)) if returns else None
         worst_drawdown = max(drawdowns) if drawdowns else None
+        worst_stress_drawdown = max(stress_drawdowns) if stress_drawdowns else None
+        worst_stress_return = min(stress_returns) if stress_returns else None
+        positive_folds = sum(value > ZERO for value in returns)
+        selected_counts = Counter(
+            fold.training_selected_strategy for fold in valid_folds
+        )
+        consistency = (
+            Decimal(max(selected_counts.values())) / Decimal(len(valid_folds)) * HUNDRED
+            if valid_folds else None
+        )
+        most_common_strategy = selected_counts.most_common(1)[0][0] if selected_counts else None
+        reasons: list[str] = []
+        if len(valid_folds) < self.minimum_out_of_sample_folds:
+            reasons.append("not_enough_folds_with_training_candidate")
+        if len(passed_folds) < self.minimum_positive_out_of_sample_folds:
+            reasons.append("too_few_out_of_sample_folds_passed")
+        if positive_folds < self.minimum_positive_out_of_sample_folds:
+            reasons.append("too_few_positive_out_of_sample_folds")
+        total_oos_trades = sum(fold.out_of_sample_trades for fold in fold_reports)
+        if total_oos_trades < self.minimum_total_out_of_sample_trades:
+            reasons.append("total_out_of_sample_trade_count_below_minimum")
+        if consistency is None or consistency < self.minimum_strategy_consistency_pct:
+            reasons.append("training_strategy_selection_not_stable")
+        if compounded is None or compounded <= ZERO:
+            reasons.append("compounded_out_of_sample_return_not_positive")
+        if worst_drawdown is None or worst_drawdown > self.maximum_acceptable_drawdown_pct:
+            reasons.append("worst_out_of_sample_drawdown_above_limit")
+        if worst_stress_drawdown is None or worst_stress_drawdown > self.maximum_stress_drawdown_pct:
+            reasons.append("worst_stress_drawdown_above_limit")
+        if worst_stress_return is None or worst_stress_return < self.minimum_stress_return_pct:
+            reasons.append("worst_stress_return_below_floor")
+
         score = (
             compounded - self.drawdown_penalty * worst_drawdown
             if compounded is not None and worst_drawdown is not None else None
         )
-        if selected_strategy is not None and (compounded is None or compounded <= ZERO or score is None or score <= ZERO):
-            reasons.append("aggregate_oos_return_after_drawdown_penalty_not_positive")
-            selected_strategy = None
-        state = "passed" if selected_strategy is not None and not reasons else "rejected"
+        selected_strategy = most_common_strategy if not reasons else None
+        state = "passed" if selected_strategy is not None else (
+            "insufficient_data" if len(valid_folds) == 0 else "rejected"
+        )
         return AssetStrategyCandidate(
-            pair=pair, state=state, selected_strategy=selected_strategy,
-            folds_evaluated=len(fold_reports), folds_passed=len(passed_folds),
+            pair=normalized_pair,
+            state=state,
+            selected_strategy=selected_strategy,
+            folds_evaluated=len(fold_reports),
+            folds_passed=len(passed_folds),
+            positive_out_of_sample_folds=positive_folds,
+            strategy_consistency_pct=consistency,
             mean_out_of_sample_return_pct=mean_return,
             compounded_out_of_sample_return_pct=compounded,
             worst_out_of_sample_drawdown_pct=worst_drawdown,
-            total_out_of_sample_trades=sum(fold.out_of_sample_trades for fold in fold_reports),
+            worst_stress_drawdown_pct=worst_stress_drawdown,
+            worst_stress_return_pct=worst_stress_return,
+            total_out_of_sample_trades=total_oos_trades,
+            strategy_trials=strategy_trials,
             selection_score=score,
-            reasons=reasons, folds=fold_reports,
+            reasons=reasons,
+            folds=fold_reports,
         )
 
     def select_market(
@@ -284,8 +397,7 @@ class WalkForwardSelectionEngine:
             selected_strategy=winner.selected_strategy if winner else None,
             total_scanner_eligible_pairs=total_scanner_eligible_pairs,
             pairs_evaluated=len(ranked),
-            minimum_out_of_sample_folds=self.minimum_out_of_sample_folds,
-            maximum_acceptable_drawdown_pct=self.maximum_acceptable_drawdown_pct,
+            strategy_trials_evaluated=sum(item.strategy_trials for item in ranked),
             candidates=ranked,
             no_trade_recommendation=winner is None,
         )
