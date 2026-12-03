@@ -60,6 +60,7 @@ def test_normalizer_uses_decimal_strings_and_stable_identity():
     second = ticker_event(_ticker(), received_at_ms=1_700_000_000_200)
     assert first.payload["last"] == "100"
     assert first.event_id == second.event_id
+    assert first.event_id == ticker_event(_ticker(), source="socketio").event_id
     assert first.event_timestamp_ms == 1_700_000_000_000
 
 
@@ -74,6 +75,8 @@ def test_quality_gate_rejects_duplicate_stale_future_and_backwards_events():
 
     future = ticker_event(_ticker(timestamp=2_000))
     assert gate.check(future, now_ms=1_000).status == "future_timestamp"
+    historical_future = ticker_event(_ticker(timestamp=2_000), source="rest_historical")
+    assert gate.check(historical_future, now_ms=1_000).status == "future_timestamp"
 
     newer = ticker_event(_ticker(timestamp=1_050, last="105"))
     older = ticker_event(_ticker(timestamp=1_025, last="104"))

@@ -36,7 +36,6 @@ def _event(
             "exchange": "bitbank",
             "pair": normalized_pair,
             "event_type": event_type,
-            "source": source,
             "timestamp": event_timestamp_ms,
             "identity": identity,
             "payload": payload,

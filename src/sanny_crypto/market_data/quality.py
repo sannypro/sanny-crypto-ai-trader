@@ -56,10 +56,10 @@ class DataQualityGate:
         if event.event_id in self._event_ids:
             return QualityDecision("duplicate", "Event ID has already been observed.")
 
-        if event.source != "rest_historical":
-            if event.event_timestamp_ms > now_ms + self.future_tolerance_ms:
-                return QualityDecision("future_timestamp", "Exchange timestamp is too far in the future.")
+        if event.event_timestamp_ms > now_ms + self.future_tolerance_ms:
+            return QualityDecision("future_timestamp", "Exchange timestamp is too far in the future.")
 
+        if event.source != "rest_historical":
             age_limit = self.max_event_age_ms.get(event.event_type)
             age_ms = max(0, now_ms - event.event_timestamp_ms)
             if age_limit is not None and age_ms > age_limit:
