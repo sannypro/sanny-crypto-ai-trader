@@ -1,3 +1,4 @@
+import time
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
@@ -24,15 +25,17 @@ def test_microstructure_api_fetches_depth_for_dynamic_shortlist(monkeypatch):
     with TestClient(app) as client:
         async def get_tickers(quote_currency=None):
             from sanny_crypto.exchange.bitbank.models import Ticker
+            now_ms = int(time.time() * 1000)
             return [Ticker(
                 pair="atom_jpy", buy=Decimal("99.95"), sell=Decimal("100.05"),
                 high=Decimal("110"), low=Decimal("90"), open=Decimal("95"),
-                last=Decimal("100"), vol=Decimal("100000"), timestamp=1_800_000_000_000,
+                last=Decimal("100"), vol=Decimal("100000"), timestamp=now_ms,
             )]
 
         async def get_depth(pair):
+            now_ms = int(time.time() * 1000)
             return OrderBook(
-                pair=pair, timestamp=1_800_000_000_000, sequence_id="42",
+                pair=pair, timestamp=now_ms, sequence_id="42",
                 asks=[OrderBookLevel(price=Decimal("100.05"), amount=Decimal("1000"))],
                 bids=[OrderBookLevel(price=Decimal("99.95"), amount=Decimal("1000"))],
             )
