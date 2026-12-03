@@ -64,6 +64,9 @@ def test_market_wide_selection_endpoint_returns_no_trade_when_no_strategy_passes
     assert response.status_code == 200
     assert response.json()["status"] == "no_strategy_passed"
     assert response.json()["no_trade_recommendation"] is True
+    assert response.json()["minimum_strategy_consistency_pct"] == "100"
+    assert response.json()["pbo_computed"] is False
+    assert response.json()["deflated_sharpe_ratio_computed"] is False
 
 
 def test_market_wide_selection_restricts_pair_count():

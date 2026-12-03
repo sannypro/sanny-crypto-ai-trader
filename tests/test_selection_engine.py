@@ -94,7 +94,7 @@ def selector(fake=None):
         maximum_training_drawdown_pct=Decimal("6"),
         minimum_training_profit_factor=Decimal("1.05"),
         minimum_out_of_sample_profit_factor=Decimal("1.05"),
-        minimum_strategy_consistency_pct=Decimal("80"),
+        minimum_strategy_consistency_pct=Decimal("100"),
         maximum_stress_drawdown_pct=Decimal("6"),
         minimum_stress_return_pct=Decimal("-2.5"),
     )

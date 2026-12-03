@@ -383,12 +383,17 @@ class WalkForwardSelectionEngine:
         generated_at_ms: int,
         total_scanner_eligible_pairs: int,
     ) -> WalkForwardSelectionResponse:
-        ranked = sorted(
-            candidates,
-            key=lambda item: (
-                item.scanner_rank if item.scanner_rank is not None else candidates.index(item) + 1
-            ),
-        )
+        ranked = [
+            candidate
+            for _, candidate in sorted(
+                enumerate(candidates),
+                key=lambda indexed: (
+                    indexed[1].scanner_rank
+                    if indexed[1].scanner_rank is not None
+                    else indexed[0] + 1
+                ),
+            )
+        ]
         # OOS return is a pass/fail gate only. When multiple pairs pass, use the
         # scanner's pre-validation liquidity/data-quality rank, not OOS return,
         # to avoid selecting the luckiest result among multiple test samples.
