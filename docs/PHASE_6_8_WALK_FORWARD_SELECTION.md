@@ -134,3 +134,14 @@ The FastAPI lifespan starts a paper-position scheduler when `PAPER_POSITION_SCHE
 A `paper_worker_leases` table provides an atomic shared-database lease for the position-management worker. Only one worker can claim a valid lease at a time; a crashed worker's lease expires and can be reclaimed. Lease ownership is checked on renew/release, and only the current owner can release it. This coordination works across application workers only when they share the same database. Multiple hosts must use one shared database (for example, PostgreSQL); independent local SQLite files do not coordinate workers.
 
 `GET /api/v1/paper/scheduler` reports local loop status, last run timestamps, failures, and shared lease ownership. The scheduler only manages existing paper positions and creates simulated SELL fills. It does not open new positions, sign exchange requests, or enable live trading.
+
+
+## Phase 6.8.6 — Autonomous paper entry and performance reporting
+
+The existing shared-lease paper-position worker now also runs a persistent autonomous entry job on a separate cadence. Every scheduler tick continues stop/target/trailing-stop management; the market-wide entry job runs only when its database-persisted interval is due. It refreshes the Bitbank JPY universe, applies scanner quality filters, evaluates up to the configured number of pairs with the existing expanding walk-forward selector, and submits at most one selected pair/strategy to the existing paper execution service. Selection must explicitly return `status=selected`, `no_trade_recommendation=false`, and a matching candidate in `state=passed`. Any other result is NO TRADE. Entry then repeats the fresh-ticker, closed-candle, news, microstructure and portfolio-risk checks already enforced by the paper execution service.
+
+The auto-entry cadence defaults to one hour and is stored in `paper_scheduler_jobs`, so a server restart does not reset the minimum interval. The scheduled entry job runs under the same shared worker lease and heartbeat as position management. It creates no more than one entry per cycle and uses an interval-bucket idempotency key. It never calls an exchange order endpoint.
+
+`GET /api/v1/paper/performance` reports ledger-derived cash, equity, realized and unrealized P&L, return, fees, turnover, win rate, profit factor and open positions. Unrealized P&L requires fresh ticker marks for every open position; if any mark is missing, stale or future-dated, the endpoint fails closed rather than presenting a misleading equity figure. Realized exit statistics count SELL fills (including partial exits), not completed round trips. Profit factor is null when there are no realized losses.
+
+Autonomous paper entry is enabled by default only in paper mode and only while live trading is disabled. It does not imply that the deployment has completed; after deployment, verify `GET /api/v1/paper/scheduler` and `GET /api/v1/paper/performance`. No real-money order is submitted.

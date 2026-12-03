@@ -23,13 +23,19 @@ class PaperPositionScheduler:
         lease_seconds: int = 180,
         enabled: bool = True,
         owner_id: str | None = None,
+        paper_auto_entry_service=None,
+        auto_entry_interval_seconds: int = 3600,
     ) -> None:
         if interval_seconds < 1:
             raise ValueError("Paper scheduler interval must be positive.")
         if lease_seconds < 3 * interval_seconds:
             raise ValueError("Paper scheduler lease must be at least three times its interval.")
         self.paper_ledger_repository = paper_ledger_repository
+        if auto_entry_interval_seconds < 600:
+            raise ValueError("Autonomous paper-entry interval must be at least ten minutes.")
         self.paper_position_manager = paper_position_manager
+        self.paper_auto_entry_service = paper_auto_entry_service
+        self.auto_entry_interval_seconds = auto_entry_interval_seconds
         self.interval_seconds = interval_seconds
         self.lease_seconds = lease_seconds
         self.enabled = enabled
@@ -41,6 +47,8 @@ class PaperPositionScheduler:
         self.runs_skipped_lease = 0
         self.last_error: str | None = None
         self.last_result = None
+        self.last_auto_entry_result = None
+        self.last_auto_entry_error: str | None = None
         self._lease_held = False
         self._running = False
 
@@ -63,6 +71,44 @@ class PaperPositionScheduler:
                     return False
         return True
 
+    async def _run_scheduled_work(self, *, now_ms: int):
+        """Manage exits each tick and run autonomous selection only when its DB cadence is due."""
+        result = await self.paper_position_manager.manage_positions(now_ms=now_ms)
+        self.last_result = result
+        if self.paper_auto_entry_service is None:
+            return result
+        due = await self.paper_ledger_repository.claim_scheduler_job(
+            job_name="autonomous-paper-entry",
+            now_ms=now_ms,
+            interval_ms=self.auto_entry_interval_seconds * 1000,
+        )
+        if not due:
+            return result
+        try:
+            self.last_auto_entry_result = await self.paper_auto_entry_service.run_cycle(
+                now_ms=now_ms
+            )
+            self.last_auto_entry_error = None
+            await self.paper_ledger_repository.complete_scheduler_job(
+                job_name="autonomous-paper-entry",
+                now_ms=int(time.time() * 1000),
+                success=True,
+                state=self.last_auto_entry_result.state,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self.last_auto_entry_error = f"{type(exc).__name__}: {exc}"[:240]
+            await self.paper_ledger_repository.complete_scheduler_job(
+                job_name="autonomous-paper-entry",
+                now_ms=int(time.time() * 1000),
+                success=False,
+                state="error",
+                error=self.last_auto_entry_error,
+            )
+            raise
+        return result
+
     async def run_once(self, *, now_ms: int | None = None) -> bool:
         """Run one management pass if this worker acquires the shared lease."""
         if not self.enabled:
@@ -83,8 +129,8 @@ class PaperPositionScheduler:
         self.last_started_at_ms = now
         heartbeat_stop = asyncio.Event()
         manager_task = asyncio.create_task(
-            self.paper_position_manager.manage_positions(now_ms=now),
-            name="paper-position-manager-pass",
+            self._run_scheduled_work(now_ms=now),
+            name="paper-position-manager-and-auto-entry-pass",
         )
         heartbeat_task = asyncio.create_task(
             self._renew_until_stopped(heartbeat_stop),
@@ -171,11 +217,32 @@ class PaperPositionScheduler:
         lease = await self.paper_ledger_repository.get_worker_lease(
             lease_name=LEASE_NAME,
         )
+        auto_job = await self.paper_ledger_repository.get_scheduler_job_status(
+            job_name="autonomous-paper-entry",
+        )
         return PaperSchedulerStatus(
             enabled=self.enabled,
             running=self._running,
             interval_seconds=self.interval_seconds,
             lease_seconds=self.lease_seconds,
+            auto_entry_enabled=self.paper_auto_entry_service is not None,
+            auto_entry_interval_seconds=(
+                self.auto_entry_interval_seconds if self.paper_auto_entry_service is not None else None
+            ),
+            last_auto_entry_started_at_ms=(
+                auto_job.get("last_started_at_ms") if auto_job else None
+            ),
+            last_auto_entry_completed_at_ms=(
+                auto_job.get("last_completed_at_ms") if auto_job else None
+            ),
+            last_auto_entry_success_at_ms=(
+                auto_job.get("last_success_at_ms") if auto_job else None
+            ),
+            last_auto_entry_state=auto_job.get("last_state") if auto_job else None,
+            last_auto_entry_error=(
+                auto_job.get("last_error") if auto_job else self.last_auto_entry_error
+            ),
+            last_auto_entry_result=self.last_auto_entry_result,
             last_started_at_ms=self.last_started_at_ms,
             last_completed_at_ms=self.last_completed_at_ms,
             last_success_at_ms=self.last_success_at_ms,

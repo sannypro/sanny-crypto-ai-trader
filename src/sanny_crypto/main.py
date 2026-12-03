@@ -38,6 +38,8 @@ from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
 from sanny_crypto.paper.execution import PaperExecutionSimulator
 from sanny_crypto.paper.service import PaperExecutionService
 from sanny_crypto.paper.manager import PaperPositionManager
+from sanny_crypto.paper.autonomy import PaperAutoEntryService
+from sanny_crypto.paper.performance import PaperPerformanceService
 from sanny_crypto.paper.scheduler import PaperPositionScheduler
 from sanny_crypto.risk.engine import PortfolioRiskEngine
 from sanny_crypto.selection.engine import WalkForwardSelectionEngine
@@ -168,6 +170,10 @@ async def lifespan(application: FastAPI):
         interval_seconds=settings.paper_position_scheduler_interval_seconds,
         lease_seconds=settings.paper_position_scheduler_lease_seconds,
         enabled=paper_scheduler_enabled,
+        paper_auto_entry_service=(
+            application.state.paper_auto_entry_service if paper_auto_entry_enabled else None
+        ),
+        auto_entry_interval_seconds=settings.paper_auto_entry_interval_seconds,
     )
     scheduler_stop_event = asyncio.Event()
     scheduler_task = None
@@ -192,6 +198,29 @@ async def lifespan(application: FastAPI):
         slippage_bps_per_side=settings.strategy_slippage_buffer_bps_per_side,
         spread_cost_buffer_bps=settings.strategy_spread_cost_buffer_bps,
         initial_capital_jpy=Decimal("100000"),
+    )
+    paper_auto_entry_enabled = (
+        settings.paper_auto_entry_enabled
+        and settings.trading_mode == "paper"
+        and not settings.live_trading_enabled
+    )
+    application.state.paper_auto_entry_service = PaperAutoEntryService(
+        catalog_client=catalog_client,
+        market_client=client,
+        scanner_engine=application.state.market_scanner_engine,
+        selection_service=application.state.walk_forward_selection_service,
+        paper_execution_service=application.state.paper_execution_service,
+        max_pairs=settings.paper_auto_entry_max_pairs,
+        candle_limit=settings.paper_auto_entry_candle_limit,
+        entry_interval_seconds=settings.paper_auto_entry_interval_seconds,
+        enabled=paper_auto_entry_enabled,
+    )
+    application.state.paper_performance_service = PaperPerformanceService(
+        paper_ledger_repository=paper_repository,
+        market_client=client,
+        maximum_ticker_age_seconds=settings.scanner_maximum_ticker_age_seconds,
+        quote_currency=settings.quote_currency,
+        timezone_name=settings.default_timezone,
     )
     stream_task = None
     if settings.market_data_stream_enabled:
@@ -258,6 +287,7 @@ def root() -> dict[str, str]:
         "paper_execute": f"{settings.api_prefix}/paper/execute",
         "paper_manage": f"{settings.api_prefix}/paper/manage",
         "paper_scheduler": f"{settings.api_prefix}/paper/scheduler",
+        "paper_performance": f"{settings.api_prefix}/paper/performance",
         "backtest_simulation": f"{settings.api_prefix}/backtest/run/{{pair}}",
         "walk_forward_selection": f"{settings.api_prefix}/selection/market-wide",
     }
