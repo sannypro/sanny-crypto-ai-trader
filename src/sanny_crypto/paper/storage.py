@@ -655,12 +655,7 @@ class SQLAlchemyPaperLedgerRepository:
                     paper_position_controls.c.account_id == account_id,
                 )
             )).mappings().all()
-            controls = (await connection.execute(
-                select(paper_position_controls).where(
-                    paper_position_controls.c.account_id == account_id,
-                )
-            )).mappings().all()
-        controls_by_pair = {str(row["pair"]).lower(): dict(row) for row in controls}
+        controls_by_pair = {str(row["pair"]).lower(): dict(row) for row in position_controls}
         output = []
         for position in positions:
             values = dict(position)
@@ -731,6 +726,11 @@ class SQLAlchemyPaperLedgerRepository:
                     paper_positions.c.account_id == account_id,
                     paper_positions.c.quantity > 0,
                 ).order_by(paper_positions.c.pair.asc())
+            )).mappings().all()
+            position_controls = (await connection.execute(
+                select(paper_position_controls).where(
+                    paper_position_controls.c.account_id == account_id,
+                )
             )).mappings().all()
             orders = (await connection.execute(
                 select(paper_orders).where(
