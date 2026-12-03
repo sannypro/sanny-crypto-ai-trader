@@ -38,6 +38,11 @@ async def get_gemini_market_interpretation(
 ):
     service: MarketIntelligenceService = request.app.state.market_intelligence_service
     interpreter = request.app.state.gemini_market_interpreter
+    if not interpreter.is_configured:
+        raise HTTPException(
+            status_code=503,
+            detail="GEMINI_API_KEY is not configured.",
+        )
     try:
         analysis = await service.analyze(pair, interval, limit=limit)
         interpretation = await interpreter.interpret(analysis)

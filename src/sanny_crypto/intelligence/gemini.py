@@ -46,6 +46,10 @@ class GeminiMarketInterpreter:
             return self.api_key.get_secret_value()
         return self.api_key
 
+    @property
+    def is_configured(self) -> bool:
+        return bool(self._secret())
+
     async def interpret(
         self, analysis: MarketIntelligenceResponse
     ) -> GeminiMarketInterpretation:
