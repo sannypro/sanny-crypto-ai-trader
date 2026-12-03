@@ -1,8 +1,9 @@
 """Validated portfolio snapshots and risk-evaluation outputs."""
+import re
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 RiskDecision = Literal["paper_approved", "rejected", "insufficient_data"]
 
@@ -13,6 +14,14 @@ class PaperPosition(BaseModel):
     average_entry_price: Decimal = Field(gt=0)
     current_mark_price: Decimal = Field(gt=0)
     stop_loss_price: Decimal | None = None
+
+    @field_validator("pair")
+    @classmethod
+    def validate_pair(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if not re.fullmatch(r"[a-z0-9]{2,20}_[a-z0-9]{2,20}", normalized):
+            raise ValueError("Pair must use Bitbank pair format, for example btc_jpy.")
+        return normalized
 
 
 class PaperPortfolioSnapshot(BaseModel):
@@ -33,6 +42,14 @@ class RiskCandidate(BaseModel):
     stop_reference_price: Decimal
     minimum_order_amount: Decimal = Field(default=Decimal("0"), ge=0)
     amount_step: Decimal = Field(default=Decimal("0.00000001"), gt=0)
+
+    @field_validator("pair")
+    @classmethod
+    def validate_pair(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if not re.fullmatch(r"[a-z0-9]{2,20}_[a-z0-9]{2,20}", normalized):
+            raise ValueError("Pair must use Bitbank pair format, for example btc_jpy.")
+        return normalized
 
 
 class RiskEvaluationRequest(BaseModel):

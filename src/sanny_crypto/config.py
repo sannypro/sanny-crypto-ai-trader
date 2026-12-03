@@ -47,6 +47,15 @@ class Settings(BaseSettings):
     strategy_spread_cost_buffer_bps: Decimal = Field(default=Decimal("10"), ge=0, le=500)
     strategy_minimum_net_target_headroom_bps: Decimal = Field(default=Decimal("10"), ge=0, le=1000)
     strategy_minimum_reward_risk_ratio: Decimal = Field(default=Decimal("1.4"), gt=0, le=10)
+    risk_per_trade_pct: Decimal = Field(default=Decimal("0.5"), gt=0, le=5)
+    risk_max_open_risk_pct: Decimal = Field(default=Decimal("1.5"), gt=0, le=10)
+    risk_max_position_pct: Decimal = Field(default=Decimal("20"), gt=0, le=100)
+    risk_max_total_exposure_pct: Decimal = Field(default=Decimal("60"), gt=0, le=100)
+    risk_cash_reserve_pct: Decimal = Field(default=Decimal("20"), ge=0, lt=100)
+    risk_max_open_positions: int = Field(default=3, ge=1, le=20)
+    risk_max_trades_per_day: int = Field(default=8, ge=1, le=100)
+    risk_max_consecutive_losses: int = Field(default=3, ge=1, le=20)
+    risk_loss_cooldown_minutes: int = Field(default=30, ge=0, le=1440)
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
 
@@ -54,6 +63,10 @@ class Settings(BaseSettings):
     def prevent_unapproved_live_mode(self) -> "Settings":
         if self.trading_mode == "live" and not self.live_trading_enabled:
             raise ValueError("Live mode requires LIVE_TRADING_ENABLED=true; paper mode is the default.")
+        if self.risk_per_trade_pct > self.risk_max_open_risk_pct:
+            raise ValueError("RISK_PER_TRADE_PCT cannot exceed RISK_MAX_OPEN_RISK_PCT.")
+        if self.risk_max_position_pct > self.risk_max_total_exposure_pct:
+            raise ValueError("RISK_MAX_POSITION_PCT cannot exceed RISK_MAX_TOTAL_EXPOSURE_PCT.")
         return self
 
 
