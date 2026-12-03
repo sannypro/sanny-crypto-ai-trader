@@ -1,7 +1,9 @@
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
+from sanny_crypto.intelligence.gemini import GeminiPrimaryMarketAnalysis
 from sanny_crypto.paper.autonomy import PaperAutoEntryService
 from sanny_crypto.paper.models import PaperExecutionOutcome
 
@@ -16,32 +18,124 @@ class FakeCatalog:
         return [SimpleNamespace(pair="btc_jpy")]
 
 
+class FakeCandle:
+    def __init__(self, pair, interval, timestamp):
+        self.pair = pair
+        self.interval = interval
+        self.open = Decimal("100")
+        self.high = Decimal("102")
+        self.low = Decimal("99")
+        self.close = Decimal("101")
+        self.volume = Decimal("10")
+        self.timestamp = timestamp
+        self.is_closed = True
+
+
+class FakeDepth:
+    pair = "btc_jpy"
+    timestamp = NOW
+    sequence_id = "seq-1"
+    asks = [SimpleNamespace(price=Decimal("102"), amount=Decimal("5"))]
+    bids = [SimpleNamespace(price=Decimal("100"), amount=Decimal("5"))]
+    asks_over = Decimal("0")
+    bids_under = Decimal("0")
+    asks_under = Decimal("0")
+    bids_over = Decimal("0")
+
+
 class FakeMarket:
+    def __init__(self):
+        self.depth_calls = 0
+
     async def get_tickers(self, quote_currency=None):
-        return [SimpleNamespace(pair="btc_jpy")]
+        return [
+            SimpleNamespace(
+                pair="btc_jpy",
+                sell=Decimal("102"),
+                buy=Decimal("100"),
+                high=Decimal("105"),
+                low=Decimal("95"),
+                open=Decimal("98"),
+                last=Decimal("101"),
+                vol=Decimal("1000"),
+                timestamp=NOW,
+            )
+        ]
+
+    async def get_depth(self, pair):
+        self.depth_calls += 1
+        return FakeDepth()
 
 
-class FakeScanner:
-    def __init__(self, eligible=True):
-        self.eligible = eligible
-        self.calls = 0
+class FakeBacktest:
+    async def load_frames(self, pair, *, limit, now_ms):
+        return {
+            interval: [
+                FakeCandle(pair, interval, NOW - 60_000 * (60-index))
+                for index in range(60)
+            ]
+            for interval in ("1min", "5min", "15min")
+        }
 
-    def scan(self, *args, **kwargs):
-        self.calls += 1
-        candidates = (
-            [SimpleNamespace(pair="btc_jpy", state="eligible")]
-            if self.eligible else []
+
+class FakeNewsRepository:
+    async def list_recent(self, *, limit=50, asset=None, impact=None):
+        return []
+
+
+class FakeGemini:
+    def __init__(self, *, bias="bullish", calls=None, data_gaps=None):
+        self.is_configured = True
+        self.bias = bias
+        self.data_gaps = data_gaps or []
+        self.calls = []
+        self.events = calls if calls is not None else []
+
+    async def analyze_market(self, snapshot):
+        self.events.append("gemini")
+        self.calls.append(snapshot)
+        return GeminiPrimaryMarketAnalysis(
+            market_bias=self.bias,
+            trend_state="uptrend" if self.bias == "bullish" else "mixed",
+            momentum_state="positive" if self.bias == "bullish" else "mixed",
+            volatility_risk="moderate",
+            liquidity_risk="low",
+            news_risk="low",
+            thesis="The supplied raw market data shows a positive directional structure.",
+            observations=["The 1m, 5m and 15m closed candles show aligned direction."],
+            risk_flags=[],
+            data_gaps=self.data_gaps,
+            abstain=False,
         )
-        return SimpleNamespace(candidates=candidates, eligible_count=len(candidates))
+
+
+class FakeStrategyResearchService:
+    def __init__(self, *, approved=True, calls=None):
+        self.approved = approved
+        self.calls = calls if calls is not None else []
+        self.news_repository = FakeNewsRepository()
+
+    async def research(self, pair, *, limit, now_ms):
+        self.calls.append("python")
+        return SimpleNamespace(
+            news_guard=SimpleNamespace(state="clear"),
+            candidates=[
+                SimpleNamespace(
+                    strategy="trend_pullback",
+                    state="research_candidate" if self.approved else "rejected",
+                    rejection_reasons=[] if self.approved else ["1min_ema_alignment_not_bullish"],
+                )
+            ],
+        )
 
 
 class FakeSelectionService:
-    def __init__(self, *, approved):
+    def __init__(self, *, approved=True, calls=None):
         self.approved = approved
-        self.calls = 0
+        self.calls = calls if calls is not None else []
 
     async def select(self, pairs, **kwargs):
-        self.calls += 1
+        self.calls.append("walkforward")
         if not self.approved:
             return SimpleNamespace(
                 status="no_strategy_passed",
@@ -68,11 +162,13 @@ class FakeSelectionService:
 
 
 class FakePaperExecutionService:
-    def __init__(self, state="filled"):
+    def __init__(self, state="filled", calls=None):
         self.state = state
         self.requests = []
+        self.calls = calls if calls is not None else []
 
     async def execute_entry(self, request, *, now_ms):
+        self.calls.append("execution")
         self.requests.append((request, now_ms))
         return PaperExecutionOutcome(
             state=self.state,
@@ -83,35 +179,58 @@ class FakePaperExecutionService:
         )
 
 
-def make_service(*, eligible=True, approved=True, execution_state="filled"):
-    scanner = FakeScanner(eligible=eligible)
-    selection = FakeSelectionService(approved=approved)
-    execution = FakePaperExecutionService(state=execution_state)
+def make_service(
+    *,
+    gemini_bias="bullish",
+    python_approved=True,
+    walkforward_approved=True,
+    execution_state="filled",
+    calls=None,
+    gemini_data_gaps=None,
+):
+    scanner = SimpleNamespace(
+        scan=lambda *args, **kwargs: SimpleNamespace(
+            candidates=[SimpleNamespace(pair="btc_jpy", state="eligible")],
+            eligible_count=1,
+        )
+    )
+    selection = FakeSelectionService(approved=walkforward_approved, calls=calls)
+    execution = FakePaperExecutionService(state=execution_state, calls=calls)
+    gemini = FakeGemini(bias=gemini_bias, calls=calls, data_gaps=gemini_data_gaps)
+    strategy_research = FakeStrategyResearchService(approved=python_approved, calls=calls)
+    market = FakeMarket()
     service = PaperAutoEntryService(
         catalog_client=FakeCatalog(),
-        market_client=FakeMarket(),
+        market_client=market,
         scanner_engine=scanner,
         selection_service=selection,
         paper_execution_service=execution,
+        gemini_interpreter=gemini,
+        backtest_service=FakeBacktest(),
+        strategy_research_service=strategy_research,
         max_pairs=3,
         candle_limit=12000,
         entry_interval_seconds=3600,
         enabled=True,
     )
-    return service, scanner, selection, execution
+    return service, gemini, selection, execution, market
 
 
 @pytest.mark.asyncio
-async def test_auto_entry_runs_only_after_walk_forward_explicitly_selects_a_passed_candidate():
-    service, scanner, selection, execution = make_service()
+async def test_auto_entry_runs_gemini_then_python_then_walkforward_then_paper_execution():
+    calls = []
+    service, gemini, selection, execution, market = make_service(calls=calls)
     result = await service.run_cycle(now_ms=NOW)
 
     assert result.state == "filled"
+    assert result.analysis_order == "gemini_then_python"
     assert result.selected_pair == "btc_jpy"
     assert result.selected_strategy == "trend_pullback"
-    assert scanner.calls == 1
-    assert selection.calls == 1
-    assert len(execution.requests) == 1
+    assert calls == ["gemini", "python", "walkforward", "execution"]
+    assert len(gemini.calls) == 1
+    assert gemini.calls[0]["pair"] == "btc_jpy"
+    assert gemini.calls[0]["closed_candles"]["1min"]
+    assert market.depth_calls == 1
     request, used_now = execution.requests[0]
     assert request.pair == "btc_jpy"
     assert request.strategy == "trend_pullback"
@@ -120,30 +239,50 @@ async def test_auto_entry_runs_only_after_walk_forward_explicitly_selects_a_pass
 
 
 @pytest.mark.asyncio
-async def test_auto_entry_fails_closed_when_walk_forward_recommends_no_trade():
-    service, scanner, selection, execution = make_service(approved=False)
+async def test_gemini_bearish_context_blocks_before_python_analysis():
+    calls = []
+    service, gemini, selection, execution, market = make_service(
+        gemini_bias="bearish", calls=calls
+    )
     result = await service.run_cycle(now_ms=NOW)
 
     assert result.state == "no_trade"
-    assert result.rejection_reasons
-    assert scanner.calls == 1
-    assert selection.calls == 1
+    assert result.gemini_assessments[0]["market_bias"] == "bearish"
+    assert result.python_validations == []
+    assert calls == ["gemini"]
     assert execution.requests == []
 
 
 @pytest.mark.asyncio
-async def test_auto_entry_does_not_run_selection_when_scanner_has_no_eligible_pairs():
-    service, scanner, selection, execution = make_service(eligible=False)
+async def test_python_strategy_rejection_blocks_walkforward_and_execution():
+    calls = []
+    service, gemini, selection, execution, market = make_service(
+        python_approved=False, calls=calls
+    )
     result = await service.run_cycle(now_ms=NOW)
 
-    assert result.state == "no_eligible_candidates"
-    assert selection.calls == 0
+    assert result.state == "no_trade"
+    assert result.python_validations[0]["state"] == "rejected"
+    assert calls == ["gemini", "python"]
+    assert execution.requests == []
+
+
+@pytest.mark.asyncio
+async def test_walkforward_must_still_pass_after_both_analysts():
+    calls = []
+    service, gemini, selection, execution, market = make_service(
+        walkforward_approved=False, calls=calls
+    )
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_trade"
+    assert calls == ["gemini", "python", "walkforward"]
     assert execution.requests == []
 
 
 @pytest.mark.asyncio
 async def test_auto_entry_preserves_portfolio_risk_block_result():
-    service, scanner, selection, execution = make_service(execution_state="blocked")
+    service, gemini, selection, execution, market = make_service(execution_state="blocked")
     result = await service.run_cycle(now_ms=NOW)
 
     assert result.state == "blocked"
@@ -151,13 +290,76 @@ async def test_auto_entry_preserves_portfolio_risk_block_result():
     assert len(execution.requests) == 1
 
 
+@pytest.mark.asyncio
+async def test_auto_entry_fails_closed_when_gemini_is_not_configured():
+    service, gemini, selection, execution, market = make_service()
+    gemini.is_configured = False
+
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_trade"
+    assert "gemini_primary_analyst_not_configured" in result.rejection_reasons
+    assert execution.requests == []
+
+
+@pytest.mark.asyncio
+async def test_auto_entry_does_not_run_analysis_when_scanner_has_no_eligible_pairs():
+    service, gemini, selection, execution, market = make_service()
+    service.scanner_engine.scan = lambda *args, **kwargs: SimpleNamespace(
+        candidates=[], eligible_count=0
+    )
+
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_eligible_candidates"
+    assert gemini.calls == []
+    assert execution.requests == []
+
+
 def test_auto_entry_rejects_too_frequent_selector_cycles():
     with pytest.raises(ValueError, match="ten minutes"):
         PaperAutoEntryService(
             catalog_client=FakeCatalog(),
             market_client=FakeMarket(),
-            scanner_engine=FakeScanner(),
-            selection_service=FakeSelectionService(approved=True),
+            scanner_engine=SimpleNamespace(),
+            selection_service=FakeSelectionService(),
             paper_execution_service=FakePaperExecutionService(),
+            gemini_interpreter=FakeGemini(),
+            backtest_service=FakeBacktest(),
+            strategy_research_service=FakeStrategyResearchService(),
             entry_interval_seconds=60,
         )
+
+
+@pytest.mark.asyncio
+async def test_gemini_reported_data_gaps_block_python_analysis():
+    calls = []
+    service, gemini, selection, execution, market = make_service(
+        gemini_data_gaps=["order_book_missing"], calls=calls
+    )
+
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_trade"
+    assert result.gemini_assessments[0]["data_gaps"] == ["order_book_missing"]
+    assert result.python_validations == []
+    assert calls == ["gemini"]
+    assert execution.requests == []
+
+
+@pytest.mark.asyncio
+async def test_unavailable_order_book_blocks_python_even_if_gemini_misses_the_gap():
+    calls = []
+    service, gemini, selection, execution, market = make_service(calls=calls)
+
+    async def missing_depth(pair):
+        raise RuntimeError("order book unavailable")
+
+    market.get_depth = missing_depth
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_trade"
+    assert gemini.calls[0]["order_book"]["state"] == "unavailable"
+    assert result.python_validations == []
+    assert calls == ["gemini"]
+    assert execution.requests == []
