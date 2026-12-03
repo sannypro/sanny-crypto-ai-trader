@@ -1,6 +1,7 @@
-"""Apply walk-forward selection to pairs that passed the dynamic market scanner."""
+"""Apply walk-forward selection to scanner-eligible Bitbank spot pairs."""
 import asyncio
 import time
+from decimal import Decimal
 
 from sanny_crypto.backtest.service import BacktestService
 from sanny_crypto.exchange.bitbank.catalog import BitbankPairInfo
@@ -10,14 +11,9 @@ from sanny_crypto.selection.models import AssetStrategyCandidate, WalkForwardSel
 
 class WalkForwardSelectionService:
     def __init__(
-        self,
-        backtest_service: BacktestService,
-        selection_engine: WalkForwardSelectionEngine,
-        *,
-        fallback_taker_fee_bps_per_side,
-        slippage_bps_per_side,
-        spread_cost_buffer_bps,
-        initial_capital_jpy,
+        self, backtest_service: BacktestService, selection_engine: WalkForwardSelectionEngine, *,
+        fallback_taker_fee_bps_per_side: Decimal, slippage_bps_per_side: Decimal,
+        spread_cost_buffer_bps: Decimal, initial_capital_jpy: Decimal,
     ) -> None:
         self.backtest_service = backtest_service
         self.selection_engine = selection_engine
@@ -27,12 +23,8 @@ class WalkForwardSelectionService:
         self.initial_capital_jpy = initial_capital_jpy
 
     async def select(
-        self,
-        pairs: list[str],
-        *,
-        pair_metadata: dict[str, BitbankPairInfo],
-        total_scanner_eligible_pairs: int,
-        limit: int = 1000,
+        self, pairs: list[str], *, pair_metadata: dict[str, BitbankPairInfo],
+        total_scanner_eligible_pairs: int, limit: int = 1000,
     ) -> WalkForwardSelectionResponse:
         semaphore = asyncio.Semaphore(2)
 
@@ -43,25 +35,27 @@ class WalkForwardSelectionService:
                     metadata = pair_metadata.get(pair)
                     fee = self.fallback_taker_fee_bps_per_side
                     fee_source = "configured_assumption"
-                    quantity_step = None
+                    quantity_step = Decimal("0.00000001")
                     if metadata is not None:
                         if metadata.taker_fee_rate_quote is not None:
-                            fee = metadata.taker_fee_rate_quote * 10000
+                            fee = metadata.taker_fee_rate_quote * Decimal("10000")
                             fee_source = "bitbank_pair_metadata"
-                        quantity_step = metadata.unit_amount
+                        if metadata.unit_amount > 0:
+                            quantity_step = metadata.unit_amount
                     return self.selection_engine.evaluate_pair(
                         pair, frames,
                         initial_capital_jpy=self.initial_capital_jpy,
                         taker_fee_bps_per_side=fee,
                         slippage_bps_per_side=self.slippage_bps_per_side,
                         spread_cost_buffer_bps=self.spread_cost_buffer_bps,
-                        quantity_step=quantity_step or 0.00000001,
+                        quantity_step=quantity_step,
                         fee_source=fee_source,
                     )
                 except (LookupError, ValueError) as exc:
                     return AssetStrategyCandidate(
                         pair=pair, state="insufficient_data", folds_evaluated=0,
-                        folds_passed=0, reasons=[f"historical_data_unavailable:{type(exc).__name__}"],
+                        folds_passed=0,
+                        reasons=[f"historical_data_unavailable:{type(exc).__name__}"],
                     )
 
         candidates = await asyncio.gather(*(evaluate(pair) for pair in pairs))

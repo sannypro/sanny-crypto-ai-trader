@@ -1,36 +1,29 @@
 # Sanny Crypto AI Trader
 
-A modular, safety-first cryptocurrency trading research and paper-trading platform. Initial exchange target: Bitbank. Initial market: spot. Default execution mode: paper.
-
-## Safety status
-
-Live trading is disabled by default. The platform implements public market-data access, deterministic analysis, news triage, market-quality scanning, order-book estimates, strategy research, paper risk checks and historical execution replay. It cannot submit orders, access account balances, or cancel orders.
+A safety-first cryptocurrency research and paper-trading platform. Initial exchange target: Bitbank. Initial market: JPY spot. Live trading is disabled by default.
 
 ## Phase 6 — Research-first short-term spot system
 
-Phase 6.1 documents volatility, macro/news shocks, liquidity gaps, liquidation-risk proxies and cross-asset contagion.
+- 6.1 Volatility research: macro/news shocks, liquidity gaps, liquidation cascades, sentiment spillovers and cross-asset contagion.
+- 6.2 News intelligence: RSS/Atom ingestion, provenance, timestamps, duplicate grouping, event/impact triage and asset mentions. Labels are heuristic, not verified facts.
+- 6.3 Dynamic market scanner: discovers Bitbank JPY spot pairs and filters exchange status, enablement, ticker freshness, turnover and spread.
+- 6.4 Microstructure: order-book depth, spread, imbalance, snapshot quality and hypothetical buy/sell slippage.
+- 6.5 Strategy research: long-only trend-pullback and confirmed-breakout hypotheses from closed 1m/5m/15m candles, with cost and news gates.
+- 6.6 Portfolio risk: stop-distance position sizing, 0.5% planned risk per entry, daily loss lock, position/exposure limits, trade caps, losing-streak cooldown and emergency kill switch. Portfolio snapshots are supplied to the evaluator; no account balance or order execution is connected.
+- 6.7 Backtesting: historical closed-candle replay with next-bar-open entries, realistic cost assumptions, stop/target exits, cash and buy-and-hold benchmarks and stress tests. Historical news filtering is unavailable because no timestamp-complete news archive exists.
+- 6.8 Walk-forward selection: strategy selection occurs on past training windows and is tested on two expanding out-of-sample folds. The same strategy must pass both folds on net return, trade count, drawdown and profit-factor hurdles. Eligible pairs are sourced dynamically from the Bitbank scanner. If no strategy passes, the output recommends no trade.
 
-Phase 6.2 adds RSS news ingestion and retrieval with provenance, timestamps, duplicate groups and heuristic event/impact/asset labels.
-
-Phase 6.3 adds dynamic Bitbank JPY spot-pair discovery and market-quality ranking.
-
-Phase 6.4 measures order-book spread, depth, imbalance, snapshot age, ticker/book divergence and hypothetical execution slippage.
-
-Phase 6.5 evaluates long-only spot research hypotheses from closed 1m/5m/15m candles with pair-specific fees, cost hurdles and a news risk guard.
-
-Phase 6.6 adds a paper-only portfolio risk evaluator. POST /api/v1/risk/evaluate accepts an explicit portfolio snapshot and research-approved entry/stop reference and calculates capped size, stop risk, exposure, cash reserve, daily loss, trade-count, loss-streak and cooldown gates. It does not connect to account balances or submit orders.
-
-Phase 6.7 adds a conservative 1-minute historical execution replay at POST /api/v1/backtest/simulate. Signals are explicit inputs and must align to a closed-candle timestamp/reference close. Every entry is filled no earlier than the next bar open. It includes fees, spread, slippage, cash reserve, position caps, gap/no-fill checks, adverse-first same-bar stop/target handling, end-of-history liquidation and four stress scenarios. It simulates execution; it does not independently prove that the upstream signal generator is unbiased or profitable.
-
-## API examples
+## API
 
     POST /api/v1/news/ingest
     GET  /api/v1/news/articles?limit=50
     GET  /api/v1/scanner/bitbank/jpy?limit=50
     GET  /api/v1/microstructure/bitbank/jpy?notional_jpy=10000&limit=10
     GET  /api/v1/strategy/research/btc_jpy?limit=200
+    GET  /api/v1/risk/controls
     POST /api/v1/risk/evaluate
-    POST /api/v1/backtest/simulate
+    GET  /api/v1/backtest/run/btc_jpy?strategy=trend_pullback
+    GET  /api/v1/selection/market-wide?max_pairs=5&candle_limit=1000
 
 ## Quick start
 
@@ -40,13 +33,11 @@ Phase 6.7 adds a conservative 1-minute historical execution replay at POST /api/
     cp .env.example .env
     uvicorn sanny_crypto.main:app --reload
 
-## Configuration
+Keep TRADING_MODE=paper and LIVE_TRADING_ENABLED=false. Configure news, scanner, cost and risk limits in .env. Never commit .env or real API keys.
 
-Keep TRADING_MODE=paper and LIVE_TRADING_ENABLED=false. News feeds, scanner filters, microstructure gates, strategy cost assumptions and risk limits can be configured in .env. Never commit .env or real API keys. GEMINI_API_KEY is optional for the separate market explanation endpoint.
-
-## Tests
+## Tests and limitations
 
     ruff check .
     pytest
 
-Tests use mock HTTP transports and local SQLite. They do not prove external Bitbank uptime, a live news feed session, Gemini availability, or trading profitability.
+CI uses mocked exchange/news transports and synthetic/local SQLite data. A green CI run verifies code and test contracts, not live Bitbank connectivity, news continuity, Gemini availability or profitability. No Phase 6 feature submits or cancels exchange orders. No trading system can guarantee zero losses.

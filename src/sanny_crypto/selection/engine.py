@@ -1,6 +1,5 @@
 """Expanding-window walk-forward strategy selection on untouched future segments."""
 from decimal import Decimal
-from statistics import mean
 from typing import Protocol, Sequence
 
 from sanny_crypto.analysis.models import AnalysisCandle

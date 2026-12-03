@@ -16,6 +16,7 @@ from sanny_crypto.api.microstructure import router as microstructure_router
 from sanny_crypto.api.news import router as news_router
 from sanny_crypto.api.risk import router as risk_router
 from sanny_crypto.api.scanner import router as scanner_router
+from sanny_crypto.api.selection import router as selection_router
 from sanny_crypto.api.strategy import router as strategy_router
 from sanny_crypto.backtest.engine import ShortTermBacktestEngine
 from sanny_crypto.backtest.service import BacktestService
@@ -32,6 +33,8 @@ from sanny_crypto.news.feeds import NewsFeedClient
 from sanny_crypto.news.service import NewsIntelligenceService, parse_sources
 from sanny_crypto.news.storage import SQLAlchemyNewsRepository
 from sanny_crypto.risk.engine import PortfolioRiskEngine
+from sanny_crypto.selection.engine import WalkForwardSelectionEngine
+from sanny_crypto.selection.service import WalkForwardSelectionService
 from sanny_crypto.scanner.engine import MarketScannerEngine
 from sanny_crypto.strategy.engine import StrategyResearchEngine
 from sanny_crypto.strategy.service import StrategyResearchService
@@ -116,6 +119,22 @@ async def lifespan(application: FastAPI):
         loss_cooldown_seconds=settings.risk_loss_cooldown_seconds,
     )
     application.state.backtest_service = BacktestService(repository, backtest_engine)
+    application.state.walk_forward_selection_service = WalkForwardSelectionService(
+        application.state.backtest_service,
+        WalkForwardSelectionEngine(
+            backtest_engine,
+            minimum_train_candles_1m=930,
+            minimum_test_candles_1m=60,
+            minimum_out_of_sample_trades=2,
+            minimum_out_of_sample_folds=2,
+            maximum_acceptable_drawdown_pct=Decimal("5"),
+            maximum_training_drawdown_pct=Decimal("10"),
+        ),
+        fallback_taker_fee_bps_per_side=settings.strategy_assumed_taker_fee_bps_per_side,
+        slippage_bps_per_side=settings.strategy_slippage_buffer_bps_per_side,
+        spread_cost_buffer_bps=settings.strategy_spread_cost_buffer_bps,
+        initial_capital_jpy=Decimal("100000"),
+    )
     stream_task = None
     if settings.market_data_stream_enabled:
         worker = BitbankStreamIngestor(settings, processor)
@@ -153,6 +172,7 @@ app.include_router(microstructure_router, prefix=settings.api_prefix)
 app.include_router(strategy_router, prefix=settings.api_prefix)
 app.include_router(risk_router, prefix=settings.api_prefix)
 app.include_router(backtest_router, prefix=settings.api_prefix)
+app.include_router(selection_router, prefix=settings.api_prefix)
 
 
 @app.get("/")
@@ -172,4 +192,5 @@ def root() -> dict[str, str]:
         "strategy_research": f"{settings.api_prefix}/strategy/research/{{pair}}",
         "portfolio_risk": f"{settings.api_prefix}/risk/evaluate",
         "backtest_simulation": f"{settings.api_prefix}/backtest/run/{{pair}}",
+        "walk_forward_selection": f"{settings.api_prefix}/selection/market-wide",
     }
