@@ -1,5 +1,7 @@
 """Read-only paper account and virtual-ledger inspection endpoints."""
 
+import time
+
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from sanny_crypto.exchange.bitbank.catalog import BitbankCatalogError
@@ -77,7 +79,7 @@ async def get_paper_performance(request: Request) -> PaperPerformanceReport:
     """Return ledger-derived paper performance using fresh ticker marks for open positions."""
     try:
         return await request.app.state.paper_performance_service.get_report(
-            now_ms=int(__import__("time").time() * 1000)
+            now_ms=int(time.time() * 1000)
         )
     except LookupError as exc:
         raise HTTPException(status_code=503, detail="Paper account is not initialized.") from exc

@@ -159,29 +159,6 @@ async def lifespan(application: FastAPI):
         quote_currency=settings.quote_currency,
     )
 
-    paper_scheduler_enabled = (
-        settings.paper_position_scheduler_enabled
-        and settings.trading_mode == "paper"
-        and not settings.live_trading_enabled
-    )
-    application.state.paper_position_scheduler = PaperPositionScheduler(
-        paper_ledger_repository=paper_repository,
-        paper_position_manager=application.state.paper_position_manager,
-        interval_seconds=settings.paper_position_scheduler_interval_seconds,
-        lease_seconds=settings.paper_position_scheduler_lease_seconds,
-        enabled=paper_scheduler_enabled,
-        paper_auto_entry_service=(
-            application.state.paper_auto_entry_service if paper_auto_entry_enabled else None
-        ),
-        auto_entry_interval_seconds=settings.paper_auto_entry_interval_seconds,
-    )
-    scheduler_stop_event = asyncio.Event()
-    scheduler_task = None
-    if paper_scheduler_enabled:
-        scheduler_task = asyncio.create_task(
-            application.state.paper_position_scheduler.run_forever(scheduler_stop_event),
-            name="paper-position-management-scheduler",
-        )
     backtest_engine = ShortTermBacktestEngine(
         risk_per_trade_pct=settings.risk_per_trade_pct,
         maximum_daily_loss_pct=Decimal(str(settings.max_daily_loss_pct)),
@@ -222,6 +199,30 @@ async def lifespan(application: FastAPI):
         quote_currency=settings.quote_currency,
         timezone_name=settings.default_timezone,
     )
+
+    paper_scheduler_enabled = (
+        settings.paper_position_scheduler_enabled
+        and settings.trading_mode == "paper"
+        and not settings.live_trading_enabled
+    )
+    application.state.paper_position_scheduler = PaperPositionScheduler(
+        paper_ledger_repository=paper_repository,
+        paper_position_manager=application.state.paper_position_manager,
+        interval_seconds=settings.paper_position_scheduler_interval_seconds,
+        lease_seconds=settings.paper_position_scheduler_lease_seconds,
+        enabled=paper_scheduler_enabled,
+        paper_auto_entry_service=(
+            application.state.paper_auto_entry_service if paper_auto_entry_enabled else None
+        ),
+        auto_entry_interval_seconds=settings.paper_auto_entry_interval_seconds,
+    )
+    scheduler_stop_event = asyncio.Event()
+    scheduler_task = None
+    if paper_scheduler_enabled:
+        scheduler_task = asyncio.create_task(
+            application.state.paper_position_scheduler.run_forever(scheduler_stop_event),
+            name="paper-position-management-scheduler",
+        )
     stream_task = None
     if settings.market_data_stream_enabled:
         worker = BitbankStreamIngestor(settings, processor)
