@@ -69,3 +69,8 @@ Official sources:
 - Bitbank REST API — normal QUERY rate limit guidance: https://github.com/bitbankinc/bitbank-api-docs/blob/master/rest-api.md
 
 For a fresh database, backfill at least seven continuous days, then inspect the stored 1m/5m/15m coverage before invoking the selector. An 8-day range is preferable to the bare mathematical minimum to provide a modest data margin. The endpoint itself only reports ingestion counts; it does not claim the strategy can trade or that the fetched history is fully gap-free.
+
+
+## Historical-candle retention
+
+Trade aggregation maintains open candles in memory but persists only completed bars. Repository backtest queries also filter out historical open-candle revisions before applying per-timeframe row limits. This avoids a high-frequency stream filling the database with every update to the same live candle and starving the closed-candle history required by walk-forward tests. Historical REST candles are accepted only when their full interval has ended at evaluation time.

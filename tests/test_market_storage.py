@@ -53,7 +53,7 @@ async def test_sqlite_repository_filters_events_and_checks_limit():
 
 
 
-def _candle_event(pair, interval, timestamp, received_at):
+def _candle_event(pair, interval, timestamp, received_at, *, source="rest_historical", is_closed=True):
     from hashlib import sha256
 
     from sanny_crypto.market_data.models import NormalizedMarketEvent
@@ -65,13 +65,13 @@ def _candle_event(pair, interval, timestamp, received_at):
         exchange="bitbank",
         pair=pair,
         event_type="candle",
-        source="rest_historical",
+        source=source,
         event_timestamp_ms=timestamp,
         received_at_ms=received_at,
         payload={
             "pair": pair, "interval": interval,
             "open": "100", "high": "101", "low": "99", "close": "100.5",
-            "volume": "1000", "timestamp": timestamp, "is_closed": True,
+            "volume": "1000", "timestamp": timestamp, "is_closed": is_closed,
         },
     )
 
@@ -84,15 +84,25 @@ async def test_sqlite_repository_filters_candle_history_by_pair_and_timeframe():
         one_min = _candle_event("btc_jpy", "1min", 1_800_000_000_000, 1_800_000_000_100)
         five_min = _candle_event("btc_jpy", "5min", 1_800_000_000_000, 1_800_000_000_101)
         eth_min = _candle_event("eth_jpy", "1min", 1_800_000_000_000, 1_800_000_000_102)
-        for item in (one_min, five_min, eth_min):
+        open_revision = _candle_event(
+            "btc_jpy", "1min", 1_800_000_060_000, 1_800_000_000_103,
+            source="aggregated_trade", is_closed=False,
+        )
+        closed_revision = _candle_event(
+            "btc_jpy", "1min", 1_800_000_060_000, 1_800_000_000_104,
+            source="aggregated_trade", is_closed=True,
+        )
+        for item in (one_min, five_min, eth_min, open_revision, closed_revision):
             assert await repository.append_event(item) is True
 
         rows = await repository.list_candle_events(
             pair="BTC_JPY", interval="1min", limit=100,
         )
-        assert len(rows) == 1
-        assert rows[0].pair == "btc_jpy"
-        assert rows[0].payload["interval"] == "1min"
+        assert len(rows) == 2
+        assert all(rows[i].pair == "btc_jpy" for i in range(len(rows)))
+        assert all(rows[i].payload["interval"] == "1min" for i in range(len(rows)))
+        assert all(rows[i].payload["is_closed"] is True for i in range(len(rows)))
+        assert {row.received_at_ms for row in rows} == {1_800_000_000_100, 1_800_000_000_104}
     finally:
         await repository.close()
 

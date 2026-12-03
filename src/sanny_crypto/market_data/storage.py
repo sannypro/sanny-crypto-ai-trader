@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, select
+from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -100,6 +100,13 @@ class SQLAlchemyMarketEventRepository:
         ]
         if interval is not None:
             filters.append(market_events.c.payload["interval"].as_string() == interval)
+        # Old stream deployments may have stored many evolving open-candle snapshots.
+        # Exclude those from historical queries before applying LIMIT, or they can crowd
+        # valid closed bars out of a bounded result set.
+        filters.append(or_(
+            market_events.c.source == "rest_historical",
+            market_events.c.payload["is_closed"].as_boolean().is_(True),
+        ))
         statement = (
             select(market_events)
             .where(*filters)

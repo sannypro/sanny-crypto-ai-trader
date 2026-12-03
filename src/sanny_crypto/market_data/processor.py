@@ -143,6 +143,11 @@ class MarketDataProcessor:
             timestamp_ms=transaction.executed_at,
         )
         for candle in candles:
+            # Do not persist every in-progress revision; only closed bars belong
+            # in historical research and backtest datasets.
+            if not candle.is_closed:
+                self.metrics["unclosed_candle_updates_skipped"] += 1
+                continue
             event = NormalizedMarketEvent(
                 event_id=candle_event_id(candle),
                 exchange=candle.exchange,

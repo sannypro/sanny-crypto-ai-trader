@@ -126,15 +126,19 @@ async def test_processor_orders_trades_then_creates_aggregated_candles():
     summary = await processor.ingest_transactions(
         "btc_jpy",
         [
-            _trade(2, base + 2_000, "105"),
-            _trade(1, base + 1_000, "100"),
+            _trade(2, base - 58_000, "105"),
+            _trade(1, base - 59_000, "100"),
+            _trade(3, base + 1_000, "98"),
         ],
-        received_at_ms=base + 3_000,
+        received_at_ms=base + 2_000,
     )
-    assert summary.accepted == 2
+    assert summary.accepted == 3
     stored = list(repo.events.values())
-    assert any(item.event_type == "trade" for item in stored)
-    assert any(item.event_type == "candle" for item in stored)
+    assert sum(item.event_type == "trade" for item in stored) == 3
+    candles = [item for item in stored if item.event_type == "candle"]
+    assert candles
+    assert all(item.payload["is_closed"] is True for item in candles)
+    assert processor.metrics["unclosed_candle_updates_skipped"] > 0
 
 
 @pytest.mark.asyncio
