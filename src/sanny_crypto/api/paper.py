@@ -10,6 +10,7 @@ from sanny_crypto.paper.models import (
     PaperExecutionOutcome,
     PaperManageResponse,
     PaperPortfolioResponse,
+    PaperSchedulerStatus,
 )
 
 router = APIRouter(prefix="/paper", tags=["paper-trading"])
@@ -60,3 +61,10 @@ async def manage_paper_positions(request: Request) -> PaperManageResponse:
         ) from exc
     except LookupError as exc:
         raise HTTPException(status_code=503, detail="Paper position controls or ledger are unavailable.") from exc
+
+
+
+@router.get("/scheduler", response_model=PaperSchedulerStatus)
+async def get_paper_scheduler_status(request: Request) -> PaperSchedulerStatus:
+    """Return local scheduler health and shared database lease ownership."""
+    return await request.app.state.paper_position_scheduler.status()

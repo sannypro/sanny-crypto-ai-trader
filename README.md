@@ -89,3 +89,12 @@ Paper entries now persist stop-loss, take-profit, trailing-stop distance, high-w
 POST /api/v1/paper/manage checks open positions against fresh JPY ticker marks. A mark at or below the effective stop closes the remaining position; the effective stop is the higher of the strategy stop and the high-water-mark trailing stop. A first take-profit touch closes 50% rounded down to the exchange lot step, unless that would leave an untradeable remainder, in which case the position is closed in full. Remaining quantity continues to be protected by the trailing stop. Every exit uses a fresh public order-book snapshot, microstructure validation and the paper SELL simulator before the ledger writes the reduce-only fill. The realized SELL P&L and target-trigger state are recorded transactionally. Duplicate target claims are rejected atomically.
 
 The manager is request-triggered in this phase; it is not yet a continuously running background scheduler. It never submits a live order, and an exit snapshot simulation is not a guaranteed exchange fill. Restart recovery is through the persisted controls and open-position ledger, not in-memory state.
+
+
+## Phase 6.8.5 — Restart-safe paper position scheduler
+
+The FastAPI lifespan starts a paper-position scheduler when `PAPER_POSITION_SCHEDULER_ENABLED=true`, `TRADING_MODE=paper`, and `LIVE_TRADING_ENABLED=false`. It runs the persisted position manager immediately and then at the configured interval. Transient market-data or database errors are logged and do not permanently stop the scheduler loop. Graceful app shutdown signals the loop and waits for its active management pass to finish before closing clients and the shared database engine.
+
+A `paper_worker_leases` table provides an atomic shared-database lease for the position-management worker. Only one worker can claim a valid lease at a time; a crashed worker's lease expires and can be reclaimed. Lease ownership is checked on renew/release, and only the current owner can release it. This coordination works across application workers only when they share the same database. Multiple hosts must use one shared database (for example, PostgreSQL); independent local SQLite files do not coordinate workers.
+
+`GET /api/v1/paper/scheduler` reports local loop status, last run timestamps, failures, and shared lease ownership. The scheduler only manages existing paper positions and creates simulated SELL fills. It does not open new positions, sign exchange requests, or enable live trading.

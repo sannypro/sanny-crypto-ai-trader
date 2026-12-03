@@ -38,6 +38,7 @@ from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
 from sanny_crypto.paper.execution import PaperExecutionSimulator
 from sanny_crypto.paper.service import PaperExecutionService
 from sanny_crypto.paper.manager import PaperPositionManager
+from sanny_crypto.paper.scheduler import PaperPositionScheduler
 from sanny_crypto.risk.engine import PortfolioRiskEngine
 from sanny_crypto.selection.engine import WalkForwardSelectionEngine
 from sanny_crypto.selection.service import WalkForwardSelectionService
@@ -155,6 +156,26 @@ async def lifespan(application: FastAPI):
         maximum_ticker_age_seconds=settings.scanner_maximum_ticker_age_seconds,
         quote_currency=settings.quote_currency,
     )
+
+    paper_scheduler_enabled = (
+        settings.paper_position_scheduler_enabled
+        and settings.trading_mode == "paper"
+        and not settings.live_trading_enabled
+    )
+    application.state.paper_position_scheduler = PaperPositionScheduler(
+        paper_ledger_repository=paper_repository,
+        paper_position_manager=application.state.paper_position_manager,
+        interval_seconds=settings.paper_position_scheduler_interval_seconds,
+        lease_seconds=settings.paper_position_scheduler_lease_seconds,
+        enabled=paper_scheduler_enabled,
+    )
+    scheduler_stop_event = asyncio.Event()
+    scheduler_task = None
+    if paper_scheduler_enabled:
+        scheduler_task = asyncio.create_task(
+            application.state.paper_position_scheduler.run_forever(scheduler_stop_event),
+            name="paper-position-management-scheduler",
+        )
     backtest_engine = ShortTermBacktestEngine(
         risk_per_trade_pct=settings.risk_per_trade_pct,
         maximum_daily_loss_pct=Decimal(str(settings.max_daily_loss_pct)),
@@ -183,6 +204,9 @@ async def lifespan(application: FastAPI):
     try:
         yield
     finally:
+        if scheduler_task is not None:
+            scheduler_stop_event.set()
+            await scheduler_task
         if stream_task is not None:
             stream_task.cancel()
             try:
@@ -233,6 +257,7 @@ def root() -> dict[str, str]:
         "paper_portfolio": f"{settings.api_prefix}/paper/portfolio",
         "paper_execute": f"{settings.api_prefix}/paper/execute",
         "paper_manage": f"{settings.api_prefix}/paper/manage",
+        "paper_scheduler": f"{settings.api_prefix}/paper/scheduler",
         "backtest_simulation": f"{settings.api_prefix}/backtest/run/{{pair}}",
         "walk_forward_selection": f"{settings.api_prefix}/selection/market-wide",
     }

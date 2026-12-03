@@ -1,0 +1,199 @@
+import asyncio
+
+import pytest
+
+from sanny_crypto.paper.scheduler import LEASE_NAME, PaperPositionScheduler
+from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
+
+NOW = 1_800_000_000_000
+
+
+class FakePositionManager:
+    def __init__(self):
+        self.calls = 0
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def manage_positions(self, *, now_ms=None):
+        self.calls += 1
+        self.started.set()
+        await self.release.wait()
+        return {
+            "generated_at_ms": now_ms,
+            "checked_positions": 0,
+            "holding_count": 0,
+            "exited_count": 0,
+            "blocked_count": 0,
+            "actions": [],
+        }
+
+
+@pytest.mark.asyncio
+async def test_worker_lease_allows_only_one_concurrent_owner_across_repositories(tmp_path):
+    database_url = f"sqlite+aiosqlite:///{tmp_path / 'paper-worker-lease.db'}"
+    first = SQLAlchemyPaperLedgerRepository(database_url)
+    second = SQLAlchemyPaperLedgerRepository(database_url)
+    try:
+        await first.initialize(now_ms=NOW)
+        await second.initialize(now_ms=NOW)
+        results = await asyncio.gather(
+            first.claim_worker_lease(
+                lease_name=LEASE_NAME, owner_id="worker-a",
+                now_ms=NOW, lease_duration_ms=180_000,
+            ),
+            second.claim_worker_lease(
+                lease_name=LEASE_NAME, owner_id="worker-b",
+                now_ms=NOW, lease_duration_ms=180_000,
+            ),
+        )
+        assert sorted(results) == [False, True]
+        lease = await first.get_worker_lease(lease_name=LEASE_NAME)
+        assert lease["owner_id"] in {"worker-a", "worker-b"}
+        assert lease["lease_until_ms"] == NOW + 180_000
+    finally:
+        await first.close()
+        await second.close()
+
+
+@pytest.mark.asyncio
+async def test_expired_worker_lease_can_be_reclaimed_but_old_owner_cannot_release_it(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'paper-expired-lease.db'}"
+    )
+    try:
+        await repository.initialize(now_ms=NOW)
+        assert await repository.claim_worker_lease(
+            lease_name=LEASE_NAME, owner_id="old-worker",
+            now_ms=NOW, lease_duration_ms=180_000,
+        )
+        assert await repository.claim_worker_lease(
+            lease_name=LEASE_NAME, owner_id="new-worker",
+            now_ms=NOW + 180_001, lease_duration_ms=180_000,
+        )
+        assert not await repository.release_worker_lease(
+            lease_name=LEASE_NAME, owner_id="old-worker", now_ms=NOW + 180_002,
+        )
+        lease = await repository.get_worker_lease(lease_name=LEASE_NAME)
+        assert lease["owner_id"] == "new-worker"
+        assert await repository.renew_worker_lease(
+            lease_name=LEASE_NAME, owner_id="new-worker",
+            now_ms=NOW + 180_003, lease_duration_ms=180_000,
+        )
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_skips_tick_when_another_worker_owns_shared_lease(tmp_path):
+    database_url = f"sqlite+aiosqlite:///{tmp_path / 'paper-scheduler-skip.db'}"
+    repository = SQLAlchemyPaperLedgerRepository(database_url)
+    other = SQLAlchemyPaperLedgerRepository(database_url)
+    manager = FakePositionManager()
+    try:
+        await repository.initialize(now_ms=NOW)
+        await other.initialize(now_ms=NOW)
+        assert await other.claim_worker_lease(
+            lease_name=LEASE_NAME, owner_id="external-owner",
+            now_ms=NOW, lease_duration_ms=180_000,
+        )
+        scheduler = PaperPositionScheduler(
+            paper_ledger_repository=repository,
+            paper_position_manager=manager,
+            interval_seconds=15,
+            lease_seconds=180,
+            owner_id="scheduler-a",
+        )
+        assert not await scheduler.run_once(now_ms=NOW)
+        assert manager.calls == 0
+        assert scheduler.runs_skipped_lease == 1
+    finally:
+        await repository.close()
+        await other.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_executes_under_lease_and_releases_after_manager_pass(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'paper-scheduler-run.db'}"
+    )
+    manager = FakePositionManager()
+    try:
+        await repository.initialize(now_ms=NOW)
+        manager.release.set()
+        scheduler = PaperPositionScheduler(
+            paper_ledger_repository=repository,
+            paper_position_manager=manager,
+            interval_seconds=15,
+            lease_seconds=180,
+            owner_id="scheduler-test",
+        )
+        assert await scheduler.run_once(now_ms=NOW)
+        assert manager.calls == 1
+        status = await scheduler.status()
+        assert status.enabled is True
+        assert status.running is False
+        assert status.runs_completed == 1
+        assert status.last_started_at_ms == NOW
+        assert status.last_success_at_ms == NOW
+        assert status.shared_lease_owner is None
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_loop_resumes_after_transient_manager_failure(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'paper-scheduler-loop.db'}"
+    )
+
+    class RecoveringManager:
+        def __init__(self):
+            self.calls = 0
+            self.second_call = asyncio.Event()
+
+        async def manage_positions(self, *, now_ms=None):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("temporary market-data outage")
+            self.second_call.set()
+            return {
+                "generated_at_ms": now_ms,
+                "checked_positions": 0,
+                "holding_count": 0,
+                "exited_count": 0,
+                "blocked_count": 0,
+                "actions": [],
+            }
+
+    manager = RecoveringManager()
+    try:
+        await repository.initialize(now_ms=NOW)
+        scheduler = PaperPositionScheduler(
+            paper_ledger_repository=repository,
+            paper_position_manager=manager,
+            interval_seconds=1,
+            lease_seconds=3,
+            owner_id="scheduler-recovery",
+        )
+        stop = asyncio.Event()
+        task = asyncio.create_task(scheduler.run_forever(stop))
+        await asyncio.wait_for(manager.second_call.wait(), timeout=3)
+        stop.set()
+        await asyncio.wait_for(task, timeout=2)
+        status = await scheduler.status()
+        assert manager.calls >= 2
+        assert status.last_error is None
+        assert status.runs_completed >= 2
+        assert status.shared_lease_owner is None
+    finally:
+        await repository.close()
+
+
+def test_scheduler_rejects_lease_shorter_than_three_poll_intervals():
+    with pytest.raises(ValueError, match="three times"):
+        PaperPositionScheduler(
+            paper_ledger_repository=object(),
+            paper_position_manager=object(),
+            interval_seconds=15,
+            lease_seconds=30,
+        )

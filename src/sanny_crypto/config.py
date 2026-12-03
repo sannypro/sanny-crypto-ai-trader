@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     trading_mode: Literal["paper", "live"] = "paper"
     paper_initial_cash_jpy: Decimal = Field(default=Decimal("100000"), gt=0, le=Decimal("1000000000"))
     paper_trailing_stop_bps: Decimal = Field(default=Decimal("100"), ge=0, le=2000)
+    paper_position_scheduler_enabled: bool = True
+    paper_position_scheduler_interval_seconds: int = Field(default=15, ge=5, le=300)
+    paper_position_scheduler_lease_seconds: int = Field(default=180, ge=30, le=1800)
     live_trading_enabled: bool = False
     exchange_id: str = "bitbank"
     quote_currency: str = "JPY"
@@ -65,6 +68,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def prevent_unapproved_live_mode(self) -> "Settings":
+        if self.paper_position_scheduler_lease_seconds < 3 * self.paper_position_scheduler_interval_seconds:
+            raise ValueError("PAPER_POSITION_SCHEDULER_LEASE_SECONDS must be at least three times its interval.")
         if self.trading_mode == "live" and not self.live_trading_enabled:
             raise ValueError("Live mode requires LIVE_TRADING_ENABLED=true; paper mode is the default.")
         if (
