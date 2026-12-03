@@ -1,6 +1,11 @@
 name: Crypto paper scheduler
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/runtime-validation-trigger"
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
