@@ -1,7 +1,9 @@
 import pytest
 
 from decimal import Decimal
+from datetime import datetime, timedelta, timezone
 
+from sanny_crypto.analysis.models import AnalysisCandle
 from sanny_crypto.exchange.bitbank.catalog import BitbankPairInfo
 from sanny_crypto.selection.service import WalkForwardSelectionService
 
@@ -12,7 +14,11 @@ class FakeHistory:
 
 
 class FakeWalkForwardEngine:
+    def __init__(self):
+        self.evaluate_calls = 0
+
     def evaluate_pair(self, pair, frames, **kwargs):
+        self.evaluate_calls += 1
         assert isinstance(kwargs["quantity_step"], Decimal)
         assert isinstance(kwargs["taker_fee_bps_per_side"], Decimal)
         from sanny_crypto.selection.models import AssetStrategyCandidate
@@ -50,3 +56,5 @@ async def test_walk_forward_service_passes_decimal_fee_and_quantity_step():
     )
     assert result.no_trade_recommendation is True
     assert result.candidates[0].state == "insufficient_data"
+    assert result.candidates[0].reasons
+

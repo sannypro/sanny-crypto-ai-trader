@@ -87,8 +87,8 @@ class SelectionDataReadinessResponse(BaseModel):
     status: Literal["ready", "insufficient_data", "gapped_data", "stale_data"]
     eligible_for_walk_forward: bool
     minimum_required_1m_candles: int = 9600
-    minimum_required_5m_candles: int = 1200
-    minimum_required_15m_candles: int = 400
+    minimum_required_5m_candles: int = 1920
+    minimum_required_15m_candles: int = 640
     observed_1m_candles: int
     observed_5m_candles: int
     observed_15m_candles: int
@@ -100,6 +100,8 @@ class SelectionDataReadinessResponse(BaseModel):
     fifteen_minute_gap_count: int = 0
     first_1m_timestamp_ms: int | None = None
     last_1m_timestamp_ms: int | None = None
+    common_coverage_minutes: int | None = None
+    minimum_common_coverage_minutes: int = 9585
     blocking_reasons: list[str] = Field(default_factory=list)
     note: str = (
         "Readiness checks historical data coverage, continuity and freshness only. "

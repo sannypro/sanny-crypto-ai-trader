@@ -6,7 +6,8 @@ from sanny_crypto.analysis.engine import TechnicalIndicatorEngine
 from sanny_crypto.backtest.engine import INTERVAL_MS
 from sanny_crypto.selection.models import SelectionDataReadinessResponse
 
-REQUIRED_COUNTS = {"1min": 9600, "5min": 1200, "15min": 400}
+REQUIRED_COUNTS = {"1min": 9600, "5min": 1920, "15min": 640}
+MINIMUM_COMMON_COVERAGE_MINUTES = 9585
 MAX_GAP_MULTIPLIER = 3
 MAX_LATEST_1M_AGE_SECONDS = 300
 
@@ -62,6 +63,21 @@ class SelectionDataReadiness:
                     TechnicalIndicatorEngine._validate(items)
                 except ValueError:
                     reasons.append(f"invalid_ohlc_{interval}_candles")
+        available_ranges = [
+            (items[0].timestamp, items[-1].timestamp + INTERVAL_MS[interval])
+            for interval, items in rows.items() if items
+        ]
+        common_coverage_minutes = None
+        if len(available_ranges) == 3:
+            common_start = max(start for start, _ in available_ranges)
+            common_end = min(end for _, end in available_ranges)
+            common_coverage_minutes = max(0, common_end - common_start) // 60_000
+            if common_coverage_minutes < MINIMUM_COMMON_COVERAGE_MINUTES:
+                reasons.append(
+                    "insufficient_common_timeframe_overlap:"
+                    f"{common_coverage_minutes}_of_{MINIMUM_COMMON_COVERAGE_MINUTES}_minutes"
+                )
+
         latest_close = one[-1].timestamp + INTERVAL_MS["1min"] if one else None
         latest_age = (
             Decimal(max(0, now_ms - latest_close)) / Decimal("1000")
@@ -108,5 +124,6 @@ class SelectionDataReadiness:
             fifteen_minute_gap_count=gaps["15min"],
             first_1m_timestamp_ms=one[0].timestamp if one else None,
             last_1m_timestamp_ms=one[-1].timestamp if one else None,
+            common_coverage_minutes=common_coverage_minutes,
             blocking_reasons=reasons,
         )

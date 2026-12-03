@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from sanny_crypto.backtest.service import BacktestService
 from sanny_crypto.exchange.bitbank.catalog import BitbankPairInfo
+from sanny_crypto.selection.coverage import SelectionDataReadiness
 from sanny_crypto.selection.engine import WalkForwardSelectionEngine
 from sanny_crypto.selection.models import AssetStrategyCandidate, WalkForwardSelectionResponse
 
@@ -32,6 +33,18 @@ class WalkForwardSelectionService:
             async with semaphore:
                 try:
                     frames = await self.backtest_service.load_frames(pair, limit=limit)
+                    readiness = SelectionDataReadiness().evaluate(
+                        pair, frames, now_ms=int(time.time() * 1000),
+                    )
+                    if not readiness.eligible_for_walk_forward:
+                        return AssetStrategyCandidate(
+                            pair=pair,
+                            scanner_rank=scanner_rank,
+                            state="insufficient_data",
+                            folds_evaluated=0,
+                            folds_passed=0,
+                            reasons=readiness.blocking_reasons or [readiness.status],
+                        )
                     metadata = pair_metadata.get(pair)
                     fee = self.fallback_taker_fee_bps_per_side
                     fee_source = "configured_assumption"

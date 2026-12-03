@@ -60,8 +60,12 @@ def backtest_response(pair, strategy, *, return_pct, drawdown, trades, profit_fa
 
 
 class FakeBacktestEngine:
-    def __init__(self, *, oos_return=Decimal("3"), unstable=False, stress=True):
+    def __init__(
+        self, *, oos_return=Decimal("3"), oos_profit_factor=Decimal("1.5"),
+        unstable=False, stress=True,
+    ):
         self.oos_return = oos_return
+        self.oos_profit_factor = oos_profit_factor
         self.unstable = unstable
         self.stress = stress
 
@@ -70,7 +74,8 @@ class FakeBacktestEngine:
         if is_oos:
             return backtest_response(
                 pair, strategy, return_pct=self.oos_return,
-                drawdown=Decimal("1"), trades=5, profit_factor=None, stress=self.stress,
+                drawdown=Decimal("1"), trades=5,
+                profit_factor=self.oos_profit_factor, stress=self.stress,
             )
         if self.unstable and (len(frames["1min"]) // 720) % 2:
             train_return = Decimal("1") if strategy == "confirmed_breakout" else Decimal("0.2")
@@ -119,6 +124,14 @@ def test_walk_forward_recommends_no_trade_when_oos_returns_are_negative():
     assert result.state == "rejected"
     assert result.selected_strategy is None
     assert "too_few_out_of_sample_folds_passed" in result.reasons
+
+
+def test_walk_forward_rejects_undefined_out_of_sample_profit_factor():
+    result = selector(
+        FakeBacktestEngine(oos_profit_factor=None)
+    ).evaluate_pair("btc_jpy", make_frames())
+    assert result.state == "rejected"
+    assert "out_of_sample_profit_factor_below_hurdle" in result.folds[0].reasons
 
 
 def test_walk_forward_rejects_missing_stress_results():

@@ -7,7 +7,7 @@ Do not pick a strategy because one historical backtest looks best. The selector 
 ## Data and split policy
 
 - Uses closed 1m, 5m and 15m candles for the same Bitbank JPY spot pair.
-- Minimum history: 6,000 closed 1-minute training candles plus five non-overlapping 720-candle (12-hour) OOS windows: at least 9,600 closed 1m candles overall (approximately 6.7 days of continuous 1-minute data). The 5m and 15m frames are loaded independently and deduplicated by candle timestamp/revision.
+- Minimum history: 6,000 closed 1-minute training candles plus five non-overlapping 720-candle (12-hour) OOS windows: at least 9,600 closed 1m candles overall. The same observation window also requires at least 1,920 closed 5m candles and 640 closed 15m candles, with at least 9,585 minutes of common time overlap across all three frames. The 5m and 15m frames are loaded independently and deduplicated by candle timestamp/revision.
 - The training window expands after every OOS fold. Each fold's training strategy choice is made without using that fold's future test candles.
 - Higher-timeframe candles are included only if their close timestamp is at or before the respective train/test boundary.
 - Only two previously specified strategy families are tested. There is no parameter-grid search in this stage.
@@ -19,7 +19,7 @@ Each training-selected strategy must have:
 - at least 12 closed trades;
 - positive net return after modeled taker fees, slippage and spread;
 - maximum drawdown no greater than 6%;
-- effective profit factor at least 1.05. If there are positive winners and no losing trades, the selector treats profit factor as unbounded for this internal hurdle; the report retains the engine's original null value.
+- a finite, measured profit factor of at least 1.05. An undefined profit factor (for example, no losing trades in the sample) fails closed rather than being assumed to be infinite.
 
 A ranking score subtracts 0.75 times training max drawdown from net return. The score is used only to pick between the two fixed candidates in the training window, never to rank future performance.
 
@@ -62,7 +62,7 @@ Bitbank's public candlestick API accepts a calendar date for 1m, 5m and 15m cand
 
     POST /api/v1/market/bitbank/backfill/{pair}?start_date=YYYYMMDD&end_date=YYYYMMDD
 
-It fetches all three required intervals, sequentially, with 150 ms spacing between requests (about 6.7 requests/second, below Bitbank's documented normal 10 QUERY requests/second), and caps one request at 14 calendar days. The route is disabled unless BACKFILL_ADMIN_TOKEN is configured, and every call must include the matching X-Backfill-Token header. Repeated runs are deduplicated by the stable historical candle event ID. API date failures and empty responses are surfaced in the response; a partial backfill must not be treated as complete history.
+It fetches all three required intervals, sequentially, with 150 ms spacing between requests (about 6.7 requests/second, below Bitbank's documented normal 10 QUERY requests/second), and caps one request at 14 calendar days. The route is disabled unless BACKFILL_ADMIN_TOKEN is configured, and every call must include the matching X-Backfill-Token header. The selector also requires common 1m/5m/15m time coverage and rejects stale or gapped histories before strategy tests begin. Repeated runs are deduplicated by the stable historical candle event ID. API date failures and empty responses are surfaced in the response; a partial backfill must not be treated as complete history.
 
 Official sources:
 - Bitbank Public API — candlestick endpoint and date format: https://github.com/bitbankinc/bitbank-api-docs/blob/master/public-api.md

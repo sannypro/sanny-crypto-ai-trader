@@ -39,6 +39,9 @@ def test_readiness_passes_complete_fresh_continuous_timeframes():
     assert result.observed_1m_candles == 9600
     assert result.observed_5m_candles == 1920
     assert result.observed_15m_candles == 640
+    assert result.minimum_required_5m_candles == 1920
+    assert result.minimum_required_15m_candles == 640
+    assert result.common_coverage_minutes == 9586
     assert result.latest_1m_age_seconds == Decimal("60")
 
 
@@ -65,6 +68,20 @@ def test_readiness_blocks_candle_gaps_and_stale_latest_data():
     assert stale.status == "stale_data"
     assert "latest_1min_candle_is_stale" in stale.blocking_reasons
 
+
+
+def test_readiness_rejects_timeframes_with_non_overlapping_history():
+    frames = complete_frames()
+    frames["15min"] = [
+        item.model_copy(update={"timestamp": item.timestamp - 3 * 60 * 60 * 1000})
+        for item in frames["15min"]
+    ]
+    result = SelectionDataReadiness().evaluate("btc_jpy", frames, now_ms=NOW)
+    assert result.status == "insufficient_data"
+    assert any(
+        reason.startswith("insufficient_common_timeframe_overlap")
+        for reason in result.blocking_reasons
+    )
 
 
 def test_readiness_blocks_invalid_ohlc_values():

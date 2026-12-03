@@ -102,11 +102,9 @@ class WalkForwardSelectionEngine:
 
     @staticmethod
     def _effective_profit_factor(metrics) -> Decimal:
-        if metrics.profit_factor is not None:
-            return metrics.profit_factor
-        if metrics.winning_trades > 0 and metrics.losing_trades == 0:
-            return Decimal("1000")
-        return ZERO
+        # Undefined PF (including a zero-loss sample) is not evidence of a
+        # robust edge. Fail closed instead of treating it as infinite.
+        return metrics.profit_factor if metrics.profit_factor is not None else ZERO
 
     @staticmethod
     def _frame_is_valid(pair: str, interval: str, rows: Sequence[AnalysisCandle]) -> bool:
