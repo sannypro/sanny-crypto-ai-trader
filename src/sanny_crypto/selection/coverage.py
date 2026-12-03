@@ -1,0 +1,106 @@
+"""Read-only historical data coverage and freshness checks for walk-forward research."""
+from decimal import Decimal
+
+from sanny_crypto.analysis.models import AnalysisCandle
+from sanny_crypto.backtest.engine import INTERVAL_MS
+from sanny_crypto.selection.models import SelectionDataReadinessResponse
+
+REQUIRED_COUNTS = {"1min": 9600, "5min": 1200, "15min": 400}
+MAX_GAP_MULTIPLIER = 3
+MAX_LATEST_1M_AGE_SECONDS = 300
+
+
+class SelectionDataReadiness:
+    @staticmethod
+    def _gaps(rows: list[AnalysisCandle], interval: str) -> int:
+        maximum_gap = INTERVAL_MS[interval] * MAX_GAP_MULTIPLIER
+        return sum(
+            1 for previous, current in zip(rows, rows[1:])
+            if current.timestamp - previous.timestamp > maximum_gap
+        )
+
+    def evaluate(
+        self,
+        pair: str,
+        frames: dict[str, list[AnalysisCandle]],
+        *,
+        now_ms: int,
+    ) -> SelectionDataReadinessResponse:
+        normalized = pair.strip().lower()
+        one = list(frames.get("1min", []))
+        five = list(frames.get("5min", []))
+        fifteen = list(frames.get("15min", []))
+        counts = {"1min": len(one), "5min": len(five), "15min": len(fifteen)}
+        rows = {"1min": one, "5min": five, "15min": fifteen}
+        gaps = {
+            name: self._gaps(items, name) for name, items in rows.items()
+        }
+        reasons: list[str] = []
+        for interval, minimum in REQUIRED_COUNTS.items():
+            if counts[interval] < minimum:
+                reasons.append(
+                    f"insufficient_{interval}_candles:{counts[interval]}_of_{minimum}"
+                )
+        for interval, items in rows.items():
+            if items:
+                if any(
+                    item.pair != normalized
+                    or item.interval != interval
+                    or item.is_closed is not True
+                    for item in items
+                ):
+                    reasons.append(f"invalid_or_unclosed_{interval}_candles")
+                if any(
+                    current.timestamp <= previous.timestamp
+                    for previous, current in zip(items, items[1:])
+                ):
+                    reasons.append(f"non_monotonic_{interval}_timestamps")
+                if gaps[interval]:
+                    reasons.append(f"large_{interval}_candle_gaps:{gaps[interval]}")
+        latest_close = one[-1].timestamp + INTERVAL_MS["1min"] if one else None
+        latest_age = (
+            Decimal(max(0, now_ms - latest_close)) / Decimal("1000")
+            if latest_close is not None else None
+        )
+        if latest_close is None:
+            reasons.append("no_closed_1min_candle_history")
+        elif now_ms < latest_close:
+            reasons.append("latest_1min_close_timestamp_is_in_the_future")
+        elif latest_age is not None and latest_age > MAX_LATEST_1M_AGE_SECONDS:
+            reasons.append("latest_1min_candle_is_stale")
+
+        gap_reasons = any(gaps.values()) or any(
+            reason.startswith(("invalid_or_unclosed_", "non_monotonic_"))
+            for reason in reasons
+        )
+        stale_reasons = any(
+            reason in {
+                "latest_1min_close_timestamp_is_in_the_future",
+                "latest_1min_candle_is_stale",
+            }
+            for reason in reasons
+        )
+        missing_reasons = any(reason.startswith("insufficient_") for reason in reasons)
+        status = (
+            "gapped_data" if gap_reasons
+            else "stale_data" if stale_reasons
+            else "insufficient_data" if missing_reasons
+            else "ready"
+        )
+        return SelectionDataReadinessResponse(
+            pair=normalized,
+            generated_at_ms=now_ms,
+            status=status,
+            eligible_for_walk_forward=status == "ready",
+            observed_1m_candles=counts["1min"],
+            observed_5m_candles=counts["5min"],
+            observed_15m_candles=counts["15min"],
+            latest_1m_close_timestamp_ms=latest_close,
+            latest_1m_age_seconds=latest_age,
+            one_minute_gap_count=gaps["1min"],
+            five_minute_gap_count=gaps["5min"],
+            fifteen_minute_gap_count=gaps["15min"],
+            first_1m_timestamp_ms=one[0].timestamp if one else None,
+            last_1m_timestamp_ms=one[-1].timestamp if one else None,
+            blocking_reasons=reasons,
+        )

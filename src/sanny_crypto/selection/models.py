@@ -78,3 +78,30 @@ class WalkForwardSelectionResponse(BaseModel):
         "families and cost-aware stress checks. PBO and Deflated Sharpe are not computed. "
         "This report is not a forecast, a guaranteed profitable strategy, or permission for live orders."
     )
+
+
+
+class SelectionDataReadinessResponse(BaseModel):
+    pair: str
+    generated_at_ms: int
+    status: Literal["ready", "insufficient_data", "gapped_data", "stale_data"]
+    eligible_for_walk_forward: bool
+    minimum_required_1m_candles: int = 9600
+    minimum_required_5m_candles: int = 1200
+    minimum_required_15m_candles: int = 400
+    observed_1m_candles: int
+    observed_5m_candles: int
+    observed_15m_candles: int
+    latest_1m_close_timestamp_ms: int | None = None
+    latest_1m_age_seconds: Decimal | None = None
+    maximum_allowed_latest_age_seconds: int = 300
+    one_minute_gap_count: int = 0
+    five_minute_gap_count: int = 0
+    fifteen_minute_gap_count: int = 0
+    first_1m_timestamp_ms: int | None = None
+    last_1m_timestamp_ms: int | None = None
+    blocking_reasons: list[str] = Field(default_factory=list)
+    note: str = (
+        "Readiness checks historical data coverage, continuity and freshness only. "
+        "A ready result does not indicate a profitable strategy or guarantee future performance."
+    )

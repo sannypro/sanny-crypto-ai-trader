@@ -1,11 +1,18 @@
 """Market-wide walk-forward selector over dynamic Bitbank JPY spot candidates."""
 import asyncio
 
+import time
+
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from sanny_crypto.exchange.bitbank.catalog import BitbankCatalogError
 from sanny_crypto.exchange.bitbank.client import BitbankAPIError
-from sanny_crypto.selection.models import WalkForwardSelectionResponse
+from sanny_crypto.selection.coverage import SelectionDataReadiness
+from sanny_crypto.selection.models import (
+    SelectionDataReadinessResponse,
+    WalkForwardSelectionResponse,
+)
+from sanny_crypto.exchange.bitbank.client import InvalidPairError, normalize_pair
 
 router = APIRouter(prefix="/selection", tags=["walk-forward-selection"])
 
@@ -37,3 +44,23 @@ async def select_market_wide(
         total_scanner_eligible_pairs=scan.eligible_count,
         limit=candle_limit,
     )
+
+
+
+@router.get("/data-readiness/{pair}", response_model=SelectionDataReadinessResponse)
+async def get_selection_data_readiness(pair: str, request: Request):
+    """Check historical 1m/5m/15m coverage and freshness before running walk-forward selection."""
+    try:
+        normalized_pair = normalize_pair(pair)
+    except InvalidPairError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        frames = await request.app.state.backtest_service.load_frames(
+            normalized_pair, limit=12000,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    readiness = SelectionDataReadiness().evaluate(
+        normalized_pair, frames, now_ms=int(time.time() * 1000),
+    )
+    return readiness

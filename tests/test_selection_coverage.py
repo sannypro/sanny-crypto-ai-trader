@@ -1,0 +1,67 @@
+from decimal import Decimal
+
+from sanny_crypto.analysis.models import AnalysisCandle
+from sanny_crypto.selection.coverage import SelectionDataReadiness
+from sanny_crypto.selection.models import SelectionDataReadinessResponse
+
+NOW = 1_800_000_000_000
+
+
+def candle(pair, interval, timestamp, duration):
+    return AnalysisCandle(
+        pair=pair, interval=interval, timestamp=timestamp,
+        open=Decimal("100"), high=Decimal("101"), low=Decimal("99"),
+        close=Decimal("100.5"), volume=Decimal("1000"), is_closed=True,
+    )
+
+
+def complete_frames(pair="btc_jpy", now_ms=NOW):
+    frames = {}
+    for interval, duration, count in (
+        ("1min", 60_000, 9600),
+        ("5min", 300_000, 1920),
+        ("15min", 900_000, 640),
+    ):
+        last_timestamp = now_ms - duration
+        first_timestamp = last_timestamp - (count - 1) * duration
+        frames[interval] = [
+            candle(pair, interval, first_timestamp + index * duration, duration)
+            for index in range(count)
+        ]
+    return frames
+
+
+def test_readiness_passes_complete_fresh_continuous_timeframes():
+    result = SelectionDataReadiness().evaluate(
+        "btc_jpy", complete_frames(), now_ms=NOW,
+    )
+    assert result.status == "ready"
+    assert result.eligible_for_walk_forward is True
+    assert result.observed_1m_candles == 9600
+    assert result.observed_5m_candles == 1920
+    assert result.observed_15m_candles == 640
+    assert result.latest_1m_age_seconds == Decimal("60")
+
+
+def test_readiness_blocks_insufficient_history():
+    frames = complete_frames()
+    frames["1min"] = frames["1min"][-5000:]
+    result = SelectionDataReadiness().evaluate("btc_jpy", frames, now_ms=NOW)
+    assert result.status == "insufficient_data"
+    assert result.eligible_for_walk_forward is False
+    assert any(reason.startswith("insufficient_1min_candles") for reason in result.blocking_reasons)
+
+
+def test_readiness_blocks_candle_gaps_and_stale_latest_data():
+    frames = complete_frames()
+    frames["1min"][-1] = frames["1min"][-1].model_copy(
+        update={"timestamp": frames["1min"][-1].timestamp + 5 * 60_000}
+    )
+    gapped = SelectionDataReadiness().evaluate("btc_jpy", frames, now_ms=NOW + 6 * 60_000)
+    assert gapped.status == "gapped_data"
+    assert gapped.one_minute_gap_count == 1
+
+    stale_frames = complete_frames(now_ms=NOW - 10 * 60_000)
+    stale = SelectionDataReadiness().evaluate("btc_jpy", stale_frames, now_ms=NOW)
+    assert stale.status == "stale_data"
+    assert "latest_1min_candle_is_stale" in stale.blocking_reasons

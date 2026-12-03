@@ -74,3 +74,10 @@ For a fresh database, backfill at least seven continuous days, then inspect the 
 ## Historical-candle retention
 
 Trade aggregation maintains open candles in memory but persists only completed bars. Repository backtest queries also filter out historical open-candle revisions before applying per-timeframe row limits. This avoids a high-frequency stream filling the database with every update to the same live candle and starving the closed-candle history required by walk-forward tests. Historical REST candles are accepted only when their full interval has ended at evaluation time.
+
+
+## Readiness endpoint
+
+GET /api/v1/selection/data-readiness/{pair}
+
+This read-only endpoint reports observed closed candles per timeframe, 1m latest age, large candle gaps and blocking reasons. It reports ready only when the minimum 9,600 1m / 1,200 5m / 400 15m coverage is present, frames are monotonic and gap-bounded, and the latest 1m candle is no more than five minutes old. A ready response is only a historical data precondition; the market-wide selector still runs its independent strategy, OOS and stress gates.
