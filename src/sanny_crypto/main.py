@@ -121,15 +121,7 @@ async def lifespan(application: FastAPI):
     application.state.backtest_service = BacktestService(repository, backtest_engine)
     application.state.walk_forward_selection_service = WalkForwardSelectionService(
         application.state.backtest_service,
-        WalkForwardSelectionEngine(
-            backtest_engine,
-            minimum_train_candles_1m=930,
-            minimum_test_candles_1m=60,
-            minimum_out_of_sample_trades=2,
-            minimum_out_of_sample_folds=2,
-            maximum_acceptable_drawdown_pct=Decimal("5"),
-            maximum_training_drawdown_pct=Decimal("10"),
-        ),
+        WalkForwardSelectionEngine(backtest_engine),
         fallback_taker_fee_bps_per_side=settings.strategy_assumed_taker_fee_bps_per_side,
         slippage_bps_per_side=settings.strategy_slippage_buffer_bps_per_side,
         spread_cost_buffer_bps=settings.strategy_spread_cost_buffer_bps,

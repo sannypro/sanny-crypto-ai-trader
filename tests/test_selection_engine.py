@@ -72,7 +72,7 @@ class FakeBacktestEngine:
                 pair, strategy, return_pct=self.oos_return,
                 drawdown=Decimal("1"), trades=5, profit_factor=None, stress=self.stress,
             )
-        if self.unstable and len(frames["1min"]) % 2:
+        if self.unstable and (len(frames["1min"]) // 60) % 2:
             train_return = Decimal("1") if strategy == "confirmed_breakout" else Decimal("0.2")
         else:
             train_return = Decimal("5") if strategy == "trend_pullback" else Decimal("2")

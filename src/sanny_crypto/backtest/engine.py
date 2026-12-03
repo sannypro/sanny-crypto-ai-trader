@@ -314,7 +314,7 @@ class ShortTermBacktestEngine:
                     position.quantity * candle.open if position is not None else ZERO
                 )
                 trades_today = 0
-                consecutive_losses = 0
+                # A losing streak persists across midnight until a winning trade resets it.
                 day_locked = False
             exited_this_bar = False
 

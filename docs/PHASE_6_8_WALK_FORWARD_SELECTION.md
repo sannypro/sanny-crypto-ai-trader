@@ -1,33 +1,49 @@
-# Phase 6.8 — Walk-Forward Strategy and Market-Wide Selection
+# Phase 6.8 — Conservative Walk-Forward Strategy Selection
 
-## Objective
+## Purpose
 
-Select a short-term long-only spot research hypothesis only when it passes multiple untouched future windows. Pair candidates originate from the dynamic Bitbank JPY scanner; there is no hard-coded token shortlist.
+Do not pick a strategy because one historical backtest looks best. The selector only names a candidate after repeated chronological out-of-sample (OOS) tests. A failed or incomplete validation returns NO TRADE.
 
-## Walk-forward structure
+## Data and split policy
 
-- Requires at least 930 closed 1-minute training candles and two forward test windows of at least 60 one-minute candles each.
-- The initial training window is 65% of available one-minute history (at least 930 bars).
-- The remaining history is divided into two sequential out-of-sample test windows.
-- Fold 2 uses an expanding training window that includes fold 1's now-observed history.
-- In each fold, both Phase 6.5 strategies are evaluated on training data only. The training winner must have positive net return, at least two trades and training drawdown no greater than 10%; the selection score is net return minus 0.75 times maximum drawdown.
-- The fold's selected strategy is then run on the next untouched window. Signals before that window are excluded from trade execution; prior candles are retained only for indicator warm-up and timeframe context.
-- Both folds must select the same strategy.
+- Uses closed 1m, 5m and 15m candles for the same Bitbank JPY spot pair.
+- Minimum history: 1,800 1-minute training candles plus five non-overlapping 240-candle OOS windows (at least 3,000 closed 1m candles total).
+- The training window expands after every OOS fold. Each fold's training strategy choice is made without using that fold's future test candles.
+- Higher-timeframe candles are included only if their close timestamp is at or before the respective train/test boundary.
+- Only two previously specified strategy families are tested. There is no parameter-grid search in this stage.
+- PBO and Deflated Sharpe Ratio are not reported as measured; the current strategy trial set and return-history design do not support a calibrated estimate.
 
-## Out-of-sample pass requirements
+## Training qualification
 
-Each OOS fold must have at least two trades, positive net return after fee/spread/slippage assumptions, maximum drawdown no greater than 5%, and profit factor above 1 (or positive winners without any losing trades). The compounded OOS return minus 0.75 times worst-fold drawdown must also be positive.
+Each training-selected strategy must have:
+- at least 12 closed trades;
+- positive net return after modeled taker fees, slippage and spread;
+- maximum drawdown no greater than 6%;
+- effective profit factor at least 1.05. If there are positive winners and no losing trades, the selector treats profit factor as unbounded for this internal hurdle; the report retains the engine's original null value.
 
-If a fold fails, the strategy selection changes across folds, or history is insufficient, the pair is rejected/marked insufficient. Market-wide selection recommends no trade when no pair/strategy passes every gate.
+A ranking score subtracts 0.75 times training max drawdown from net return. The score is used only to pick between the two fixed candidates in the training window, never to rank future performance.
 
-## API
+## OOS and stress qualification
 
-GET /api/v1/selection/market-wide?max_pairs=5&candle_limit=2000
+Each of the five OOS windows is evaluated with the strategy selected from its preceding training window. Each OOS fold must have:
+- at least 5 trades;
+- positive net return after costs;
+- max drawdown no greater than 3%;
+- effective profit factor at least 1.05;
+- a flash-crash stop-gap stress result with max drawdown no greater than 6% and return no worse than -2.5%.
 
-The endpoint refreshes Bitbank pair catalogue/status/tickers; applies existing scanner filters; evaluates up to five eligible pairs; uses current pair-specific taker fee metadata where available; otherwise uses the configured fallback fee; loads stored closed 1m/5m/15m history; and runs at most two pair jobs concurrently.
+The pair/strategy can pass only when at least four of five folds pass, at least four folds have positive net return, at least 25 OOS trades exist in total, the same strategy is selected in at least 80% of training folds, compounded OOS return is positive, and aggregate OOS/stress drawdown limits pass.
 
-The response contains fold-level training/OOS date ranges, training strategy selection, OOS returns, trade counts, drawdown, profit factor, rejection reasons and final selected/no-trade state.
+## Market-wide endpoint
 
-## Guardrails and limitations
+GET /api/v1/selection/market-wide?max_pairs=3&candle_limit=6000
 
-This is historical model selection, not a forecast or calibrated probability. A 60-bar OOS minimum is an engineering floor, not statistical certainty; results with only minimum trade counts are weak evidence. Multiple pair and strategy testing may still overfit even with walk-forward splits. Historical news is not applied because a timestamp-complete historical news archive is unavailable. The endpoint does not submit paper or live orders. Live trading remains disabled.
+The scanner ranks live Bitbank JPY spot pairs by observable market-data quality. The selector then researches up to the three highest-ranked eligible pairs with enough stored history. It uses pair-specific taker fee metadata when available. A missing history, invalid frame, unavailable stress result or failed criterion prevents selection.
+
+## Safety and interpretation
+
+- No account access, order placement, or live trading.
+- Historical news filtering is not applied because there is not yet a reliable time-versioned news archive for each historical decision point.
+- The emergency kill switch and portfolio risk controls remain separate.
+- The thresholds are conservative engineering gates, not statistically optimized guarantees. A selector pass is permission to continue paper-forward validation only, never proof of profitability or zero future losses.
+- If no pair clears every gate, the only valid result is NO STRATEGY PASSED / NO TRADE.

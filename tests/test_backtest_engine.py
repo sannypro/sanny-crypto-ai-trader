@@ -91,3 +91,29 @@ def test_walk_forward_oos_cutoff_excludes_signals_from_training_window():
     )
     assert trades == []
     assert metrics.total_trades == 0
+
+
+def test_consecutive_loss_limit_does_not_reset_at_midnight_japan_time():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    engine = ShortTermBacktestEngine(maximum_consecutive_losses=1, loss_cooldown_seconds=0)
+    first = int(datetime(2026, 12, 3, 23, 57, tzinfo=ZoneInfo("Asia/Tokyo")).timestamp() * 1000)
+    one = [
+        candle("btc_jpy", "1min", first, 100, 101, 99, 100),
+        candle("btc_jpy", "1min", first + 60_000, 100, 101, 90, 96),
+        candle("btc_jpy", "1min", first + 120_000, 100, 101, 99, 100),
+        candle("btc_jpy", "1min", first + 180_000, 100, 101, 99, 100),
+    ]
+    setups = {
+        0: _Setup(0, Decimal("95"), Decimal("110")),
+        1: _Setup(1, Decimal("95"), Decimal("110")),
+    }
+    _, trades = engine._simulate(
+        one, setups, initial_capital=Decimal("100000"),
+        fee_bps=Decimal("0"), slippage_bps=Decimal("0"),
+        spread_bps=Decimal("0"), quantity_step=Decimal("0.0001"),
+        max_holding_bars=10, scenario=_Scenario("test"),
+    )
+    assert len(trades) == 1
+    assert trades[0].exit_reason == "stop_loss"

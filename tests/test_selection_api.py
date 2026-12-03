@@ -47,7 +47,7 @@ class FakeSelectionService:
             status="no_strategy_passed",
             total_scanner_eligible_pairs=1,
             pairs_evaluated=1,
-            minimum_out_of_sample_folds=2,
+            minimum_out_of_sample_folds=5,
             maximum_acceptable_drawdown_pct="5",
             candidates=[],
             no_trade_recommendation=True,

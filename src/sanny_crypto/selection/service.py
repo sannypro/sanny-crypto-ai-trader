@@ -24,7 +24,7 @@ class WalkForwardSelectionService:
 
     async def select(
         self, pairs: list[str], *, pair_metadata: dict[str, BitbankPairInfo],
-        total_scanner_eligible_pairs: int, limit: int = 2000,
+        total_scanner_eligible_pairs: int, limit: int = 6000,
     ) -> WalkForwardSelectionResponse:
         semaphore = asyncio.Semaphore(2)
 

@@ -13,8 +13,8 @@ router = APIRouter(prefix="/selection", tags=["walk-forward-selection"])
 @router.get("/market-wide", response_model=WalkForwardSelectionResponse)
 async def select_market_wide(
     request: Request,
-    max_pairs: int = Query(default=5, ge=1, le=5),
-    candle_limit: int = Query(default=2000, ge=1050, le=5000),
+    max_pairs: int = Query(default=3, ge=1, le=3),
+    candle_limit: int = Query(default=6000, ge=3000, le=6000),
 ):
     catalog = request.app.state.bitbank_catalog_client
     market_client = request.app.state.bitbank_public_client

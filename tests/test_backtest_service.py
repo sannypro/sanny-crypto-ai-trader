@@ -54,7 +54,7 @@ async def test_backtest_service_loads_candles_per_interval_and_latest_revision()
 
     frames = await service.load_frames("btc_jpy", limit=60, now_ms=10_000_000)
 
-    assert repository.requested_limit == 1000
+    assert repository.requested_limit == 180
     assert len(frames["1min"]) == 60
     assert len(frames["5min"]) == 60
     assert len(frames["15min"]) == 60

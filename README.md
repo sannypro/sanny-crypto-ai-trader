@@ -41,3 +41,6 @@ Keep TRADING_MODE=paper and LIVE_TRADING_ENABLED=false. Configure news, scanner,
     pytest
 
 CI uses mocked exchange/news transports and synthetic/local SQLite data. A green CI run verifies code and test contracts, not live Bitbank connectivity, news continuity, Gemini availability or profitability. No Phase 6 feature submits or cancels exchange orders. No trading system can guarantee zero losses.
+
+
+Phase 6.8 applies expanding-window walk-forward strategy selection across scanner-eligible Bitbank JPY spot pairs. It requires five chronological, non-overlapping OOS folds, a stable strategy choice, minimum trade counts, positive net OOS returns, drawdown limits and a flash-crash stop-gap stress check. It researches up to three liquid, scanner-eligible markets at a time. PBO/Deflated Sharpe are not claimed as computed, historical news is not used in backtests, and any failed/incomplete evidence returns NO TRADE. A pass only permits paper-forward validation.
