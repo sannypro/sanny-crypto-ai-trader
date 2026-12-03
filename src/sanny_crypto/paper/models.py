@@ -110,3 +110,27 @@ class PaperExecutionResult(BaseModel):
         "No order was submitted; latency, queue priority, cancellations and market movement are not modeled."
     )
 
+from sanny_crypto.risk.models import RiskEvaluationResponse
+from sanny_crypto.strategy.models import StrategyName
+
+
+class PaperEntryRequest(BaseModel):
+    pair: str = Field(min_length=4, max_length=41)
+    strategy: StrategyName = "trend_pullback"
+    idempotency_key: str = Field(min_length=8, max_length=128)
+
+
+class PaperExecutionOutcome(BaseModel):
+    state: Literal["filled", "blocked", "already_processed"]
+    pair: str
+    strategy: StrategyName
+    generated_at_ms: int
+    order: PaperOrderResponse | None = None
+    execution: PaperExecutionResult | None = None
+    risk_evaluation: RiskEvaluationResponse | None = None
+    rejection_reasons: list[str] = Field(default_factory=list)
+    note: str = (
+        "Paper-only strategy entry. This endpoint uses public market data and a simulated fill; "
+        "it never submits, signs or cancels an exchange order. A snapshot simulation is not a guaranteed fill."
+    )
+)
