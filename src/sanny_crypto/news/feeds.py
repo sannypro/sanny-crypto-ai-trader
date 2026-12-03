@@ -1,5 +1,4 @@
 """Bounded RSS 2.0 and Atom feed retrieval and parsing."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -37,8 +36,11 @@ def canonicalize_url(value: str) -> str | None:
         return None
     if parts.scheme.lower() != "https" or not parts.netloc or parts.username or parts.password:
         return None
-    query = [(key, val) for key, val in parse_qsl(parts.query, keep_blank_values=True)
-             if not key.lower().startswith("utm_") and key.lower() not in {"fbclid", "gclid", "mc_cid", "mc_eid"}]
+    query = [
+        (key, val) for key, val in parse_qsl(parts.query, keep_blank_values=True)
+        if not key.lower().startswith("utm_")
+        and key.lower() not in {"fbclid", "gclid", "mc_cid", "mc_eid"}
+    ]
     return urlunsplit(("https", parts.netloc.lower(), parts.path or "/", urlencode(query), ""))
 
 
@@ -84,10 +86,12 @@ class NewsFeedClient:
         canonical = canonicalize_url(url)
         if canonical is None:
             raise ValueError("Only HTTPS feed URLs without embedded credentials are permitted.")
+        expected_host = urlsplit(canonical).hostname
         response = await self._client.get(canonical)
         response.raise_for_status()
-        if urlsplit(str(response.url)).scheme != "https":
-            raise ValueError("Feed redirects must remain HTTPS.")
+        final_parts = urlsplit(str(response.url))
+        if final_parts.scheme != "https" or final_parts.hostname != expected_host:
+            raise ValueError("Feed redirects must remain on the original HTTPS host.")
         content_type = response.headers.get("content-type", "").lower()
         if content_type and not any(value in content_type for value in ("xml", "rss", "atom", "text/plain", "html")):
             raise ValueError("Feed returned an unsupported content type.")

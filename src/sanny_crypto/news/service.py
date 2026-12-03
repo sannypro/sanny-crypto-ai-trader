@@ -1,5 +1,5 @@
 """News refresh orchestration, provenance, deduplication and rule-based triage."""
-
+import asyncio
 import hashlib
 import time
 from urllib.parse import urlsplit
@@ -10,6 +10,12 @@ from sanny_crypto.news.models import NewsArticle, NewsIngestResponse, NewsSource
 from sanny_crypto.news.storage import NewsRepository
 
 _SOURCE_NAMES = {"cointelegraph": "Cointelegraph", "coindesk": "CoinDesk", "theblock": "The Block"}
+
+
+class NewsRefreshCooldownError(Exception):
+    def __init__(self, retry_after_seconds: int) -> None:
+        self.retry_after_seconds = max(1, retry_after_seconds)
+        super().__init__(f"News refresh is cooling down; retry in {self.retry_after_seconds} seconds.")
 
 
 def parse_sources(raw: str) -> list[NewsSource]:
@@ -34,14 +40,27 @@ def parse_sources(raw: str) -> list[NewsSource]:
 
 
 class NewsIntelligenceService:
-    def __init__(self, repository: NewsRepository, feed_client: NewsFeedClient, sources: list[NewsSource], *, max_items_per_feed: int = 40, max_feed_bytes: int = 1_000_000) -> None:
+    def __init__(self, repository: NewsRepository, feed_client: NewsFeedClient, sources: list[NewsSource], *, max_items_per_feed: int = 40, max_feed_bytes: int = 1_000_000, refresh_cooldown_seconds: int = 60) -> None:
         self.repository = repository
         self.feed_client = feed_client
         self.sources = sources
         self.max_items_per_feed = max_items_per_feed
         self.max_feed_bytes = max_feed_bytes
+        self.refresh_cooldown_seconds = refresh_cooldown_seconds
+        self._refresh_lock = asyncio.Lock()
+        self._last_refresh_monotonic: float | None = None
 
     async def refresh(self) -> NewsIngestResponse:
+        async with self._refresh_lock:
+            now_monotonic = time.monotonic()
+            if self._last_refresh_monotonic is not None:
+                remaining = self.refresh_cooldown_seconds - (now_monotonic - self._last_refresh_monotonic)
+                if remaining > 0:
+                    raise NewsRefreshCooldownError(int(remaining) + 1)
+            self._last_refresh_monotonic = now_monotonic
+            return await self._refresh_feeds()
+
+    async def _refresh_feeds(self) -> NewsIngestResponse:
         started = int(time.time() * 1000)
         statuses: list[NewsSourceStatus] = []
         total_fetched = total_inserted = total_duplicates = 0

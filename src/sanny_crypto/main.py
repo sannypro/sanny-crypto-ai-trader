@@ -1,5 +1,4 @@
 """FastAPI application entry point and managed service lifecycle."""
-
 import asyncio
 from contextlib import asynccontextmanager
 
@@ -37,7 +36,6 @@ async def lifespan(application: FastAPI):
     await repository.initialize()
     await news_repository.initialize()
     processor = MarketDataProcessor(repository)
-
     application.state.settings = settings
     application.state.bitbank_public_client = client
     application.state.market_event_repository = repository
@@ -53,8 +51,8 @@ async def lifespan(application: FastAPI):
         news_repository, news_client, parse_sources(settings.news_feeds),
         max_items_per_feed=settings.news_max_items_per_feed,
         max_feed_bytes=settings.news_max_feed_bytes,
+        refresh_cooldown_seconds=settings.news_ingest_cooldown_seconds,
     )
-
     stream_task = None
     if settings.market_data_stream_enabled:
         worker = BitbankStreamIngestor(settings, processor)
@@ -63,7 +61,6 @@ async def lifespan(application: FastAPI):
         stream_task = asyncio.create_task(worker.run(pairs), name="bitbank-public-market-stream")
     else:
         application.state.bitbank_stream_worker = None
-
     try:
         yield
     finally:

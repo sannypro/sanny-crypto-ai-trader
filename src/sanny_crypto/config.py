@@ -1,5 +1,4 @@
 """Centralized application settings with safe trading defaults."""
-
 from functools import lru_cache
 from typing import Literal
 
@@ -9,7 +8,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
-
     app_name: str = "Sanny Crypto AI Trader"
     app_env: Literal["development", "test", "production"] = "development"
     api_prefix: str = "/api/v1"
@@ -20,16 +18,13 @@ class Settings(BaseSettings):
     default_timezone: str = "Asia/Tokyo"
     log_level: str = "INFO"
     max_daily_loss_pct: float = Field(default=2.0, gt=0, le=10)
-
     bitbank_public_base_url: str = "https://public.bitbank.cc"
     bitbank_stream_url: str = "https://stream.bitbank.cc"
     bitbank_request_timeout_seconds: float = Field(default=8.0, gt=0, le=60)
     bitbank_max_retries: int = Field(default=2, ge=0, le=5)
-
     database_url: str = "sqlite+aiosqlite:///./sanny_crypto_market.db"
     market_data_stream_enabled: bool = False
     market_data_pairs: str = "btc_jpy,eth_jpy,xrp_jpy"
-
     news_feeds: str = (
         "cointelegraph=https://cointelegraph.com/rss;"
         "coindesk=https://www.coindesk.com/arc/outboundfeeds/rss/;"
@@ -38,7 +33,7 @@ class Settings(BaseSettings):
     news_request_timeout_seconds: float = Field(default=8.0, gt=0, le=30)
     news_max_feed_bytes: int = Field(default=1_000_000, ge=1024, le=1_000_000)
     news_max_items_per_feed: int = Field(default=40, ge=1, le=100)
-
+    news_ingest_cooldown_seconds: int = Field(default=60, ge=0, le=3600)
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
 

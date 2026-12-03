@@ -22,11 +22,11 @@ Phrase matching has false positives and false negatives; generic tickers can be 
 
 ## Endpoints
 
-- POST /api/v1/news/ingest: fetch configured feeds and persist new articles.
+- POST /api/v1/news/ingest: fetch configured feeds and persist new articles. Repeated refreshes are rate-limited by a configurable cooldown (default 60 seconds).
 - GET /api/v1/news/articles?limit=50: list recent stored articles.
 - GET /api/v1/news/articles?asset=BTC&impact=high: filter by matched symbol and impact tier.
 
-Ingestion is manually triggered; no background polling is enabled. Feed retrieval has a timeout, a 1 MB payload ceiling, a per-feed item limit and a fixed configured source list. Only HTTPS URLs without embedded credentials are accepted. No arbitrary URL parameter is exposed.
+Ingestion is manually triggered; no background polling is enabled. Feed retrieval has a timeout, a 1 MB payload ceiling, a per-feed item limit and a fixed configured source list. Only HTTPS URLs without embedded credentials are accepted, and redirects must remain on the same HTTPS host. No arbitrary URL parameter is exposed.
 
 ## No-trade implications for later stages
 
@@ -34,4 +34,4 @@ A stale/missing/unsupported publication timestamp, a high-impact item from only 
 
 ## Testing
 
-Tests cover RSS/Atom parsing, URL canonicalization, oversized feed rejection, duplicate persistence, independent per-feed failure, asset mention detection, event category/impact/sentiment rules, timestamp freshness and API validation. Unit tests do not guarantee external feed uptime or grant rights to republish feed content.
+Tests cover RSS/Atom parsing, URL canonicalization, oversized feed rejection, duplicate persistence, independent per-feed failure, asset mention detection, event category/impact/sentiment rules, timestamp freshness, refresh cooldown and API validation. Unit tests do not guarantee external feed uptime or grant rights to republish feed content.

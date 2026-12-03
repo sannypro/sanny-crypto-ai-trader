@@ -1,9 +1,8 @@
 """Read-only news ingestion and event triage endpoints."""
-
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from sanny_crypto.news.models import NewsArticle, NewsIngestResponse
-from sanny_crypto.news.service import NewsIntelligenceService
+from sanny_crypto.news.service import NewsIntelligenceService, NewsRefreshCooldownError
 
 router = APIRouter(prefix="/news", tags=["news-intelligence"])
 
@@ -11,7 +10,13 @@ router = APIRouter(prefix="/news", tags=["news-intelligence"])
 @router.post("/ingest", response_model=NewsIngestResponse)
 async def ingest_news(request: Request):
     service: NewsIntelligenceService = request.app.state.news_intelligence_service
-    return await service.refresh()
+    try:
+        return await service.refresh()
+    except NewsRefreshCooldownError as exc:
+        raise HTTPException(
+            status_code=429, detail=str(exc),
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        ) from exc
 
 
 @router.get("/articles", response_model=list[NewsArticle])
