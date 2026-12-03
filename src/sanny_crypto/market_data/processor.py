@@ -1,0 +1,226 @@
+"""Central market-data ingestion and quality-control pipeline."""
+
+from collections import Counter
+from datetime import datetime, timezone
+from typing import Any, Protocol
+
+from sanny_crypto.exchange.bitbank.models import Candle, OrderBook, Ticker, Transaction
+from sanny_crypto.exchange.bitbank.stream import PublicStreamEvent
+from sanny_crypto.market_data.aggregation import CandleAggregator
+from sanny_crypto.market_data.models import IngestSummary, NormalizedMarketEvent
+from sanny_crypto.market_data.normalization import (
+    candle_event,
+    order_book_event,
+    ticker_event,
+    trade_event,
+)
+from sanny_crypto.market_data.quality import DataQualityGate
+
+
+class MarketEventRepository(Protocol):
+    async def append_event(self, event: NormalizedMarketEvent) -> bool: ...
+
+    async def list_events(
+        self,
+        *,
+        limit: int = 100,
+        pair: str | None = None,
+        event_type: str | None = None,
+    ) -> list[NormalizedMarketEvent]: ...
+
+
+class MarketDataProcessor:
+    """Single ingestion path for REST snapshots and streaming market events."""
+
+    def __init__(
+        self,
+        repository: MarketEventRepository,
+        *,
+        quality_gate: DataQualityGate | None = None,
+        candle_aggregator: CandleAggregator | None = None,
+    ) -> None:
+        self.repository = repository
+        self.quality_gate = quality_gate or DataQualityGate()
+        self.candle_aggregator = candle_aggregator or CandleAggregator()
+        self.metrics: Counter[str] = Counter()
+
+    async def ingest_event(
+        self,
+        event: NormalizedMarketEvent,
+        *,
+        now_ms: int | None = None,
+    ) -> str:
+        clock = now_ms
+        if clock is None:
+            clock = int(datetime.now(timezone.utc).timestamp() * 1000)
+        decision = self.quality_gate.check(event, now_ms=clock)
+        if decision.status != "accepted":
+            self.metrics[decision.status] += 1
+            return decision.status
+
+        inserted = await self.repository.append_event(event)
+        if not inserted:
+            self.metrics["duplicate"] += 1
+            return "duplicate"
+        self.metrics["accepted"] += 1
+        return "accepted"
+
+    async def ingest_ticker(
+        self,
+        ticker: Ticker,
+        *,
+        source: str = "rest",
+        received_at_ms: int | None = None,
+    ) -> str:
+        event = ticker_event(ticker, source=source, received_at_ms=received_at_ms)
+        return await self.ingest_event(event)
+
+    async def ingest_order_book(
+        self,
+        order_book: OrderBook,
+        *,
+        source: str = "rest",
+        received_at_ms: int | None = None,
+    ) -> str:
+        event = order_book_event(order_book, source=source, received_at_ms=received_at_ms)
+        return await self.ingest_event(event)
+
+    async def ingest_candles(
+        self,
+        candles: list[Candle],
+        *,
+        source: str = "rest_historical",
+        received_at_ms: int | None = None,
+    ) -> IngestSummary:
+        summary = IngestSummary()
+        for candle in sorted(candles, key=lambda item: item.timestamp):
+            result = await self.ingest_event(
+                candle_event(candle, source=source, received_at_ms=received_at_ms)
+            )
+            self._add_result(summary, result)
+        return summary
+
+    async def ingest_transactions(
+        self,
+        pair: str,
+        transactions: list[Transaction],
+        *,
+        source: str = "rest",
+        received_at_ms: int | None = None,
+    ) -> IngestSummary:
+        summary = IngestSummary()
+        for transaction in sorted(
+            transactions,
+            key=lambda item: (item.executed_at, item.transaction_id),
+        ):
+            result = await self._ingest_trade(
+                pair,
+                transaction,
+                source=source,
+                received_at_ms=received_at_ms,
+            )
+            self._add_result(summary, result)
+        return summary
+
+    async def _ingest_trade(
+        self,
+        pair: str,
+        transaction: Transaction,
+        *,
+        source: str,
+        received_at_ms: int | None,
+    ) -> str:
+        result = await self.ingest_event(
+            trade_event(pair, transaction, source=source, received_at_ms=received_at_ms)
+        )
+        if result != "accepted":
+            return result
+
+        candles = self.candle_aggregator.add_trade(
+            pair=pair,
+            price=transaction.price,
+            amount=transaction.amount,
+            timestamp_ms=transaction.executed_at,
+        )
+        for candle in candles:
+            event = NormalizedMarketEvent(
+                event_id=candle_event_id(candle),
+                exchange=candle.exchange,
+                pair=candle.pair,
+                event_type="candle",
+                source="aggregated_trade",
+                event_timestamp_ms=candle.timestamp,
+                received_at_ms=(
+                    received_at_ms
+                    if received_at_ms is not None
+                    else int(datetime.now(timezone.utc).timestamp() * 1000)
+                ),
+                payload=candle.model_dump(mode="json"),
+            )
+            candle_result = await self.ingest_event(event)
+            if candle_result == "accepted":
+                self.metrics["aggregated_candle_updates"] += 1
+        return result
+
+    async def ingest_stream_event(self, stream_event: PublicStreamEvent) -> IngestSummary:
+        summary = IngestSummary()
+        if stream_event.channel == "ticker":
+            ticker = Ticker.model_validate({"pair": stream_event.pair, **stream_event.data})
+            result = await self.ingest_ticker(
+                ticker,
+                source="socketio",
+                received_at_ms=stream_event.received_at_ms,
+            )
+            self._add_result(summary, result)
+            return summary
+
+        transactions_data: Any = stream_event.data.get("transactions", [])
+        if not isinstance(transactions_data, list):
+            self.metrics["invalid_stream_payload"] += 1
+            summary.out_of_order += 1
+            return summary
+        transactions = [Transaction.model_validate(item) for item in transactions_data]
+        return await self.ingest_transactions(
+            stream_event.pair,
+            transactions,
+            source="socketio",
+            received_at_ms=stream_event.received_at_ms,
+        )
+
+    async def list_events(
+        self,
+        *,
+        limit: int = 100,
+        pair: str | None = None,
+        event_type: str | None = None,
+    ) -> list[NormalizedMarketEvent]:
+        return await self.repository.list_events(limit=limit, pair=pair, event_type=event_type)
+
+    def quality_status(self) -> dict[str, int]:
+        return dict(self.metrics)
+
+    @staticmethod
+    def _add_result(summary: IngestSummary, result: str) -> None:
+        if result == "accepted":
+            summary.accepted += 1
+        elif result == "duplicate":
+            summary.duplicates += 1
+        elif result == "stale":
+            summary.stale += 1
+        elif result == "future_timestamp":
+            summary.future_timestamp += 1
+        else:
+            summary.out_of_order += 1
+
+
+def candle_event_id(candle) -> str:
+    """Stable event identity for an evolving aggregate candle revision."""
+    import hashlib
+    import json
+
+    raw = json.dumps(
+        candle.model_dump(mode="json"),
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()

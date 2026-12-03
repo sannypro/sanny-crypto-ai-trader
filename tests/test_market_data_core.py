@@ -1,0 +1,182 @@
+from decimal import Decimal
+
+import pytest
+
+from sanny_crypto.exchange.bitbank.models import Ticker, Transaction
+from sanny_crypto.exchange.bitbank.stream import PublicStreamEvent
+from sanny_crypto.market_data.aggregation import CandleAggregator
+from sanny_crypto.market_data.models import NormalizedMarketEvent
+from sanny_crypto.market_data.normalization import ticker_event, trade_event
+from sanny_crypto.market_data.processor import MarketDataProcessor
+from sanny_crypto.market_data.quality import DataQualityGate
+
+
+class MemoryRepository:
+    def __init__(self):
+        self.events = {}
+
+    async def append_event(self, event):
+        if event.event_id in self.events:
+            return False
+        self.events[event.event_id] = event
+        return True
+
+    async def list_events(self, *, limit=100, pair=None, event_type=None):
+        events = list(self.events.values())
+        if pair:
+            events = [event for event in events if event.pair == pair]
+        if event_type:
+            events = [event for event in events if event.event_type == event_type]
+        return sorted(events, key=lambda event: event.received_at_ms, reverse=True)[:limit]
+
+
+def _ticker(timestamp=1_700_000_000_000, last="100"):
+    return Ticker(
+        pair="btc_jpy",
+        sell=Decimal("101"),
+        buy=Decimal("99"),
+        high=Decimal("110"),
+        low=Decimal("90"),
+        open=Decimal("95"),
+        last=Decimal(last),
+        vol=Decimal("10"),
+        timestamp=timestamp,
+    )
+
+
+def _trade(transaction_id, timestamp, price, amount="0.5"):
+    return Transaction(
+        transaction_id=transaction_id,
+        side="buy",
+        price=Decimal(price),
+        amount=Decimal(amount),
+        executed_at=timestamp,
+    )
+
+
+def test_normalizer_uses_decimal_strings_and_stable_identity():
+    first = ticker_event(_ticker(), received_at_ms=1_700_000_000_100)
+    second = ticker_event(_ticker(), received_at_ms=1_700_000_000_200)
+    assert first.payload["last"] == "100"
+    assert first.event_id == second.event_id
+    assert first.event_timestamp_ms == 1_700_000_000_000
+
+
+def test_quality_gate_rejects_duplicate_stale_future_and_backwards_events():
+    gate = DataQualityGate(future_tolerance_ms=100)
+    event = ticker_event(_ticker(timestamp=1_000), received_at_ms=1_000)
+    assert gate.check(event, now_ms=1_000).status == "accepted"
+    assert gate.check(event, now_ms=1_000).status == "duplicate"
+
+    stale_gate = DataQualityGate(max_event_age_ms={"ticker": 10})
+    assert stale_gate.check(event, now_ms=1_100).status == "stale"
+
+    future = ticker_event(_ticker(timestamp=2_000))
+    assert gate.check(future, now_ms=1_000).status == "future_timestamp"
+
+    newer = ticker_event(_ticker(timestamp=1_050, last="105"))
+    older = ticker_event(_ticker(timestamp=1_025, last="104"))
+    assert gate.check(newer, now_ms=1_050).status == "accepted"
+    assert gate.check(older, now_ms=1_050).status == "out_of_order"
+
+
+def test_candle_aggregation_builds_ohlcv_and_closes_previous_bucket():
+    aggregator = CandleAggregator(intervals=("1min", "5min"))
+    first = aggregator.add_trade(
+        pair="btc_jpy", price=Decimal("100"), amount=Decimal("0.2"), timestamp_ms=61_000
+    )
+    assert first[0].open == Decimal("100")
+    assert first[0].volume == Decimal("0.2")
+    second = aggregator.add_trade(
+        pair="btc_jpy", price=Decimal("105"), amount=Decimal("0.3"), timestamp_ms=80_000
+    )
+    minute = next(candle for candle in second if candle.interval == "1min")
+    assert minute.high == Decimal("105")
+    assert minute.close == Decimal("105")
+    assert minute.volume == Decimal("0.5")
+
+    third = aggregator.add_trade(
+        pair="btc_jpy", price=Decimal("98"), amount=Decimal("0.1"), timestamp_ms=121_000
+    )
+    closed_minute = [candle for candle in third if candle.interval == "1min" and candle.is_closed]
+    assert closed_minute
+    assert closed_minute[0].close == Decimal("105")
+
+
+@pytest.mark.asyncio
+async def test_processor_ingests_ticker_and_deduplicates_it():
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    ticker = _ticker(timestamp=1_700_000_000_000)
+    assert await processor.ingest_ticker(ticker, received_at_ms=ticker.timestamp) == "accepted"
+    assert await processor.ingest_ticker(ticker, received_at_ms=ticker.timestamp + 1) == "duplicate"
+    assert len(repo.events) == 1
+
+
+@pytest.mark.asyncio
+async def test_processor_orders_trades_then_creates_aggregated_candles():
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    base = 1_700_000_000_000
+    summary = await processor.ingest_transactions(
+        "btc_jpy",
+        [
+            _trade(2, base + 2_000, "105"),
+            _trade(1, base + 1_000, "100"),
+        ],
+        received_at_ms=base + 3_000,
+    )
+    assert summary.accepted == 2
+    stored = list(repo.events.values())
+    assert any(item.event_type == "trade" for item in stored)
+    assert any(item.event_type == "candle" for item in stored)
+
+
+@pytest.mark.asyncio
+async def test_stream_ticker_payload_is_normalized():
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    timestamp = 1_700_000_000_000
+    event = PublicStreamEvent(
+        room_name="ticker_btc_jpy",
+        channel="ticker",
+        pair="btc_jpy",
+        data=_ticker(timestamp=timestamp).model_dump(mode="json", exclude={"pair"}),
+        received_at_ms=timestamp + 5,
+    )
+    summary = await processor.ingest_stream_event(event)
+    assert summary.accepted == 1
+    assert next(iter(repo.events.values())).source == "socketio"
+
+
+@pytest.mark.asyncio
+async def test_historical_candles_are_not_rejected_as_stale():
+    from sanny_crypto.exchange.bitbank.models import Candle
+
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    candle = Candle(
+        pair="btc_jpy",
+        interval="1min",
+        open=Decimal("1"),
+        high=Decimal("2"),
+        low=Decimal("0.5"),
+        close=Decimal("1.5"),
+        volume=Decimal("10"),
+        timestamp=1,
+    )
+    summary = await processor.ingest_candles([candle], received_at_ms=10)
+    assert summary.accepted == 1
+
+
+def test_market_event_contract_requires_sha256_event_id():
+    with pytest.raises(ValueError):
+        NormalizedMarketEvent(
+            event_id="bad",
+            pair="btc_jpy",
+            event_type="ticker",
+            source="rest",
+            event_timestamp_ms=1,
+            received_at_ms=1,
+            payload={},
+        )
