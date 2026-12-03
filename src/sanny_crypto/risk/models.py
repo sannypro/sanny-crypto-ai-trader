@@ -1,95 +1,76 @@
-"""Validated portfolio snapshots and risk-evaluation outputs."""
-import re
+"""Risk-evaluation request and response contracts."""
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
-
-RiskDecision = Literal["paper_approved", "rejected", "insufficient_data"]
-
-
-class PaperPosition(BaseModel):
-    pair: str
-    quantity: Decimal = Field(gt=0)
-    average_entry_price: Decimal = Field(gt=0)
-    current_mark_price: Decimal = Field(gt=0)
-    stop_loss_price: Decimal | None = None
-
-    @field_validator("pair")
-    @classmethod
-    def validate_pair(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if not re.fullmatch(r"[a-z0-9]{2,20}_[a-z0-9]{2,20}", normalized):
-            raise ValueError("Pair must use Bitbank pair format, for example btc_jpy.")
-        return normalized
+from pydantic import BaseModel, Field
 
 
 class PaperPortfolioSnapshot(BaseModel):
+    """A snapshot supplied by the paper ledger; daily P&L includes unrealized P&L."""
+
     equity_jpy: Decimal = Field(gt=0)
     available_cash_jpy: Decimal = Field(ge=0)
-    realized_pnl_today_jpy: Decimal
-    unrealized_pnl_today_jpy: Decimal = Decimal("0")
-    open_positions: list[PaperPosition] = Field(default_factory=list, max_length=100)
-    trades_today: int = Field(default=0, ge=0, le=10000)
-    consecutive_losses: int = Field(default=0, ge=0, le=1000)
+    current_open_exposure_jpy: Decimal = Field(ge=0)
+    active_positions_count: int = Field(default=0, ge=0)
+    day_start_equity_jpy: Decimal = Field(gt=0)
+    daily_pnl_jpy: Decimal
+    trades_today: int = Field(default=0, ge=0)
+    consecutive_losses: int = Field(default=0, ge=0)
     last_loss_at_ms: int | None = Field(default=None, ge=0)
-
-
-class RiskCandidate(BaseModel):
-    pair: str
-    research_candidate_approved: bool
-    entry_reference_price: Decimal = Field(gt=0)
-    stop_reference_price: Decimal
-    minimum_order_amount: Decimal = Field(default=Decimal("0"), ge=0)
-    amount_step: Decimal = Field(default=Decimal("0.00000001"), gt=0)
-
-    @field_validator("pair")
-    @classmethod
-    def validate_pair(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if not re.fullmatch(r"[a-z0-9]{2,20}_[a-z0-9]{2,20}", normalized):
-            raise ValueError("Pair must use Bitbank pair format, for example btc_jpy.")
-        return normalized
+    open_position_pairs: list[str] = Field(default_factory=list)
 
 
 class RiskEvaluationRequest(BaseModel):
+    pair: str = Field(min_length=4, max_length=41)
+    entry_price: Decimal = Field(gt=0)
+    stop_price: Decimal = Field(gt=0)
+    target_price: Decimal | None = Field(default=None, gt=0)
     portfolio: PaperPortfolioSnapshot
-    candidate: RiskCandidate
-    now_ms: int | None = Field(default=None, ge=0)
-
-
-class RiskLimits(BaseModel):
-    max_daily_loss_pct: Decimal
-    risk_per_trade_pct: Decimal
-    max_open_risk_pct: Decimal
-    max_position_pct: Decimal
-    max_total_exposure_pct: Decimal
-    cash_reserve_pct: Decimal
-    max_open_positions: int
-    max_trades_per_day: int
-    max_consecutive_losses: int
-    loss_cooldown_minutes: int
+    strategy_candidate_approved: bool = False
+    market_data_fresh: bool = False
+    news_guard_clear: bool = False
+    order_book_state: Literal["ready", "rejected", "unavailable"] = "unavailable"
+    estimated_slippage_bps_per_side: Decimal = Field(default=Decimal("5"), ge=0, le=1000)
+    spread_cost_buffer_bps: Decimal = Field(default=Decimal("10"), ge=0, le=1000)
 
 
 class RiskEvaluationResponse(BaseModel):
     pair: str
-    decision: RiskDecision
-    reasons: list[str] = Field(default_factory=list)
-    equity_jpy: Decimal
-    available_cash_jpy: Decimal
-    daily_loss_pct: Decimal
-    existing_exposure_jpy: Decimal
-    existing_open_risk_jpy: Decimal | None = None
-    risk_budget_jpy: Decimal = Decimal("0")
-    proposed_quantity: Decimal = Decimal("0")
-    proposed_notional_jpy: Decimal = Decimal("0")
-    proposed_risk_jpy: Decimal = Decimal("0")
-    proposed_position_pct: Decimal = Decimal("0")
-    remaining_cash_after_proposal_jpy: Decimal = Decimal("0")
-    limits: RiskLimits
-    paper_only: bool = True
-    order_submitted: bool = False
+    state: Literal["approved", "blocked"]
+    side: Literal["long_spot_only"] = "long_spot_only"
+    evaluation_timestamp_ms: int
+    kill_switch_enabled: bool
+    pair_exchange_status: str | None
+    taker_fee_bps_per_side: Decimal
+    estimated_round_trip_cost_bps: Decimal
+    risk_budget_jpy: Decimal
+    daily_loss_remaining_jpy: Decimal
+    maximum_position_notional_jpy: Decimal
+    approved_quantity: Decimal
+    approved_notional_jpy: Decimal
+    estimated_stop_loss_including_costs_jpy: Decimal
+    estimated_total_cost_jpy: Decimal
+    estimated_risk_pct_of_equity: Decimal
+    gross_reward_risk_ratio: Decimal | None = None
+    rejection_reasons: list[str] = Field(default_factory=list)
     note: str = (
-        "Paper risk approval only. It is not an order or a loss guarantee. Gap risk, "
-        "slippage, partial fills and exchange outages can exceed the reference stop."
+        "This is a paper-risk calculation only. It does not reserve balances, place orders, "
+        "guarantee stop execution, or protect against gaps and slippage beyond assumptions."
     )
+
+
+class RiskControlsResponse(BaseModel):
+    trading_mode: str
+    live_trading_enabled: bool
+    kill_switch_enabled: bool
+    risk_per_trade_pct: Decimal
+    maximum_daily_loss_pct: Decimal
+    maximum_position_pct: Decimal
+    maximum_portfolio_exposure_pct: Decimal
+    maximum_open_positions: int
+    maximum_trades_per_day: int
+    maximum_consecutive_losses: int
+    loss_cooldown_seconds: int
+    minimum_order_notional_jpy: Decimal
+    minimum_reward_risk_ratio: Decimal
+    note: str = "Configured safety limits are guardrails, not a guarantee against losses."

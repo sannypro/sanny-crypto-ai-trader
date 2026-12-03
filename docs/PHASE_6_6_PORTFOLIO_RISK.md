@@ -1,45 +1,51 @@
 # Phase 6.6 — Portfolio Risk and Capital Protection
 
-## Scope and data contract
+## Scope and execution boundary
 
-This phase adds a read-only paper-portfolio risk evaluator. It requires a user-supplied portfolio snapshot (equity, available cash, today's realized/unrealized PnL, open positions with average entry/current mark/stop, trade count, consecutive losses and last-loss time). It does not read a Bitbank account, persist portfolio accounting, or send an order. A missing stop on an existing position fails closed because its downside cannot be estimated from this contract.
+This stage adds deterministic pre-trade risk evaluation for long-only spot research and paper trading. It has no private Bitbank API, balance fetch, order placement, cancellation or exchange execution code. The emergency kill switch is configured through the operator environment variable RISK_KILL_SWITCH_ENABLED=true; there is deliberately no unauthenticated public endpoint that can switch it off again.
 
-## Initial risk limits
+## Entry gates
 
-- Daily loss stop: 2.0% of equity (existing global default).
-- Risk budget per new trade: 0.5% of equity.
-- Maximum aggregate open stop risk: 1.5% of equity.
-- Maximum single-position notional: 20% of equity.
-- Maximum total spot exposure: 60% of equity.
-- Keep at least 20% of available cash unallocated.
-- Maximum 3 concurrent positions.
-- Maximum 8 entries per day.
-- Stop new entries after 3 consecutive losses.
-- 30-minute cooldown after the latest loss.
-- Reject a new entry for a pair already held; no averaging down or pyramiding.
+A proposed entry is blocked unless:
+- strategy candidate is explicitly approved by the upstream research process;
+- market data is fresh, the news guard is clear, and the current order-book state is ready;
+- Bitbank pair metadata says it is enabled and buy/sell trading is not suspended;
+- Bitbank pair status is NORMAL;
+- the pair is not already present in open positions;
+- a long-only stop is strictly below entry, and an optional target is above entry;
+- daily loss, daily trade count, open-position count, consecutive-loss and post-loss cooldown controls all pass;
+- resulting quantity meets Bitbank's minimum order amount and configured minimum quote notional.
 
-These are conservative initial engineering defaults for paper testing, not optimal parameters and not guarantees against losses.
+Any missing pair metadata/status fails closed. This stage accepts a paper-portfolio snapshot as input; it does not yet read balances from an account or claim those values are authoritative.
 
-## Position-size calculation
+## Position sizing
 
-Reference risk per unit = entry reference price − stop reference price (long spot only).
+Risk budget = min(equity × risk-per-trade %, remaining daily-loss budget).
 
-Risk-based quantity = (equity × per-trade risk percentage) ÷ reference risk per unit.
+Per-unit stop exposure includes entry-to-stop price distance plus estimated round-trip fee/slippage/spread cost. Quantity is the lesser of risk-budget size and available notional capacity from per-position cap, available cash and remaining total portfolio-exposure cap, rounded down to the pair's unit_amount step.
 
-The output is further capped by single-position notional, remaining aggregate exposure, available cash after reserve, existing open risk headroom, and exchange amount step/minimum. Quantity is rounded down to the exchange amount step. If the result is below minimum amount or any limit cannot be evaluated, the result is rejected.
+Estimated stop loss including cost must not exceed the risk budget. Estimated total costs are explicitly reported. The engine does not assume a stop order will fill at the trigger; gaps, volatility, partial fills and outages can produce larger losses.
 
-## Daily loss and kill switches
+## Initial configurable guardrails
 
-Daily loss percentage is derived from the negative of realized plus unrealized day PnL divided by equity; positive PnL does not offset prior risk constraints beyond the net value. At or above the daily loss limit the engine rejects entries. The same applies to trade-count, consecutive-loss and post-loss cooldown rules.
+- 0.5% maximum planned equity risk per entry;
+- 2% maximum daily loss (existing MAX_DAILY_LOSS_PCT setting);
+- 20% of equity maximum notional per new position;
+- 50% of equity maximum aggregate portfolio exposure;
+- maximum 3 open positions and 8 entries per day;
+- maximum 3 consecutive losses and a 30-minute post-loss cooldown;
+- JPY 1,000 minimum notional and 1.4 minimum gross reward/risk ratio;
+- explicit emergency kill switch, disabled by default.
 
-Existing positions without a valid long stop or current mark invalidate the portfolio risk snapshot. Unknown portfolio exposure is not treated as zero.
+These are conservative initial software settings, not statistically optimized thresholds or guarantees.
 
 ## API
 
-POST /api/v1/risk/evaluate
+- GET /api/v1/risk/controls — read-only active thresholds and execution mode.
+- POST /api/v1/risk/evaluate — receive a paper portfolio snapshot and a proposed long-only entry; verify current Bitbank pair state and return approved size or explicit block reasons.
 
-The endpoint accepts a candidate reference entry/stop and a paper portfolio snapshot. It returns a proposed quantity, notional, estimated stop risk, risk budget, exposure, remaining cash and explicit rejection reasons. The endpoint never submits orders and rejects if the service is not in paper mode with live trading disabled.
+The request's P&L/exposure values must come from the trusted paper ledger in a future integration. Do not expose this unauthenticated research endpoint as a broker order path. The response only calculates a notional/quantity; it does not reserve cash or create orders.
 
-## Limitations
+## Required future work
 
-A stop reference is not a guaranteed fill. Gaps, flash crashes, latency, order-book depletion, fees, slippage, exchange outages and partial fills may produce losses beyond the modelled stop risk. This is a risk limit calculator, not financial advice and not a profitability guarantee. The snapshot must later be replaced by an audited paper ledger before forward testing.
+The next stage will build realistic cost-aware backtests and stress scenarios. The paper ledger must become the authoritative source for equity, daily P&L, positions, trade count, cooldown and kill-switch state before any automated portfolio action is considered.

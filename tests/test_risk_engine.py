@@ -1,121 +1,133 @@
 from decimal import Decimal
 
+from sanny_crypto.exchange.bitbank.catalog import BitbankPairInfo, BitbankPairStatus
 from sanny_crypto.risk.engine import PortfolioRiskEngine
-from sanny_crypto.risk.models import PaperPortfolioSnapshot, PaperPosition, RiskCandidate
+from sanny_crypto.risk.models import PaperPortfolioSnapshot, RiskEvaluationRequest
 
 NOW = 1_800_000_000_000
 
 
+def pair(**overrides):
+    values = {
+        "name": "btc_jpy", "base_asset": "btc", "quote_asset": "jpy",
+        "maker_fee_rate_quote": "0.0012", "taker_fee_rate_quote": "0.0012",
+        "unit_amount": "0.0001", "is_enabled": True,
+        "stop_order": False, "stop_order_and_cancel": False,
+        "stop_buy_order": False, "stop_sell_order": False,
+    }
+    values.update(overrides)
+    return BitbankPairInfo.model_validate(values)
+
+
+def status(state="NORMAL", minimum="0.0001"):
+    return BitbankPairStatus(pair="btc_jpy", status=state, min_amount=minimum)
+
+
 def portfolio(**overrides):
     values = {
-        "equity_jpy": "100000", "available_cash_jpy": "100000",
-        "realized_pnl_today_jpy": "0", "unrealized_pnl_today_jpy": "0",
-        "open_positions": [], "trades_today": 0, "consecutive_losses": 0,
-        "last_loss_at_ms": None,
+        "equity_jpy": "200000", "available_cash_jpy": "200000",
+        "current_open_exposure_jpy": "0", "active_positions_count": 0,
+        "day_start_equity_jpy": "200000", "daily_pnl_jpy": "0",
+        "trades_today": 0, "consecutive_losses": 0,
+        "open_position_pairs": [],
     }
     values.update(overrides)
     return PaperPortfolioSnapshot.model_validate(values)
 
 
-def candidate(**overrides):
+def request(**overrides):
     values = {
-        "pair": "btc_jpy", "research_candidate_approved": True,
-        "entry_reference_price": "100", "stop_reference_price": "99",
-        "minimum_order_amount": "0.0001", "amount_step": "0.0001",
+        "pair": "btc_jpy", "entry_price": "10000000",
+        "stop_price": "9900000", "target_price": "10200000",
+        "portfolio": portfolio(), "strategy_candidate_approved": True,
+        "market_data_fresh": True, "news_guard_clear": True,
+        "order_book_state": "ready", "estimated_slippage_bps_per_side": "5",
+        "spread_cost_buffer_bps": "10",
     }
     values.update(overrides)
-    return RiskCandidate.model_validate(values)
+    return RiskEvaluationRequest.model_validate(values)
 
 
-def test_risk_sizing_caps_per_trade_risk_and_preserves_cash_reserve():
-    result = PortfolioRiskEngine().evaluate(portfolio(), candidate(), now_ms=NOW)
-    assert result.decision == "paper_approved"
-    assert result.paper_only and not result.order_submitted
-    assert result.risk_budget_jpy == Decimal("500")
-    assert result.proposed_risk_jpy <= result.risk_budget_jpy
-    assert result.proposed_notional_jpy <= Decimal("20000")
-    assert result.remaining_cash_after_proposal_jpy >= Decimal("20000")
+def engine(**overrides):
+    return PortfolioRiskEngine(**overrides)
 
 
-def test_daily_loss_and_trade_limits_trigger_kill_switch():
-    result = PortfolioRiskEngine().evaluate(
-        portfolio(realized_pnl_today_jpy="-2000"), candidate(), now_ms=NOW
+def test_risk_sizing_caps_loss_and_uses_exchange_taker_fee():
+    result = engine().evaluate(request(), pair_info=pair(), pair_status=status(), now_ms=NOW)
+    assert result.state == "approved"
+    assert result.side == "long_spot_only"
+    assert result.taker_fee_bps_per_side == Decimal("12.0000")
+    assert result.estimated_round_trip_cost_bps == Decimal("44.0000")
+    assert result.approved_quantity > 0
+    assert result.approved_notional_jpy <= Decimal("40000")
+    assert result.estimated_stop_loss_including_costs_jpy <= result.risk_budget_jpy
+    assert result.estimated_risk_pct_of_equity <= Decimal("0.5")
+
+
+def test_risk_engine_fails_closed_for_stale_news_book_and_strategy():
+    result = engine().evaluate(
+        request(market_data_fresh=False, news_guard_clear=False,
+                order_book_state="unavailable", strategy_candidate_approved=False),
+        pair_info=pair(), pair_status=status(), now_ms=NOW,
     )
-    assert result.decision == "rejected"
-    assert "daily_loss_limit_reached" in result.reasons
+    assert result.state == "blocked"
+    assert "market_data_not_fresh" in result.rejection_reasons
+    assert "news_guard_not_clear" in result.rejection_reasons
+    assert "order_book_unavailable" in result.rejection_reasons
+    assert "strategy_candidate_not_approved" in result.rejection_reasons
+    assert result.approved_quantity == 0
 
-    too_many = PortfolioRiskEngine().evaluate(
-        portfolio(trades_today=8), candidate(), now_ms=NOW
+
+def test_daily_loss_trade_count_exposure_and_position_limits_block_new_entries():
+    result = engine().evaluate(
+        request(portfolio=portfolio(
+            daily_pnl_jpy="-4000", trades_today=8,
+            active_positions_count=3, current_open_exposure_jpy="100000",
+        )),
+        pair_info=pair(), pair_status=status(), now_ms=NOW,
     )
-    assert "daily_trade_count_limit_reached" in too_many.reasons
+    assert result.state == "blocked"
+    assert "daily_loss_limit_reached" in result.rejection_reasons
+    assert "maximum_daily_trade_count_reached" in result.rejection_reasons
+    assert "maximum_open_positions_reached" in result.rejection_reasons
 
 
-def test_consecutive_losses_and_cooldown_block_new_entry():
-    too_many = PortfolioRiskEngine().evaluate(
-        portfolio(consecutive_losses=3), candidate(), now_ms=NOW
+def test_consecutive_loss_and_cooldown_block_new_entries():
+    result = engine().evaluate(
+        request(portfolio=portfolio(
+            consecutive_losses=3, last_loss_at_ms=NOW - 60_000,
+        )),
+        pair_info=pair(), pair_status=status(), now_ms=NOW,
     )
-    assert "consecutive_loss_limit_reached" in too_many.reasons
+    assert "maximum_consecutive_losses_reached" in result.rejection_reasons
+    assert "post_loss_cooldown_active" in result.rejection_reasons
 
-    cooldown = PortfolioRiskEngine().evaluate(
-        portfolio(last_loss_at_ms=NOW - 5 * 60_000), candidate(), now_ms=NOW
+
+def test_kill_switch_and_pair_status_suspend_entries():
+    result = engine(kill_switch_enabled=True).evaluate(
+        request(), pair_info=pair(), pair_status=status("HALT"), now_ms=NOW,
     )
-    assert "post_loss_cooldown_active" in cooldown.reasons
+    assert result.state == "blocked"
+    assert "emergency_kill_switch_enabled" in result.rejection_reasons
+    assert "pair_exchange_status_halt" in result.rejection_reasons
 
 
-def test_no_averaging_down_and_existing_missing_stop_fail_closed():
-    held = PaperPosition(
-        pair="btc_jpy", quantity="1", average_entry_price="100",
-        current_mark_price="101", stop_loss_price="95",
+def test_invalid_long_spot_stop_target_and_duplicate_pair_are_rejected():
+    result = engine().evaluate(
+        request(stop_price="10000000", target_price="9900000",
+                portfolio=portfolio(open_position_pairs=["BTC_JPY"])),
+        pair_info=pair(), pair_status=status(), now_ms=NOW,
     )
-    same_pair = PortfolioRiskEngine().evaluate(
-        portfolio(open_positions=[held]), candidate(), now_ms=NOW
+    assert result.state == "blocked"
+    assert "spot_stop_must_be_below_entry_price" in result.rejection_reasons
+    assert "long_spot_target_must_be_above_entry_price" in result.rejection_reasons
+    assert "position_already_open_for_pair" in result.rejection_reasons
+
+
+def test_quantity_respects_available_cash_and_exchange_minimum():
+    result = engine().evaluate(
+        request(portfolio=portfolio(available_cash_jpy="500")),
+        pair_info=pair(), pair_status=status(), now_ms=NOW,
     )
-    assert "position_already_open_no_averaging_down" in same_pair.reasons
-
-    no_stop = held.model_copy(update={"stop_loss_price": None})
-    missing_stop = PortfolioRiskEngine().evaluate(
-        portfolio(open_positions=[no_stop]), candidate(pair="eth_jpy"), now_ms=NOW
-    )
-    assert missing_stop.decision == "rejected"
-    assert "existing_position_stop_missing" in missing_stop.reasons
-
-
-def test_missing_research_approval_invalid_stop_and_live_mode_are_rejected():
-    unapproved = PortfolioRiskEngine().evaluate(
-        portfolio(), candidate(research_candidate_approved=False), now_ms=NOW
-    )
-    assert "strategy_research_candidate_not_approved" in unapproved.reasons
-
-    bad_stop = PortfolioRiskEngine().evaluate(
-        portfolio(), candidate(stop_reference_price="100"), now_ms=NOW
-    )
-    assert "invalid_or_missing_long_spot_stop" in bad_stop.reasons
-
-    live = PortfolioRiskEngine().evaluate(
-        portfolio(), candidate(), now_ms=NOW, paper_mode=False
-    )
-    assert "paper_mode_only_live_execution_is_disabled" in live.reasons
-
-
-def test_exposure_and_position_limits_are_respected():
-    positions = [
-        PaperPosition(
-            pair="eth_jpy", quantity="200", average_entry_price="100",
-            current_mark_price="100", stop_loss_price="99.5",
-        )
-    ]
-    result = PortfolioRiskEngine().evaluate(
-        portfolio(open_positions=positions, available_cash_jpy="100000"),
-        candidate(), now_ms=NOW,
-    )
-    assert result.decision == "paper_approved"
-    assert result.existing_exposure_jpy == Decimal("20000")
-    assert result.proposed_notional_jpy <= Decimal("40000")
-
-
-def test_exchange_minimum_blocks_too_small_order():
-    result = PortfolioRiskEngine().evaluate(
-        portfolio(available_cash_jpy="100"), candidate(minimum_order_amount="10"), now_ms=NOW
-    )
-    assert result.decision == "rejected"
-    assert "proposed_quantity_below_exchange_minimum" in result.reasons
+    assert result.state == "blocked"
+    assert "calculated_quantity_below_exchange_minimum" in result.rejection_reasons

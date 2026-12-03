@@ -1,55 +1,61 @@
 from fastapi.testclient import TestClient
 
+from sanny_crypto.exchange.bitbank.catalog import BitbankPairInfo, BitbankPairStatus
 from sanny_crypto.main import app
 
 
-def test_risk_api_returns_paper_sizing_without_submitting_order():
-    payload = {
-        "portfolio": {
-            "equity_jpy": "100000",
-            "available_cash_jpy": "100000",
-            "realized_pnl_today_jpy": "0",
-            "unrealized_pnl_today_jpy": "0",
-            "open_positions": [],
-            "trades_today": 0,
-            "consecutive_losses": 0,
-        },
-        "candidate": {
-            "pair": "btc_jpy",
-            "research_candidate_approved": True,
-            "entry_reference_price": "100",
-            "stop_reference_price": "99",
-            "minimum_order_amount": "0.0001",
-            "amount_step": "0.0001",
-        },
-    }
+class FakeCatalog:
+    async def get_pairs(self):
+        return [BitbankPairInfo(
+            name="btc_jpy", base_asset="btc", quote_asset="jpy",
+            taker_fee_rate_quote="0.0012", unit_amount="0.0001",
+            is_enabled=True, stop_order=False, stop_order_and_cancel=False,
+            stop_buy_order=False, stop_sell_order=False,
+        )]
+
+    async def get_statuses(self):
+        return [BitbankPairStatus(pair="btc_jpy", status="NORMAL", min_amount="0.0001")]
+
+
+def test_risk_controls_endpoint_reports_paper_mode():
     with TestClient(app) as client:
-        response = client.post("/api/v1/risk/evaluate", json=payload)
+        response = client.get("/api/v1/risk/controls")
     assert response.status_code == 200
-    result = response.json()
-    assert result["decision"] == "paper_approved"
-    assert result["paper_only"] is True
-    assert result["order_submitted"] is False
+    assert response.json()["trading_mode"] == "paper"
+    assert response.json()["live_trading_enabled"] is False
 
 
-def test_risk_api_requires_valid_portfolio_equity():
-    payload = {
-        "portfolio": {"equity_jpy": "0", "available_cash_jpy": "0", "realized_pnl_today_jpy": "0"},
-        "candidate": {
-            "pair": "btc_jpy", "research_candidate_approved": True,
-            "entry_reference_price": "1", "stop_reference_price": "0.9",
-        },
-    }
+def test_risk_evaluation_endpoint_returns_sized_paper_decision():
     with TestClient(app) as client:
-        response = client.post("/api/v1/risk/evaluate", json=payload)
+        client.app.state.bitbank_catalog_client = FakeCatalog()
+        response = client.post("/api/v1/risk/evaluate", json={
+            "pair": "btc_jpy", "entry_price": "10000000", "stop_price": "9900000",
+            "target_price": "10200000", "strategy_candidate_approved": True,
+            "market_data_fresh": True, "news_guard_clear": True,
+            "order_book_state": "ready", "estimated_slippage_bps_per_side": "5",
+            "spread_cost_buffer_bps": "10",
+            "portfolio": {
+                "equity_jpy": "200000", "available_cash_jpy": "200000",
+                "current_open_exposure_jpy": "0", "active_positions_count": 0,
+                "day_start_equity_jpy": "200000", "daily_pnl_jpy": "0",
+                "trades_today": 0, "consecutive_losses": 0,
+                "open_position_pairs": [],
+            },
+        })
+    assert response.status_code == 200
+    assert response.json()["state"] == "approved"
+    assert response.json()["side"] == "long_spot_only"
+    assert float(response.json()["approved_quantity"]) > 0
+
+
+def test_risk_evaluation_rejects_invalid_pair_path():
+    with TestClient(app) as client:
+        response = client.post("/api/v1/risk/evaluate", json={
+            "pair": "../btc_jpy", "entry_price": "100", "stop_price": "99",
+            "portfolio": {
+                "equity_jpy": "100000", "available_cash_jpy": "100000",
+                "current_open_exposure_jpy": "0", "day_start_equity_jpy": "100000",
+                "daily_pnl_jpy": "0",
+            },
+        })
     assert response.status_code == 422
-
-
-def test_risk_api_rejects_path_like_pair_name():
-    payload = {
-        "portfolio": {"equity_jpy": "100000", "available_cash_jpy": "100000", "realized_pnl_today_jpy": "0"},
-        "candidate": {"pair": "../btc", "research_candidate_approved": True, "entry_reference_price": "100", "stop_reference_price": "99"},
-    }
-    with TestClient(app) as client:
-        response = client.post("/api/v1/risk/evaluate", json=payload)
-    assert response.status_code in (200, 422)
