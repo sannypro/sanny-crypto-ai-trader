@@ -1,0 +1,164 @@
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from sanny_crypto.paper.performance import PaperPerformanceService
+from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
+
+NOW = 1_800_000_000_000
+
+
+class FakeMarket:
+    def __init__(self, *, timestamp=NOW, last="10500000"):
+        self.timestamp = timestamp
+        self.last = Decimal(last)
+
+    async def get_tickers(self, quote_currency=None):
+        return [
+            SimpleNamespace(
+                pair="btc_jpy",
+                timestamp=self.timestamp,
+                last=self.last,
+            )
+        ]
+
+
+@pytest.mark.asyncio
+async def test_performance_report_marks_open_position_and_uses_ledger_fees(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'performance-open.db'}"
+    )
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW - 1,
+        )
+        await repository.get_risk_snapshot(mark_prices_jpy={}, now_ms=NOW - 1)
+        await repository.record_fill(
+            pair="btc_jpy",
+            side="buy",
+            quantity=Decimal("0.001"),
+            price=Decimal("10000000"),
+            fee_jpy=Decimal("12"),
+            idempotency_key="perf-open-buy",
+            now_ms=NOW,
+            position_rules={
+                "stop_price_jpy": Decimal("9900000"),
+                "target_price_jpy": Decimal("11000000"),
+                "trailing_stop_bps": Decimal("100"),
+                "high_watermark_price_jpy": Decimal("10000000"),
+                "unit_amount": Decimal("0.0001"),
+                "minimum_amount": Decimal("0.0001"),
+            },
+        )
+        service = PaperPerformanceService(
+            paper_ledger_repository=repository,
+            market_client=FakeMarket(last="10500000"),
+            maximum_ticker_age_seconds=90,
+        )
+        report = await service.get_report(now_ms=NOW)
+
+        assert report.initial_cash_jpy == Decimal("100000")
+        assert report.cash_balance_jpy == Decimal("89988")
+        assert report.marked_position_value_jpy == Decimal("10500")
+        assert report.unrealized_pnl_jpy == Decimal("488")
+        assert report.realized_pnl_jpy == 0
+        assert report.equity_jpy == Decimal("100488")
+        assert report.total_pnl_jpy == Decimal("488")
+        assert report.total_return_pct == Decimal("0.488")
+        assert report.total_fees_jpy == Decimal("12")
+        assert report.total_orders == 1
+        assert report.buy_orders == 1
+        assert report.open_positions == 1
+        assert report.active_positions == ["btc_jpy"]
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_performance_report_counts_realized_sell_exit_and_profit_factor(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'performance-closed.db'}"
+    )
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW - 1,
+        )
+        await repository.get_risk_snapshot(mark_prices_jpy={}, now_ms=NOW - 1)
+        await repository.record_fill(
+            pair="btc_jpy",
+            side="buy",
+            quantity=Decimal("0.001"),
+            price=Decimal("10000000"),
+            fee_jpy=Decimal("12"),
+            idempotency_key="perf-closed-buy",
+            now_ms=NOW,
+        )
+        await repository.record_fill(
+            pair="btc_jpy",
+            side="sell",
+            quantity=Decimal("0.001"),
+            price=Decimal("11000000"),
+            fee_jpy=Decimal("13.2"),
+            idempotency_key="perf-closed-sell",
+            now_ms=NOW + 1,
+        )
+        service = PaperPerformanceService(
+            paper_ledger_repository=repository,
+            market_client=FakeMarket(),
+        )
+        report = await service.get_report(now_ms=NOW + 2)
+
+        assert report.open_positions == 0
+        assert report.total_orders == 2
+        assert report.buy_orders == 1
+        assert report.sell_orders == 1
+        assert report.realized_exit_count == 1
+        assert report.winning_exits == 1
+        assert report.losing_exits == 0
+        assert report.win_rate_pct == Decimal("100")
+        assert report.realized_pnl_jpy == Decimal("974.8")
+        assert report.total_pnl_jpy == Decimal("974.8")
+        assert report.total_fees_jpy == Decimal("25.2")
+        assert report.profit_factor is None
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_performance_report_refuses_stale_marks_for_open_positions(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'performance-stale.db'}"
+    )
+    try:
+        await repository.initialize(now_ms=NOW - 1)
+        await repository.record_fill(
+            pair="btc_jpy",
+            side="buy",
+            quantity=Decimal("0.001"),
+            price=Decimal("10000000"),
+            fee_jpy=Decimal("12"),
+            idempotency_key="perf-stale-buy",
+            now_ms=NOW,
+            position_rules={
+                "stop_price_jpy": Decimal("9900000"),
+                "target_price_jpy": Decimal("11000000"),
+                "trailing_stop_bps": Decimal("100"),
+                "high_watermark_price_jpy": Decimal("10000000"),
+                "unit_amount": Decimal("0.0001"),
+                "minimum_amount": Decimal("0.0001"),
+            },
+        )
+        service = PaperPerformanceService(
+            paper_ledger_repository=repository,
+            market_client=FakeMarket(timestamp=NOW - 100_000),
+            maximum_ticker_age_seconds=90,
+        )
+        with pytest.raises(ValueError, match="stale or future-dated"):
+            await service.get_report(now_ms=NOW)
+    finally:
+        await repository.close()

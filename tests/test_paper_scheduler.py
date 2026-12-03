@@ -259,3 +259,97 @@ async def test_scheduler_renews_lease_while_management_pass_is_running(tmp_path)
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_job_interval_is_persistent_across_repository_restart(tmp_path):
+    database_url = f"sqlite+aiosqlite:///{tmp_path / 'paper-auto-entry-cadence.db'}"
+    first = SQLAlchemyPaperLedgerRepository(database_url)
+    await first.initialize(now_ms=NOW)
+    try:
+        assert await first.claim_scheduler_job(
+            job_name="autonomous-paper-entry",
+            now_ms=NOW,
+            interval_ms=3_600_000,
+        )
+        assert not await first.claim_scheduler_job(
+            job_name="autonomous-paper-entry",
+            now_ms=NOW + 3_599_999,
+            interval_ms=3_600_000,
+        )
+        await first.complete_scheduler_job(
+            job_name="autonomous-paper-entry",
+            now_ms=NOW + 1000,
+            success=True,
+            state="no_trade",
+        )
+    finally:
+        await first.close()
+
+    second = SQLAlchemyPaperLedgerRepository(database_url)
+    try:
+        await second.initialize(now_ms=NOW + 2000)
+        status = await second.get_scheduler_job_status(
+            job_name="autonomous-paper-entry"
+        )
+        assert status["last_state"] == "no_trade"
+        assert status["last_completed_at_ms"] == NOW + 1000
+        assert status["last_success_at_ms"] == NOW + 1000
+        assert not await second.claim_scheduler_job(
+            job_name="autonomous-paper-entry",
+            now_ms=NOW + 3_599_999,
+            interval_ms=3_600_000,
+        )
+        assert await second.claim_scheduler_job(
+            job_name="autonomous-paper-entry",
+            now_ms=NOW + 3_600_000,
+            interval_ms=3_600_000,
+        )
+    finally:
+        await second.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_runs_auto_entry_only_when_persistent_job_is_due(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'paper-auto-entry-worker.db'}"
+    )
+
+    class AutoEntry:
+        def __init__(self):
+            self.calls = 0
+
+        async def run_cycle(self, *, now_ms):
+            from sanny_crypto.paper.models import PaperAutoEntryCycleResponse
+
+            self.calls += 1
+            return PaperAutoEntryCycleResponse(
+                state="no_trade",
+                generated_at_ms=now_ms,
+                rejection_reasons=["walk_forward_no_trade"],
+            )
+
+    manager = FakePositionManager()
+    auto_entry = AutoEntry()
+    try:
+        await repository.initialize(now_ms=NOW)
+        manager.release.set()
+        scheduler = PaperPositionScheduler(
+            paper_ledger_repository=repository,
+            paper_position_manager=manager,
+            paper_auto_entry_service=auto_entry,
+            auto_entry_interval_seconds=3600,
+            interval_seconds=15,
+            lease_seconds=180,
+            owner_id="auto-entry-worker",
+        )
+        assert await scheduler.run_once(now_ms=NOW)
+        assert await scheduler.run_once(now_ms=NOW + 15_000)
+        assert manager.calls == 2
+        assert auto_entry.calls == 1
+        status = await scheduler.status()
+        assert status.auto_entry_enabled is True
+        assert status.last_auto_entry_state == "no_trade"
+        assert status.last_auto_entry_success_at_ms is not None
+    finally:
+        await repository.close()
