@@ -107,13 +107,31 @@ class SQLAlchemyMarketEventRepository:
             market_events.c.source == "rest_historical",
             market_events.c.payload["is_closed"].as_boolean().is_(True),
         ))
+        ranked_revisions = (
+            select(
+                market_events.c.event_id,
+                func.row_number().over(
+                    partition_by=(
+                        market_events.c.event_timestamp_ms,
+                        market_events.c.payload["interval"].as_string(),
+                    ),
+                    order_by=(
+                        market_events.c.received_at_ms.desc(),
+                        market_events.c.event_id.desc(),
+                    ),
+                ).label("revision_rank"),
+            )
+            .where(*filters)
+            .subquery()
+        )
         statement = (
             select(market_events)
-            .where(*filters)
-            .order_by(
-                market_events.c.event_timestamp_ms.desc(),
-                market_events.c.received_at_ms.desc(),
+            .join(
+                ranked_revisions,
+                market_events.c.event_id == ranked_revisions.c.event_id,
             )
+            .where(ranked_revisions.c.revision_rank == 1)
+            .order_by(market_events.c.event_timestamp_ms.desc())
             .limit(limit)
         )
         async with self.engine.connect() as connection:

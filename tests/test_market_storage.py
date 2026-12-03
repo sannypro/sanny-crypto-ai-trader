@@ -122,3 +122,25 @@ async def test_candle_history_repository_accepts_large_bounded_query():
             )
     finally:
         await repository.close()
+
+
+
+@pytest.mark.asyncio
+async def test_sqlite_candle_history_returns_latest_revision_per_timeframe():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        timestamp = 1_800_000_000_000
+        older = _candle_event("btc_jpy", "1min", timestamp, timestamp + 10)
+        latest = _candle_event("btc_jpy", "1min", timestamp, timestamp + 20)
+        other_interval = _candle_event("btc_jpy", "5min", timestamp, timestamp + 30)
+        for item in (older, latest, other_interval):
+            assert await repository.append_event(item) is True
+
+        rows = await repository.list_candle_events(
+            pair="btc_jpy", interval="1min", limit=100,
+        )
+        assert len(rows) == 1
+        assert rows[0].received_at_ms == timestamp + 20
+    finally:
+        await repository.close()

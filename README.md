@@ -55,3 +55,6 @@ Before running market-wide walk-forward selection, backfill at least 9,600 close
     POST /api/v1/market/bitbank/backfill/btc_jpy?start_date=20261126&end_date=20261203
 
 Set BACKFILL_ADMIN_TOKEN (at least 32 random characters) in Render Environment Variables and send the same value in the X-Backfill-Token header. Without the token, backfill is disabled. Choose actual past dates; the example is illustrative. The endpoint reports partial errors and uses stable event IDs so reruns deduplicate already stored historical candles. A completed response confirms ingestion, not that every timeframe passed the selector's later continuity and coverage checks.
+
+
+After backfill, refresh today's 1m, 5m and 15m candles using GET /api/v1/market/bitbank/candlesticks/{pair}?interval=...&date=YYYYMMDD, or enable the public stream for that pair. Data-readiness requires the latest closed 1m candle to be no more than five minutes old. Old historical data alone will not pass.
