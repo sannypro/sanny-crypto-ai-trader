@@ -437,6 +437,7 @@ class SQLAlchemyPaperLedgerRepository:
                 }
                 if (
                     control_values["stop_price_jpy"] <= 0
+                    or control_values["stop_price_jpy"] >= fill_price
                     or control_values["target_price_jpy"] <= fill_price
                     or control_values["trailing_stop_bps"] < 0
                     or control_values["unit_amount"] <= 0
@@ -635,6 +636,11 @@ class SQLAlchemyPaperLedgerRepository:
                     paper_positions.c.quantity > 0,
                 ).order_by(paper_positions.c.pair.asc())
             )).mappings().all()
+            position_controls = (await connection.execute(
+                select(paper_position_controls).where(
+                    paper_position_controls.c.account_id == account_id,
+                )
+            )).mappings().all()
             controls = (await connection.execute(
                 select(paper_position_controls).where(
                     paper_position_controls.c.account_id == account_id,
@@ -733,9 +739,26 @@ class SQLAlchemyPaperLedgerRepository:
             values = dict(row)
             values["metadata"] = values.pop("metadata_json", {}) or {}
             ledger_rows.append(PaperLedgerEntryResponse.model_validate(values))
+        control_by_pair = {str(row["pair"]).lower(): dict(row) for row in position_controls}
+        open_position_models = []
+        for row in positions:
+            values = dict(row)
+            control = control_by_pair.get(str(row["pair"]).lower())
+            if control is not None:
+                values.update({
+                    "stop_price_jpy": control["stop_price_jpy"],
+                    "target_price_jpy": control["target_price_jpy"],
+                    "trailing_stop_bps": control["trailing_stop_bps"],
+                    "high_watermark_price_jpy": control["high_watermark_price_jpy"],
+                    "target_triggered": control["target_triggered"],
+                    "controls_active": control["active"],
+                    "unit_amount": control["unit_amount"],
+                    "minimum_amount": control["minimum_amount"],
+                })
+            open_position_models.append(PaperPositionResponse.model_validate(values))
         return PaperPortfolioResponse(
             account=PaperAccountResponse.model_validate(dict(account)),
-            open_positions=[PaperPositionResponse.model_validate(dict(row)) for row in positions],
+            open_positions=open_position_models,
             recent_orders=[self._order_model(dict(row)) for row in orders],
             recent_fills=[PaperFillResponse.model_validate(dict(row)) for row in fills],
             recent_ledger_entries=ledger_rows,

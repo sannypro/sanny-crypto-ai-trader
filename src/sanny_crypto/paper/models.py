@@ -41,32 +41,6 @@ class PaperPositionResponse(BaseModel):
     minimum_amount: Decimal = Decimal("0")
 
 
-class PaperManageAction(BaseModel):
-    pair: str
-    state: Literal["holding", "partial_exit", "closed", "blocked"]
-    reason: str
-    mark_price_jpy: Decimal | None = None
-    effective_stop_price_jpy: Decimal | None = None
-    exit_quantity: Decimal = Decimal("0")
-    remaining_quantity: Decimal = Decimal("0")
-    order: PaperOrderResponse | None = None
-    execution: PaperExecutionResult | None = None
-    rejection_reasons: list[str] = Field(default_factory=list)
-
-
-class PaperManageResponse(BaseModel):
-    generated_at_ms: int
-    checked_positions: int
-    holding_count: int
-    exited_count: int
-    blocked_count: int
-    actions: list[PaperManageAction]
-    note: str = (
-        "Paper-only position management using public ticker and order-book snapshots. "
-        "Exits are simulated and not guaranteed exchange fills."
-    )
-
-
 class PaperOrderResponse(BaseModel):
     order_id: str
     account_id: str
@@ -147,6 +121,31 @@ class PaperExecutionResult(BaseModel):
         "No order was submitted; latency, queue priority, cancellations and market movement are not modeled."
     )
 
+
+class PaperManageAction(BaseModel):
+    pair: str
+    state: Literal["holding", "partial_exit", "closed", "blocked"]
+    reason: str
+    mark_price_jpy: Decimal | None = None
+    effective_stop_price_jpy: Decimal | None = None
+    exit_quantity: Decimal = Decimal("0")
+    remaining_quantity: Decimal = Decimal("0")
+    order: PaperOrderResponse | None = None
+    execution: PaperExecutionResult | None = None
+    rejection_reasons: list[str] = Field(default_factory=list)
+
+
+class PaperManageResponse(BaseModel):
+    generated_at_ms: int
+    checked_positions: int
+    holding_count: int
+    exited_count: int
+    blocked_count: int
+    actions: list[PaperManageAction]
+    note: str = (
+        "Paper-only position management using public ticker and order-book snapshots. "
+        "Exits are simulated and not guaranteed exchange fills."
+    )
 
 class PaperEntryRequest(BaseModel):
     pair: str = Field(min_length=4, max_length=41)
