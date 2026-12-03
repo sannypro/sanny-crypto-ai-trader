@@ -41,6 +41,16 @@ class BacktestService:
         except Exception:
             return None
 
+    async def load_frames(
+        self, pair: str, *, limit: int = 1000, now_ms: int | None = None
+    ) -> dict[str, list[AnalysisCandle]]:
+        if not 60 <= limit <= 1000:
+            raise ValueError("Backtest lookback must be between 60 and 1000 candles.")
+        now = now_ms if now_ms is not None else int(time.time() * 1000)
+        normalized_pair = pair.strip().lower()
+        frames = await self.load_frames(normalized_pair, limit=limit, now_ms=now)
+        return frames
+
     async def run(
         self,
         pair: str,
@@ -54,6 +64,8 @@ class BacktestService:
         quantity_step,
         max_holding_bars: int = 30,
         fee_source: str = "configured_assumption",
+        trade_start_timestamp_ms: int | None = None,
+        include_stress_scenarios: bool = True,
         now_ms: int | None = None,
     ) -> BacktestResponse:
         if not 60 <= limit <= 1000:
@@ -90,5 +102,7 @@ class BacktestService:
             quantity_step=quantity_step,
             max_holding_bars=max_holding_bars,
             fee_source=fee_source,
+            trade_start_timestamp_ms=trade_start_timestamp_ms,
+            include_stress_scenarios=include_stress_scenarios,
             now_ms=now,
         )
