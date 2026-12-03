@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     max_daily_loss_pct: float = Field(default=2.0, gt=0, le=10)
 
+    bitbank_public_base_url: str = "https://public.bitbank.cc"
+    bitbank_stream_url: str = "https://stream.bitbank.cc"
+    bitbank_request_timeout_seconds: float = Field(default=8.0, gt=0, le=60)
+    bitbank_max_retries: int = Field(default=2, ge=0, le=5)
+
     @model_validator(mode="after")
     def prevent_unapproved_live_mode(self) -> "Settings":
         if self.trading_mode == "live" and not self.live_trading_enabled:
