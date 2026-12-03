@@ -65,3 +65,14 @@ def test_readiness_blocks_candle_gaps_and_stale_latest_data():
     stale = SelectionDataReadiness().evaluate("btc_jpy", stale_frames, now_ms=NOW)
     assert stale.status == "stale_data"
     assert "latest_1min_candle_is_stale" in stale.blocking_reasons
+
+
+
+def test_readiness_blocks_invalid_ohlc_values():
+    frames = complete_frames()
+    frames["1min"][-1] = frames["1min"][-1].model_copy(
+        update={"high": Decimal("99")}
+    )
+    result = SelectionDataReadiness().evaluate("btc_jpy", frames, now_ms=NOW)
+    assert result.status == "gapped_data"
+    assert "invalid_ohlc_1min_candles" in result.blocking_reasons

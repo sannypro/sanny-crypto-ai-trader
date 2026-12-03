@@ -2,6 +2,7 @@
 from decimal import Decimal
 
 from sanny_crypto.analysis.models import AnalysisCandle
+from sanny_crypto.analysis.engine import TechnicalIndicatorEngine
 from sanny_crypto.backtest.engine import INTERVAL_MS
 from sanny_crypto.selection.models import SelectionDataReadinessResponse
 
@@ -57,6 +58,10 @@ class SelectionDataReadiness:
                     reasons.append(f"non_monotonic_{interval}_timestamps")
                 if gaps[interval]:
                     reasons.append(f"large_{interval}_candle_gaps:{gaps[interval]}")
+                try:
+                    TechnicalIndicatorEngine._validate(items)
+                except ValueError:
+                    reasons.append(f"invalid_ohlc_{interval}_candles")
         latest_close = one[-1].timestamp + INTERVAL_MS["1min"] if one else None
         latest_age = (
             Decimal(max(0, now_ms - latest_close)) / Decimal("1000")
@@ -71,6 +76,7 @@ class SelectionDataReadiness:
 
         gap_reasons = any(gaps.values()) or any(
             reason.startswith(("invalid_or_unclosed_", "non_monotonic_"))
+            or reason.startswith("invalid_ohlc_")
             for reason in reasons
         )
         stale_reasons = any(
