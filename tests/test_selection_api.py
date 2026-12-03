@@ -1,0 +1,72 @@
+from fastapi.testclient import TestClient
+
+from sanny_crypto.selection.models import WalkForwardSelectionResponse
+from sanny_crypto.main import app
+
+
+class FakeCatalog:
+    async def get_pairs(self):
+        from sanny_crypto.exchange.bitbank.catalog import BitbankPairInfo
+        return [BitbankPairInfo(
+            name="btc_jpy", base_asset="btc", quote_asset="jpy",
+            unit_amount="0.0001", is_enabled=True, stop_order=False,
+            stop_order_and_cancel=False, stop_buy_order=False, stop_sell_order=False,
+        )]
+
+    async def get_statuses(self):
+        from sanny_crypto.exchange.bitbank.catalog import BitbankPairStatus
+        return [BitbankPairStatus(pair="btc_jpy", status="NORMAL", min_amount="0.0001")]
+
+
+class FakeMarketClient:
+    async def get_tickers(self, quote_currency=None):
+        from decimal import Decimal
+        from sanny_crypto.exchange.bitbank.models import Ticker
+        import time
+        return [Ticker(
+            pair="btc_jpy", buy=Decimal("999"), sell=Decimal("1001"),
+            high=Decimal("1100"), low=Decimal("900"), open=Decimal("950"),
+            last=Decimal("1000"), vol=Decimal("100000"),
+            timestamp=int(time.time() * 1000),
+        )]
+
+
+class FakeScanner:
+    def scan(self, pairs, statuses, tickers, *, quote_currency, limit):
+        from types import SimpleNamespace
+        return SimpleNamespace(
+            candidates=[SimpleNamespace(pair="btc_jpy", state="eligible")],
+            eligible_count=1,
+        )
+
+
+class FakeSelectionService:
+    async def select(self, pairs, **kwargs):
+        return WalkForwardSelectionResponse(
+            generated_at_ms=1_800_000_000_000,
+            status="no_strategy_passed",
+            total_scanner_eligible_pairs=1,
+            pairs_evaluated=1,
+            minimum_out_of_sample_folds=2,
+            maximum_acceptable_drawdown_pct="5",
+            candidates=[],
+            no_trade_recommendation=True,
+        )
+
+
+def test_market_wide_selection_endpoint_returns_no_trade_when_no_strategy_passes():
+    with TestClient(app) as client:
+        client.app.state.bitbank_catalog_client = FakeCatalog()
+        client.app.state.bitbank_public_client = FakeMarketClient()
+        client.app.state.market_scanner_engine = FakeScanner()
+        client.app.state.walk_forward_selection_service = FakeSelectionService()
+        response = client.get("/api/v1/selection/market-wide?max_pairs=1")
+    assert response.status_code == 200
+    assert response.json()["status"] == "no_strategy_passed"
+    assert response.json()["no_trade_recommendation"] is True
+
+
+def test_market_wide_selection_restricts_pair_count():
+    with TestClient(app) as client:
+        response = client.get("/api/v1/selection/market-wide?max_pairs=20")
+    assert response.status_code == 422
