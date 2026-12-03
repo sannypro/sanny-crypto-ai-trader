@@ -239,6 +239,7 @@ class ShortTermBacktestEngine:
         quantity_step: Decimal,
         max_holding_bars: int,
         scenario: _Scenario,
+        trade_start_timestamp_ms: int | None = None,
     ) -> tuple[BacktestMetrics, list[BacktestTrade]]:
         fee = fee_bps * scenario.fee_multiplier
         slippage = slippage_bps * scenario.slippage_multiplier
@@ -340,6 +341,9 @@ class ShortTermBacktestEngine:
 
             if position is None and not exited_this_bar and index > 0:
                 setup = setups.get(index - 1)
+                signal_close_timestamp = candles[index - 1].timestamp + INTERVAL_MS['1min']
+                if trade_start_timestamp_ms is not None and signal_close_timestamp < trade_start_timestamp_ms:
+                    setup = None
                 if setup is not None:
                     equity_before = cash
                     daily_pnl = equity_before - day_start_equity
@@ -410,8 +414,12 @@ class ShortTermBacktestEngine:
             equity_curve[-1] = cash
 
         ending = cash
+        benchmark_candles = (
+            [item for item in candles if item.timestamp >= trade_start_timestamp_ms]
+            if trade_start_timestamp_ms is not None else candles
+        )
         buy_hold_return = self._buy_and_hold_return(
-            candles, initial_capital, fee, entry_side_bps, exit_side_bps
+            benchmark_candles, initial_capital, fee, entry_side_bps, exit_side_bps
         )
         metrics = self._metrics(
             initial_capital, ending, trades, equity_curve, bars_in_market,
@@ -451,6 +459,8 @@ class ShortTermBacktestEngine:
         quantity_step: Decimal = Decimal("0.00000001"),
         max_holding_bars: int = 30,
         fee_source: str = "configured_assumption",
+        trade_start_timestamp_ms: int | None = None,
+        include_stress_scenarios: bool = True,
         now_ms: int | None = None,
     ) -> BacktestResponse:
         if initial_capital_jpy <= ZERO or taker_fee_bps_per_side < ZERO:
@@ -468,6 +478,7 @@ class ShortTermBacktestEngine:
             fee_bps=taker_fee_bps_per_side, slippage_bps=slippage_bps_per_side,
             spread_bps=spread_cost_buffer_bps, quantity_step=quantity_step,
             max_holding_bars=max_holding_bars, scenario=base,
+            trade_start_timestamp_ms=trade_start_timestamp_ms,
         )
         stress_scenarios = []
         variants = (
@@ -478,12 +489,13 @@ class ShortTermBacktestEngine:
                       slippage_multiplier=Decimal("2"), spread_multiplier=Decimal("3"),
                       stop_gap_penalty_bps=Decimal("150")),
         )
-        for variant in variants:
+        for variant in variants if include_stress_scenarios else ():
             stress_metrics, _ = self._simulate(
                 candles, setups, initial_capital=initial_capital_jpy,
                 fee_bps=taker_fee_bps_per_side, slippage_bps=slippage_bps_per_side,
                 spread_bps=spread_cost_buffer_bps, quantity_step=quantity_step,
                 max_holding_bars=max_holding_bars, scenario=variant,
+                trade_start_timestamp_ms=trade_start_timestamp_ms,
             )
             stress_scenarios.append(StressScenarioResult(
                 scenario=variant.name, total_return_pct=stress_metrics.total_return_pct,
