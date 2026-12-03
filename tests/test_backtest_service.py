@@ -1,6 +1,3 @@
-from datetime import datetime
-from decimal import Decimal
-
 import pytest
 
 from sanny_crypto.backtest.service import BacktestService

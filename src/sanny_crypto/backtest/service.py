@@ -10,8 +10,13 @@ from sanny_crypto.strategy.models import StrategyName
 
 
 class CandleEventRepository(Protocol):
-    async def list_events(self, *, limit: int = 100, pair: str | None = None,
-                          event_type: str | None = None) -> list[NormalizedMarketEvent]: ...
+    async def list_candle_events(
+        self, *, pair: str, limit: int = 12_000
+    ) -> list[NormalizedMarketEvent]: ...
+    async def list_events(
+        self, *, limit: int = 100, pair: str | None = None,
+        event_type: str | None = None,
+    ) -> list[NormalizedMarketEvent]: ...
 
 
 class BacktestService:
