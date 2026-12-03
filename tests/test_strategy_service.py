@@ -1,6 +1,5 @@
 import pytest
 
-from sanny_crypto.market_data.models import NormalizedMarketEvent
 from sanny_crypto.news.models import NewsArticle
 from sanny_crypto.strategy.service import StrategyResearchService
 
