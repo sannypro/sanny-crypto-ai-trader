@@ -5,6 +5,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from sanny_crypto.risk.models import RiskEvaluationResponse
+from sanny_crypto.strategy.models import StrategyName
+
 PaperSide = Literal["buy", "sell"]
 PaperOrderStatus = Literal["filled"]
 PaperLedgerEntryType = Literal["initial_deposit", "buy_fill", "sell_fill"]
@@ -109,9 +112,6 @@ class PaperExecutionResult(BaseModel):
         "Deterministic paper fill estimate from one public order-book snapshot. "
         "No order was submitted; latency, queue priority, cancellations and market movement are not modeled."
     )
-
-from sanny_crypto.risk.models import RiskEvaluationResponse
-from sanny_crypto.strategy.models import StrategyName
 
 
 class PaperEntryRequest(BaseModel):
