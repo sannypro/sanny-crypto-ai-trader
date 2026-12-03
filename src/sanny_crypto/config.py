@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     scanner_minimum_turnover_24h_jpy: Decimal = Field(default=Decimal("5000000"), gt=0)
     scanner_maximum_spread_bps: Decimal = Field(default=Decimal("30"), gt=0, le=500)
     scanner_maximum_ticker_age_seconds: int = Field(default=90, ge=5, le=3600)
+    microstructure_maximum_book_age_seconds: int = Field(default=15, ge=1, le=120)
+    microstructure_maximum_slippage_bps: Decimal = Field(default=Decimal("40"), gt=0, le=1000)
+    microstructure_maximum_ticker_dislocation_bps: Decimal = Field(default=Decimal("50"), gt=0, le=1000)
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
 

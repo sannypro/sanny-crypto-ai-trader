@@ -10,6 +10,7 @@ from sanny_crypto.api.health import router as health_router
 from sanny_crypto.api.intelligence import router as intelligence_router
 from sanny_crypto.api.market import router as market_router
 from sanny_crypto.api.market_data import router as market_data_router
+from sanny_crypto.api.microstructure import router as microstructure_router
 from sanny_crypto.api.news import router as news_router
 from sanny_crypto.api.scanner import router as scanner_router
 from sanny_crypto.config import get_settings
@@ -20,6 +21,7 @@ from sanny_crypto.intelligence.service import MarketIntelligenceService
 from sanny_crypto.market_data.processor import MarketDataProcessor
 from sanny_crypto.market_data.storage import SQLAlchemyMarketEventRepository
 from sanny_crypto.market_data.stream_worker import BitbankStreamIngestor
+from sanny_crypto.microstructure.engine import OrderBookMicrostructureEngine
 from sanny_crypto.news.feeds import NewsFeedClient
 from sanny_crypto.news.service import NewsIntelligenceService, parse_sources
 from sanny_crypto.news.storage import SQLAlchemyNewsRepository
@@ -66,6 +68,11 @@ async def lifespan(application: FastAPI):
         maximum_spread_bps=settings.scanner_maximum_spread_bps,
         maximum_ticker_age_seconds=settings.scanner_maximum_ticker_age_seconds,
     )
+    application.state.order_book_microstructure_engine = OrderBookMicrostructureEngine(
+        maximum_book_age_seconds=settings.microstructure_maximum_book_age_seconds,
+        maximum_slippage_bps=settings.microstructure_maximum_slippage_bps,
+        maximum_ticker_dislocation_bps=settings.microstructure_maximum_ticker_dislocation_bps,
+    )
     stream_task = None
     if settings.market_data_stream_enabled:
         worker = BitbankStreamIngestor(settings, processor)
@@ -99,6 +106,7 @@ app.include_router(analysis_router, prefix=settings.api_prefix)
 app.include_router(intelligence_router, prefix=settings.api_prefix)
 app.include_router(news_router, prefix=settings.api_prefix)
 app.include_router(scanner_router, prefix=settings.api_prefix)
+app.include_router(microstructure_router, prefix=settings.api_prefix)
 
 
 @app.get("/")
@@ -114,4 +122,5 @@ def root() -> dict[str, str]:
         "news_articles": f"{settings.api_prefix}/news/articles",
         "news_ingest": f"{settings.api_prefix}/news/ingest",
         "market_scanner": f"{settings.api_prefix}/scanner/bitbank/jpy",
+        "microstructure": f"{settings.api_prefix}/microstructure/bitbank/jpy",
     }
