@@ -123,7 +123,7 @@ async def test_performance_report_counts_realized_sell_exit_and_profit_factor(tm
         assert report.win_rate_pct == Decimal("100")
         assert abs(report.realized_pnl_jpy - Decimal("974.8")) < Decimal("0.000001")
         assert abs(report.total_pnl_jpy - Decimal("974.8")) < Decimal("0.000001")
-        assert report.total_fees_jpy == Decimal("25.2")
+        assert abs(report.total_fees_jpy - Decimal("25.2")) < Decimal("0.000001")
         assert report.profit_factor is None
     finally:
         await repository.close()

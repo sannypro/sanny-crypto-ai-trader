@@ -81,6 +81,11 @@ async def get_paper_performance(request: Request) -> PaperPerformanceReport:
         return await request.app.state.paper_performance_service.get_report(
             now_ms=int(time.time() * 1000)
         )
+    except BitbankAPIError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Fresh market ticker data is unavailable; performance marks cannot be verified.",
+        ) from exc
     except LookupError as exc:
         raise HTTPException(status_code=503, detail="Paper account is not initialized.") from exc
     except ValueError as exc:
