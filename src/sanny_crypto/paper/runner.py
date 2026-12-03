@@ -1,0 +1,214 @@
+"""One-shot GitHub Actions runner for the persistent paper-trading scheduler."""
+
+import asyncio
+import json
+import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from sanny_crypto.market_data.backfill import HistoricalCandleBackfill
+
+BACKFILL_RETRY_INTERVAL_MS = 6 * 60 * 60 * 1000
+BACKFILL_LOOKBACK_DAYS = 9
+MINIMUM_FRAME_COUNTS = {"1min": 9_600, "5min": 1_800, "15min": 600}
+
+
+def has_walk_forward_history(frames: dict) -> bool:
+    """Require enough closed history for the walk-forward selector."""
+    return all(
+        len(frames.get(interval, [])) >= minimum
+        for interval, minimum in MINIMUM_FRAME_COUNTS.items()
+    )
+
+
+def _validate_runtime(settings) -> None:
+    database_url = settings.database_url.lower()
+    if not database_url.startswith(("postgresql://", "postgres://", "postgresql+asyncpg://")):
+        raise RuntimeError("DATABASE_URL must point to persistent Supabase PostgreSQL storage.")
+    if settings.gemini_api_key is None or not settings.gemini_api_key.get_secret_value():
+        raise RuntimeError("GEMINI_API_KEY is missing; Gemini-first analysis must fail closed.")
+    if settings.trading_mode != "paper" or settings.live_trading_enabled:
+        raise RuntimeError("The GitHub Actions runner is restricted to paper mode.")
+    if settings.paper_position_scheduler_autostart:
+        raise RuntimeError(
+            "Set PAPER_POSITION_SCHEDULER_AUTOSTART=false for one-shot GitHub Actions execution."
+        )
+
+
+async def _refresh_market_data(application, *, now_ms: int) -> dict:
+    settings = application.state.settings
+    zone = ZoneInfo(settings.default_timezone)
+    local_now = datetime.fromtimestamp(now_ms / 1000, zone)
+    today = local_now.date()
+    today_text = today.strftime("%Y%m%d")
+
+    pairs, statuses, tickers = await asyncio.gather(
+        application.state.bitbank_catalog_client.get_pairs(),
+        application.state.bitbank_catalog_client.get_statuses(),
+        application.state.bitbank_public_client.get_tickers(
+            quote_currency=settings.quote_currency
+        ),
+    )
+    scan = application.state.market_scanner_engine.scan(
+        pairs,
+        statuses,
+        tickers,
+        quote_currency=settings.quote_currency,
+        limit=200,
+        now_ms=now_ms,
+    )
+    eligible = [
+        item for item in scan.candidates if item.state == "eligible"
+    ][: settings.paper_auto_entry_max_pairs]
+
+    results = []
+    for candidate in eligible:
+        pair = candidate.pair.lower()
+        interval_results = {}
+        for interval in ("1min", "5min", "15min"):
+            try:
+                candles = await application.state.bitbank_public_client.get_candlesticks(
+                    pair, interval, date=today_text
+                )
+                summary = await application.state.market_data_processor.ingest_candles(
+                    candles, source="rest_historical"
+                )
+                interval_results[interval] = {
+                    "received": len(candles),
+                    "accepted": summary.accepted,
+                    "duplicates": summary.duplicates,
+                    "rejected": (
+                        summary.stale + summary.out_of_order + summary.future_timestamp
+                    ),
+                }
+            except Exception as exc:
+                interval_results[interval] = {"error_type": type(exc).__name__}
+
+        frames = await application.state.backtest_service.load_frames(
+            pair,
+            limit=settings.paper_auto_entry_candle_limit,
+            now_ms=now_ms,
+        )
+        history = {
+            interval: len(frames.get(interval, []))
+            for interval in ("1min", "5min", "15min")
+        }
+        backfill_result = {"state": "not_required"}
+        if not has_walk_forward_history(frames):
+            job_name = "candle-backfill-" + pair.replace("_", "-")
+            due = await application.state.paper_ledger_repository.claim_scheduler_job(
+                job_name=job_name,
+                now_ms=now_ms,
+                interval_ms=BACKFILL_RETRY_INTERVAL_MS,
+            )
+            if not due:
+                backfill_result = {"state": "retry_throttled"}
+            else:
+                backfill = HistoricalCandleBackfill(
+                    application.state.bitbank_public_client,
+                    application.state.market_data_processor,
+                    timezone_name=settings.default_timezone,
+                    request_spacing_seconds=0.15,
+                )
+                start_date = (today - timedelta(days=BACKFILL_LOOKBACK_DAYS)).strftime("%Y%m%d")
+                try:
+                    report = await backfill.run(
+                        pair,
+                        start_date=start_date,
+                        end_date=today_text,
+                        today=today,
+                    )
+                    error_text = report.failures[0].message if report.failures else None
+                    await application.state.paper_ledger_repository.complete_scheduler_job(
+                        job_name=job_name,
+                        now_ms=int(time.time() * 1000),
+                        success=report.status == "completed",
+                        state=report.status,
+                        error=error_text,
+                    )
+                    backfill_result = report.model_dump(mode="json")
+                    frames = await application.state.backtest_service.load_frames(
+                        pair,
+                        limit=settings.paper_auto_entry_candle_limit,
+                        now_ms=now_ms,
+                    )
+                    history = {
+                        interval: len(frames.get(interval, []))
+                        for interval in ("1min", "5min", "15min")
+                    }
+                except Exception as exc:
+                    await application.state.paper_ledger_repository.complete_scheduler_job(
+                        job_name=job_name,
+                        now_ms=int(time.time() * 1000),
+                        success=False,
+                        state="error",
+                        error=f"{type(exc).__name__}: {exc}"[:240],
+                    )
+                    backfill_result = {"state": "error", "error_type": type(exc).__name__}
+
+        results.append({
+            "pair": pair,
+            "current_day_candles": interval_results,
+            "closed_history_counts": history,
+            "walk_forward_history_ready": has_walk_forward_history(frames),
+            "historical_backfill": backfill_result,
+        })
+
+    return {
+        "scanner_eligible_count": scan.eligible_count,
+        "pairs_prepared": results,
+    }
+
+
+async def run_paper_cycle() -> int:
+    # Import after GitHub Actions has supplied the environment variables.
+    from sanny_crypto.main import app
+
+    async with app.router.lifespan_context(app):
+        settings = app.state.settings
+        _validate_runtime(settings)
+
+        now_ms = int(time.time() * 1000)
+        news_summary = {"state": "error"}
+        try:
+            news = await app.state.news_intelligence_service.refresh()
+            news_summary = news.model_dump(mode="json")
+        except Exception as exc:
+            news_summary = {"state": "error", "error_type": type(exc).__name__}
+
+        market_summary = await _refresh_market_data(app, now_ms=now_ms)
+        scheduler = app.state.paper_position_scheduler
+        if not scheduler.enabled:
+            raise RuntimeError("Paper scheduler is disabled by configuration.")
+
+        ran = await scheduler.run_once(now_ms=int(time.time() * 1000))
+        status = await scheduler.status()
+        output = {
+            "mode": "paper",
+            "analysis_order": "gemini_then_python",
+            "scheduler_ran": ran,
+            "scheduler_state": "completed" if ran else "skipped_database_lease",
+            "news_refresh": news_summary,
+            "market_data_refresh": market_summary,
+            "position_management": (
+                scheduler.last_result.model_dump(mode="json")
+                if hasattr(scheduler.last_result, "model_dump")
+                else scheduler.last_result
+            ),
+            "auto_entry": (
+                scheduler.last_auto_entry_result.model_dump(mode="json")
+                if hasattr(scheduler.last_auto_entry_result, "model_dump")
+                else scheduler.last_auto_entry_result
+            ),
+            "scheduler_status": status.model_dump(mode="json"),
+        }
+        print(json.dumps(output, ensure_ascii=False, default=str))
+    return 0
+
+
+def main() -> None:
+    raise SystemExit(asyncio.run(run_paper_cycle()))
+
+
+if __name__ == "__main__":
+    main()

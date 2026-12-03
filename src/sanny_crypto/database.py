@@ -1,0 +1,48 @@
+"""Database engine setup and private-by-default Supabase table initialization."""
+
+from sqlalchemy import MetaData, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+
+
+def create_database_engine(database_url: str):
+    """Create an async SQLAlchemy engine with Supabase pooler/asyncpg compatibility."""
+    url = make_url(database_url)
+    if url.drivername in {"postgres", "postgresql"}:
+        url = url.set(drivername="postgresql+asyncpg")
+
+    query = dict(url.query)
+    sslmode = query.pop("sslmode", None)
+    ssl_option = query.pop("ssl", None)
+    url = url.set(query=query)
+
+    connect_args = {}
+    if sslmode is not None:
+        connect_args["ssl"] = sslmode
+    elif ssl_option is not None:
+        connect_args["ssl"] = ssl_option
+    elif (url.host or "").endswith(".pooler.supabase.com"):
+        # GitHub-hosted runners are IPv4 and use the Supavisor session pooler.
+        connect_args["ssl"] = "require"
+
+    options = {"pool_pre_ping": True}
+    if connect_args:
+        options["connect_args"] = connect_args
+    return create_async_engine(url, **options)
+
+
+async def initialize_metadata(connection: AsyncConnection, metadata: MetaData) -> None:
+    """Create storage tables and enable RLS on every PostgreSQL table."""
+    await connection.run_sync(metadata.create_all)
+    if connection.dialect.name != "postgresql":
+        return
+
+    preparer = connection.dialect.identifier_preparer
+    for table in metadata.sorted_tables:
+        schema = table.schema or "public"
+        qualified_name = (
+            f"{preparer.quote_schema(schema)}.{preparer.quote(table.name)}"
+        )
+        await connection.execute(
+            text(f"ALTER TABLE {qualified_name} ENABLE ROW LEVEL SECURITY")
+        )

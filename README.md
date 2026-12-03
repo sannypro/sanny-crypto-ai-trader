@@ -118,3 +118,8 @@ Autonomous paper entry now follows a strict two-stage analysis order. First, Gem
 Only a non-abstaining bullish/uptrend/positive-momentum assessment with no reported data gaps and low/moderate risk across volatility, liquidity and news proceeds to the second stage. The Python strategy research service then independently recalculates its multi-timeframe indicators and checks the long-only strategy rules and deterministic news guard. The walk-forward selector must still select the same Python-approved pair/strategy, and the existing fresh ticker, closed-candle, order-book, microstructure, portfolio-risk and paper-ledger gates run again before a simulated fill.
 
 Gemini missing configuration, provider errors, malformed JSON, unclear/conflicting analysis or a failed Python check means NO TRADE. Gemini output cannot override Python rules, walk-forward qualification, risk controls or the paper execution simulator. The scheduler's status response exposes the Gemini assessments and Python validation summaries for the latest cycle. The legacy intelligence-interpret endpoint remains an on-demand explanation of deterministic analytics; the autonomous scheduler now uses the separate Gemini-first flow.
+
+
+## GitHub Actions paper runner
+
+See [Phase 6.9 — Supabase persistence and GitHub Actions paper runner](docs/PHASE_6_9_GITHUB_ACTIONS_PAPER_RUNNER.md) for the dedicated Supabase database setup, required repository secrets, scheduled paper-cycle workflow, historical candle bootstrap and runtime safety limits. GitHub Actions scheduling is best-effort and is paper-only, not a real-time live-trading service.
