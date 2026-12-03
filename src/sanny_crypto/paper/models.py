@@ -133,4 +133,4 @@ class PaperExecutionOutcome(BaseModel):
         "Paper-only strategy entry. This endpoint uses public market data and a simulated fill; "
         "it never submits, signs or cancels an exchange order. A snapshot simulation is not a guaranteed fill."
     )
-)
+

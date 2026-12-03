@@ -174,16 +174,7 @@ class SQLAlchemyPaperLedgerRepository:
             }
             inserted = await self._insert_if_absent(connection, paper_accounts, values, ["account_id"])
             if inserted:
-                if realized_exit_pnl is not None:
-                await connection.execute(paper_realized_exits.insert().values(
-                    exit_id=uuid4().hex,
-                    account_id=account_id,
-                    pair=normalized_pair,
-                    quantity=qty,
-                    realized_pnl_jpy=realized_exit_pnl,
-                    timestamp_ms=now_ms,
-                ))
-            await connection.execute(paper_ledger_entries.insert().values(
+                await connection.execute(paper_ledger_entries.insert().values(
                     entry_id=f"initial-{account_id}",
                     account_id=account_id,
                     order_id=None,
@@ -359,6 +350,15 @@ class SQLAlchemyPaperLedgerRepository:
                 fee_jpy=fee,
                 timestamp_ms=now_ms,
             ))
+            if realized_exit_pnl is not None:
+                await connection.execute(paper_realized_exits.insert().values(
+                    exit_id=uuid4().hex,
+                    account_id=account_id,
+                    pair=normalized_pair,
+                    quantity=qty,
+                    realized_pnl_jpy=realized_exit_pnl,
+                    timestamp_ms=now_ms,
+                ))
             await connection.execute(paper_ledger_entries.insert().values(
                 entry_id=uuid4().hex,
                 account_id=account_id,
