@@ -44,11 +44,36 @@ class BacktestService:
     async def load_frames(
         self, pair: str, *, limit: int = 1000, now_ms: int | None = None
     ) -> dict[str, list[AnalysisCandle]]:
-        if not 60 <= limit <= 1000:
-            raise ValueError("Backtest lookback must be between 60 and 1000 candles.")
+        """Load deduplicated closed candle history; limit applies to each timeframe."""
+        if not 60 <= limit <= 6000:
+            raise ValueError("Backtest lookback must be between 60 and 6000 candles per timeframe.")
         now = now_ms if now_ms is not None else int(time.time() * 1000)
         normalized_pair = pair.strip().lower()
-        frames = await self.load_frames(normalized_pair, limit=limit, now_ms=now)
+        if hasattr(self.repository, "list_candle_events"):
+            events = await self.repository.list_candle_events(
+                pair=normalized_pair,
+                limit=min(20_000, limit * 3),
+            )
+        else:
+            # Compatibility fallback for in-memory/test repositories.
+            events = await self.repository.list_events(
+                limit=1000, pair=normalized_pair, event_type="candle"
+            )
+
+        revisions: dict[tuple[str, int], tuple[int, AnalysisCandle]] = {}
+        for event in events:
+            candle = self._closed_candle(event, now_ms=now)
+            if candle is None or candle.pair != normalized_pair:
+                continue
+            key = (candle.interval, candle.timestamp)
+            current = revisions.get(key)
+            if current is None or event.received_at_ms > current[0]:
+                revisions[key] = (event.received_at_ms, candle)
+
+        frames: dict[str, list[AnalysisCandle]] = {}
+        for interval in ("1min", "5min", "15min"):
+            rows = [value[1] for key, value in revisions.items() if key[0] == interval]
+            frames[interval] = sorted(rows, key=lambda item: item.timestamp)[-limit:]
         return frames
 
     async def run(
@@ -68,31 +93,17 @@ class BacktestService:
         include_stress_scenarios: bool = True,
         now_ms: int | None = None,
     ) -> BacktestResponse:
-        if not 60 <= limit <= 1000:
-            raise ValueError("Backtest lookback must be between 60 and 1000 candles.")
-        now = now_ms if now_ms is not None else int(time.time() * 1000)
-        normalized_pair = pair.strip().lower()
-        events = await self.repository.list_events(
-            limit=1000, pair=normalized_pair, event_type="candle"
-        )
-        revisions: dict[tuple[str, int], tuple[int, AnalysisCandle]] = {}
-        for event in events:
-            candle = self._closed_candle(event, now_ms=now)
-            if candle is None or candle.pair != normalized_pair:
-                continue
-            key = (candle.interval, candle.timestamp)
-            current = revisions.get(key)
-            if current is None or event.received_at_ms > current[0]:
-                revisions[key] = (event.received_at_ms, candle)
-        frames: dict[str, list[AnalysisCandle]] = {}
-        for interval in ("1min", "5min", "15min"):
-            rows = [value[1] for key, value in revisions.items() if key[0] == interval]
-            frames[interval] = sorted(rows, key=lambda item: item.timestamp)[-limit:]
-        missing = [interval for interval in ("1min", "5min", "15min") if len(frames[interval]) < 60]
+        frames = await self.load_frames(pair, limit=limit, now_ms=now_ms)
+        missing = [
+            interval for interval in ("1min", "5min", "15min")
+            if len(frames[interval]) < 60
+        ]
         if missing:
             raise LookupError(
                 "Insufficient historical closed-candle data for: " + ", ".join(missing)
             )
+        now = now_ms if now_ms is not None else int(time.time() * 1000)
+        normalized_pair = pair.strip().lower()
         return self.engine.run(
             normalized_pair, strategy, frames,
             initial_capital_jpy=initial_capital_jpy,

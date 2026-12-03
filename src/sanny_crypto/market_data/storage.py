@@ -77,6 +77,31 @@ class SQLAlchemyMarketEventRepository:
             rows = (await connection.execute(statement)).mappings().all()
         return [NormalizedMarketEvent.model_validate(dict(row)) for row in rows]
 
+    async def list_candle_events(
+        self,
+        *,
+        pair: str,
+        limit: int = 12_000,
+    ) -> list[NormalizedMarketEvent]:
+        """Return recent candle events for a pair, independently of other event types."""
+        if not 1 <= limit <= 20_000:
+            raise ValueError("Candle event query limit must be between 1 and 20000.")
+        statement = (
+            select(market_events)
+            .where(
+                market_events.c.pair == pair.strip().lower(),
+                market_events.c.event_type == "candle",
+            )
+            .order_by(
+                market_events.c.event_timestamp_ms.desc(),
+                market_events.c.received_at_ms.desc(),
+            )
+            .limit(limit)
+        )
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(statement)).mappings().all()
+        return [NormalizedMarketEvent.model_validate(dict(row)) for row in rows]
+
     async def close(self) -> None:
         if self._owns_engine:
             await self.engine.dispose()
