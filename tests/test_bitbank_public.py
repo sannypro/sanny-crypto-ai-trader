@@ -180,3 +180,9 @@ def test_market_api_routes_use_dependency_override():
             assert stored.status_code == 200 and len(stored.json()) == 1
     finally:
         app.dependency_overrides.pop(get_bitbank_client, None)
+
+
+def test_pair_normalization_rejects_path_injection():
+    assert normalize_pair("BTC_JPY") == "btc_jpy"
+    with pytest.raises(InvalidPairError):
+        normalize_pair("../ticker")
