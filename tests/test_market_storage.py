@@ -54,10 +54,14 @@ async def test_sqlite_repository_filters_events_and_checks_limit():
 
 
 def _candle_event(pair, interval, timestamp, received_at):
+    from hashlib import sha256
+
     from sanny_crypto.market_data.models import NormalizedMarketEvent
 
+    event_key = f"{pair}|{interval}|{timestamp}|{received_at}"
+    event_id = sha256(event_key.encode("utf-8")).hexdigest()
     return NormalizedMarketEvent(
-        event_id=f"{timestamp:064x}" if interval == "1min" else f"{timestamp + 1:064x}",
+        event_id=event_id,
         exchange="bitbank",
         pair=pair,
         event_type="candle",
