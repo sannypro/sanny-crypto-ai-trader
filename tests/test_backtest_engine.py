@@ -72,3 +72,22 @@ def test_backtest_requires_closed_candles_and_sufficient_timeframes():
     data["5min"][-1] = data["5min"][-1].model_copy(update={"is_closed": False})
     with pytest.raises(ValueError, match="closed"):
         engine.run("btc_jpy", "trend_pullback", data)
+
+
+
+def test_walk_forward_oos_cutoff_excludes_signals_from_training_window():
+    engine = ShortTermBacktestEngine()
+    one = [
+        candle("btc_jpy", "1min", 0, 100, 101, 99, 100),
+        candle("btc_jpy", "1min", 60_000, 100, 106, 99, 105),
+        candle("btc_jpy", "1min", 120_000, 105, 106, 104, 105),
+    ]
+    setups = {0: _Setup(0, Decimal("95"), Decimal("110"))}
+    metrics, trades = engine._simulate(
+        one, setups, initial_capital=Decimal("100000"),
+        fee_bps=Decimal("0"), slippage_bps=Decimal("0"),
+        spread_bps=Decimal("0"), quantity_step=Decimal("0.0001"),
+        max_holding_bars=10, scenario=_Scenario("oos"), trade_start_timestamp_ms=120_000,
+    )
+    assert trades == []
+    assert metrics.total_trades == 0

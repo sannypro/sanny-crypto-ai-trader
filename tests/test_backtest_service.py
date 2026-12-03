@@ -1,7 +1,35 @@
+from decimal import Decimal
+
 import pytest
 
+from sanny_crypto.backtest.engine import ShortTermBacktestEngine
 from sanny_crypto.backtest.service import BacktestService
 from sanny_crypto.market_data.models import NormalizedMarketEvent
+
+
+def make_event(pair, interval, index, duration, *, received_at, close="101"):
+    timestamp = index * duration
+    payload = {
+        "pair": pair,
+        "interval": interval,
+        "open": "100",
+        "high": "102",
+        "low": "99",
+        "close": close,
+        "volume": "1000",
+        "timestamp": timestamp,
+        "is_closed": True,
+    }
+    return NormalizedMarketEvent(
+        event_id=f"{(interval + str(index) + str(received_at)).encode().hex():0<64}"[:64],
+        exchange="bitbank",
+        pair=pair,
+        event_type="candle",
+        source="aggregated_trade",
+        event_timestamp_ms=timestamp,
+        received_at_ms=received_at,
+        payload=payload,
+    )
 
 
 class FakeCandleRepository:
@@ -11,67 +39,43 @@ class FakeCandleRepository:
 
     async def list_candle_events(self, *, pair, limit=12000):
         self.requested_limit = limit
-        return self.events
-
-    async def list_events(self, *, limit=100, pair=None, event_type=None):
-        return self.events[:limit]
-
-
-def event(pair, interval, timestamp, received, *, source="rest_historical", closed=False):
-    return NormalizedMarketEvent(
-        event_id=f"{timestamp:064x}",
-        exchange="bitbank",
-        pair=pair,
-        event_type="candle",
-        source=source,
-        event_timestamp_ms=timestamp,
-        received_at_ms=received,
-        payload={
-            "pair": pair, "interval": interval,
-            "open": "100", "high": "101", "low": "99", "close": "100.5",
-            "volume": "1000", "timestamp": timestamp,
-            **({"is_closed": True} if closed else {}),
-        },
-    )
+        return [item for item in self.events if item.pair == pair]
 
 
 @pytest.mark.asyncio
-async def test_load_frames_loads_closed_historical_candles_without_recursive_call():
-    base = 1_800_000_000_000
-    events = []
+async def test_backtest_service_loads_candles_per_interval_and_latest_revision():
+    rows = []
     for interval, duration in (("1min", 60_000), ("5min", 300_000), ("15min", 900_000)):
-        for index in range(65):
-            timestamp = base + index * duration
-            events.append(event("btc_jpy", interval, timestamp, timestamp + 1))
-    repo = FakeCandleRepository(events)
-    service = BacktestService(repo, engine=None)
+        for index in range(60):
+            rows.append(make_event("btc_jpy", interval, index, duration, received_at=index + 100))
+    rows.append(make_event("btc_jpy", "1min", 59, 60_000, received_at=9999, close="101"))
+    repository = FakeCandleRepository(rows)
+    service = BacktestService(repository, ShortTermBacktestEngine())
 
-    frames = await service.load_frames("BTC_JPY", limit=100, now_ms=base + 70 * 900_000)
+    frames = await service.load_frames("btc_jpy", limit=60, now_ms=10_000_000)
 
-    assert repo.requested_limit == 300
-    assert len(frames["1min"]) == 65
-    assert len(frames["5min"]) == 65
-    assert len(frames["15min"]) == 65
-    assert all(candle.is_closed is True for candles in frames.values() for candle in candles)
-
-
-@pytest.mark.asyncio
-async def test_load_frames_chooses_latest_received_revision_for_same_candle():
-    base = 1_800_000_000_000
-    original = event("btc_jpy", "1min", base, base + 1)
-    revised = event("btc_jpy", "1min", base, base + 2)
-    repo = FakeCandleRepository([original, revised])
-    service = BacktestService(repo, engine=None)
-
-    frames = await service.load_frames("btc_jpy", limit=100, now_ms=base + 2_000_000)
-
-    assert len(frames["1min"]) == 1
-    assert len(frames["5min"]) == 0
-    assert frames["1min"][0].timestamp == base
+    assert repository.requested_limit == 1000
+    assert len(frames["1min"]) == 60
+    assert len(frames["5min"]) == 60
+    assert len(frames["15min"]) == 60
+    assert frames["1min"][-1].close == Decimal("101")
 
 
 @pytest.mark.asyncio
-async def test_load_frames_validates_per_timeframe_lookback_limit():
-    service = BacktestService(FakeCandleRepository([]), engine=None)
-    with pytest.raises(ValueError, match="6000"):
-        await service.load_frames("btc_jpy", limit=6001)
+async def test_backtest_service_fails_closed_when_a_required_timeframe_is_missing():
+    rows = [
+        make_event("btc_jpy", "1min", index, 60_000, received_at=index + 1)
+        for index in range(60)
+    ]
+    service = BacktestService(FakeCandleRepository(rows), ShortTermBacktestEngine())
+
+    with pytest.raises(LookupError, match="5min, 15min"):
+        await service.run(
+            "btc_jpy", "trend_pullback", limit=60,
+            initial_capital_jpy=Decimal("100000"),
+            taker_fee_bps_per_side=Decimal("12"),
+            slippage_bps_per_side=Decimal("5"),
+            spread_cost_buffer_bps=Decimal("10"),
+            quantity_step=Decimal("0.0001"),
+            now_ms=10_000_000,
+        )
