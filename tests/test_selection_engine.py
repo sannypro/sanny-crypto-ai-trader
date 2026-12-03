@@ -7,7 +7,7 @@ from sanny_crypto.backtest.models import (
 from sanny_crypto.selection.engine import WalkForwardSelectionEngine
 
 
-def make_frames(pair="btc_jpy", one_count=600):
+def make_frames(pair="btc_jpy", one_count=1500):
     frames = {}
     for interval, step, count in (
         ("1min", 60_000, one_count),
@@ -86,7 +86,7 @@ class FakeBacktestEngine:
 def selector(fake=None):
     return WalkForwardSelectionEngine(
         backtest_engine=fake or FakeBacktestEngine(),
-        minimum_train_candles_1m=300, minimum_test_candles_1m=60,
+        minimum_train_candles_1m=930, minimum_test_candles_1m=60,
         minimum_train_trades=10, minimum_out_of_sample_trades=5,
         minimum_out_of_sample_folds=5, minimum_positive_out_of_sample_folds=4,
         minimum_total_out_of_sample_trades=25,
@@ -132,16 +132,16 @@ def test_walk_forward_rejects_missing_stress_results():
 
 def test_walk_forward_rejects_unstable_training_strategy_selection():
     result = selector(FakeBacktestEngine(unstable=True)).evaluate_pair(
-        "btc_jpy", make_frames(one_count=600)
+        "btc_jpy", make_frames(one_count=1500)
     )
     assert result.state == "rejected"
     assert "training_strategy_selection_not_stable" in result.reasons
 
 
 def test_walk_forward_returns_insufficient_data_for_short_history():
-    result = selector().evaluate_pair("btc_jpy", make_frames(one_count=500))
+    result = selector().evaluate_pair("btc_jpy", make_frames(one_count=1000))
     assert result.state == "insufficient_data"
-    assert "requires_at_least_600_closed_1m_candles" in result.reasons
+    assert "requires_at_least_1230_closed_1m_candles" in result.reasons
 
 
 def test_market_selector_never_names_winner_without_a_passing_candidate():
