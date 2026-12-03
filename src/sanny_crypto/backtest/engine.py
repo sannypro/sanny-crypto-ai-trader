@@ -2,13 +2,12 @@
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, ROUND_DOWN
-from statistics import mean
 from typing import Sequence
 from zoneinfo import ZoneInfo
 import time
 
 from sanny_crypto.analysis.engine import TechnicalIndicatorEngine
-from sanny_crypto.analysis.models import AnalysisCandle, IndicatorPoint
+from sanny_crypto.analysis.models import AnalysisCandle
 from sanny_crypto.intelligence.engine import MarketIntelligenceEngine
 from sanny_crypto.intelligence.models import MarketIntelligenceResponse
 from sanny_crypto.strategy.models import StrategyName
