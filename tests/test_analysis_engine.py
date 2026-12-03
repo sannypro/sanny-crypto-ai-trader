@@ -17,13 +17,16 @@ def _candles(
     result = []
     for index, close_text in enumerate(closes):
         close = Decimal(close_text)
+        low = close - Decimal(low_offset)
+        if low <= 0:
+            low = close / Decimal("2")
         result.append(
             AnalysisCandle(
                 pair="btc_jpy",
                 interval=interval,
                 open=close,
                 high=close + Decimal(high_offset),
-                low=close - Decimal(low_offset),
+                low=low,
                 close=close,
                 volume=Decimal("1"),
                 timestamp=(index + 1) * 60_000,
