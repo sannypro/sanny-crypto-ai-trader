@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class BitbankCatalogError(RuntimeError):
@@ -44,8 +44,9 @@ class BitbankMarketCatalogClient:
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self._owns_http_client = http_client is None
+        normalized_base_url = base_url.rstrip("/") + "/"
         self._http = http_client or httpx.AsyncClient(
-            base_url=base_url.rstrip("/"),
+            base_url=normalized_base_url,
             timeout=httpx.Timeout(timeout_seconds),
             headers={"User-Agent": "Sanny-Crypto-AI-Trader/0.6.0"},
             follow_redirects=True,
@@ -53,7 +54,7 @@ class BitbankMarketCatalogClient:
 
     async def _get_data(self, path: str) -> dict[str, Any]:
         try:
-            response = await self._http.get(path)
+            response = await self._http.get(path.lstrip("/"))
             response.raise_for_status()
             payload = response.json()
         except (httpx.HTTPError, ValueError) as exc:

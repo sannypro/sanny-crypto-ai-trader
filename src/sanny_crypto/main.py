@@ -1,7 +1,6 @@
 """FastAPI application entry point and managed service lifecycle."""
 import asyncio
 from contextlib import asynccontextmanager
-from decimal import Decimal
 
 from fastapi import FastAPI
 

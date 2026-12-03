@@ -4,9 +4,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from sanny_crypto.exchange.bitbank.catalog import BitbankPairInfo, BitbankPairStatus
-
-
 CandidateState = Literal["eligible", "rejected"]
 
 

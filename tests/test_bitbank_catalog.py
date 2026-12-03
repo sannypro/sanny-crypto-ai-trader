@@ -24,7 +24,7 @@ async def test_bitbank_public_pair_catalog_and_status_are_loaded_without_auth():
             "success": 1, "data": {"statuses": [{"pair": "atom_jpy", "status": "NORMAL", "min_amount": "0.01"}]},
         })
 
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="https://api.bitbank.cc")
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="https://api.bitbank.cc/v1/")
     client = BitbankMarketCatalogClient(http_client=http)
     try:
         pairs, statuses = await client.get_pairs(), await client.get_statuses()
@@ -39,7 +39,7 @@ async def test_bitbank_public_pair_catalog_and_status_are_loaded_without_auth():
 async def test_catalog_rejects_malformed_response():
     async def handler(request):
         return httpx.Response(200, json={"success": 1, "data": {}})
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="https://api.bitbank.cc")
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="https://api.bitbank.cc/v1/")
     client = BitbankMarketCatalogClient(http_client=http)
     try:
         with pytest.raises(Exception, match="pairs list"):

@@ -1,4 +1,5 @@
 """Centralized application settings with safe trading defaults."""
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
