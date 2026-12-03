@@ -44,6 +44,25 @@ class PaperPositionScheduler:
         self._lease_held = False
         self._running = False
 
+    async def _renew_until_stopped(self, stop_event: asyncio.Event) -> bool:
+        """Heartbeat the shared lease; return False if ownership was lost."""
+        heartbeat_seconds = max(1, self.lease_seconds // 3)
+        while not stop_event.is_set():
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=heartbeat_seconds)
+                return True
+            except TimeoutError:
+                renewed = await self.paper_ledger_repository.renew_worker_lease(
+                    lease_name=LEASE_NAME,
+                    owner_id=self.owner_id,
+                    now_ms=int(time.time() * 1000),
+                    lease_duration_ms=self.lease_seconds * 1000,
+                )
+                if not renewed:
+                    LOGGER.error("Paper scheduler lost its shared database lease")
+                    return False
+        return True
+
     async def run_once(self, *, now_ms: int | None = None) -> bool:
         """Run one management pass if this worker acquires the shared lease."""
         if not self.enabled:
