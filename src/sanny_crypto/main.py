@@ -138,5 +138,5 @@ def root() -> dict[str, str]:
         "news_ingest": f"{settings.api_prefix}/news/ingest",
         "market_scanner": f"{settings.api_prefix}/scanner/bitbank/jpy",
         "microstructure": f"{settings.api_prefix}/microstructure/bitbank/jpy",
-        "strategy_research": f"{settings.api_prefix}/strategy/research/{pair}",
+        "strategy_research": f"{settings.api_prefix}/strategy/research/{{pair}}",
     }

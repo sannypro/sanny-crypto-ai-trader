@@ -3,7 +3,6 @@ import time
 from typing import Protocol
 
 from sanny_crypto.analysis.models import AnalysisCandle
-from sanny_crypto.exchange.bitbank.models import CandleInterval
 from sanny_crypto.market_data.models import NormalizedMarketEvent
 from sanny_crypto.news.models import NewsArticle
 from sanny_crypto.strategy.engine import INTERVAL_MS, StrategyResearchEngine
