@@ -1,0 +1,33 @@
+"""Centralized application settings with safe trading defaults."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "Sanny Crypto AI Trader"
+    app_env: Literal["development", "test", "production"] = "development"
+    api_prefix: str = "/api/v1"
+    trading_mode: Literal["paper", "live"] = "paper"
+    live_trading_enabled: bool = False
+    exchange_id: str = "bitbank"
+    quote_currency: str = "JPY"
+    default_timezone: str = "Asia/Tokyo"
+    log_level: str = "INFO"
+    max_daily_loss_pct: float = Field(default=2.0, gt=0, le=10)
+
+    @model_validator(mode="after")
+    def prevent_unapproved_live_mode(self) -> "Settings":
+        if self.trading_mode == "live" and not self.live_trading_enabled:
+            raise ValueError("Live mode requires LIVE_TRADING_ENABLED=true; paper mode is the default.")
+        return self
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()
