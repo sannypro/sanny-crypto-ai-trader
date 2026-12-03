@@ -11,7 +11,8 @@ from sanny_crypto.strategy.models import StrategyName
 
 class CandleEventRepository(Protocol):
     async def list_candle_events(
-        self, *, pair: str, limit: int = 12_000
+        self, *, pair: str, interval: str | None = None,
+        limit: int = 12_000,
     ) -> list[NormalizedMarketEvent]: ...
     async def list_events(
         self, *, limit: int = 100, pair: str | None = None,
@@ -54,18 +55,25 @@ class BacktestService:
         now_ms: int | None = None,
     ) -> dict[str, list[AnalysisCandle]]:
         """Load deduplicated closed candles; limit applies separately to each timeframe."""
-        if not 60 <= limit <= 6000:
+        if not 60 <= limit <= 12000:
             raise ValueError(
-                "Backtest lookback must be between 60 and 6000 candles per timeframe."
+                "Backtest lookback must be between 60 and 12000 candles per timeframe."
             )
         now = now_ms if now_ms is not None else int(time.time() * 1000)
         normalized_pair = pair.strip().lower()
 
         if hasattr(self.repository, "list_candle_events"):
-            events = await self.repository.list_candle_events(
-                pair=normalized_pair,
-                limit=min(20_000, limit * 3),
-            )
+            import asyncio
+
+            rows_by_interval = await asyncio.gather(*(
+                self.repository.list_candle_events(
+                    pair=normalized_pair,
+                    interval=interval,
+                    limit=min(36_000, limit * 3),
+                )
+                for interval in ("1min", "5min", "15min")
+            ))
+            events = [event for rows in rows_by_interval for event in rows]
         else:
             # Backward-compatible fallback for lightweight repositories and tests.
             events = await self.repository.list_events(

@@ -50,3 +50,61 @@ async def test_sqlite_repository_filters_events_and_checks_limit():
             await repository.list_events(limit=0)
     finally:
         await repository.close()
+
+
+
+def _candle_event(pair, interval, timestamp, received_at):
+    from sanny_crypto.market_data.models import NormalizedMarketEvent
+
+    return NormalizedMarketEvent(
+        event_id=f"{timestamp:064x}" if interval == "1min" else f"{timestamp + 1:064x}",
+        exchange="bitbank",
+        pair=pair,
+        event_type="candle",
+        source="rest_historical",
+        event_timestamp_ms=timestamp,
+        received_at_ms=received_at,
+        payload={
+            "pair": pair, "interval": interval,
+            "open": "100", "high": "101", "low": "99", "close": "100.5",
+            "volume": "1000", "timestamp": timestamp, "is_closed": True,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_sqlite_repository_filters_candle_history_by_pair_and_timeframe():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        one_min = _candle_event("btc_jpy", "1min", 1_800_000_000_000, 1_800_000_000_100)
+        five_min = _candle_event("btc_jpy", "5min", 1_800_000_000_000, 1_800_000_000_101)
+        eth_min = _candle_event("eth_jpy", "1min", 1_800_000_000_000, 1_800_000_000_102)
+        for item in (one_min, five_min, eth_min):
+            assert await repository.append_event(item) is True
+
+        rows = await repository.list_candle_events(
+            pair="BTC_JPY", interval="1min", limit=100,
+        )
+        assert len(rows) == 1
+        assert rows[0].pair == "btc_jpy"
+        assert rows[0].payload["interval"] == "1min"
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_candle_history_repository_accepts_large_bounded_query():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        rows = await repository.list_candle_events(
+            pair="btc_jpy", interval="1min", limit=36000,
+        )
+        assert rows == []
+        with pytest.raises(ValueError):
+            await repository.list_candle_events(
+                pair="btc_jpy", interval="1min", limit=36001,
+            )
+    finally:
+        await repository.close()

@@ -30,8 +30,8 @@ class WalkForwardSelectionEngine:
         self,
         backtest_engine: BacktestRunner | None = None,
         *,
-        minimum_train_candles_1m: int = 1800,
-        minimum_test_candles_1m: int = 240,
+        minimum_train_candles_1m: int = 6000,
+        minimum_test_candles_1m: int = 720,
         minimum_train_trades: int = 12,
         minimum_out_of_sample_trades: int = 5,
         minimum_out_of_sample_folds: int = 5,
@@ -112,11 +112,14 @@ class WalkForwardSelectionEngine:
     def _frame_is_valid(pair: str, interval: str, rows: Sequence[AnalysisCandle]) -> bool:
         if not rows:
             return False
+        duration = INTERVAL_MS[interval]
         for index, candle in enumerate(rows):
             if candle.pair != pair.lower() or candle.interval != interval or candle.is_closed is not True:
                 return False
-            if index and candle.timestamp <= rows[index - 1].timestamp:
-                return False
+            if index:
+                delta = candle.timestamp - rows[index - 1].timestamp
+                if delta <= 0 or delta > duration * 3:
+                    return False
         return True
 
     def evaluate_pair(
@@ -170,11 +173,10 @@ class WalkForwardSelectionEngine:
             train_frames = self._slice_by_close(frames, oos_start_ms)
             oos_frames = self._slice_by_close(frames, oos_end_ms)
             training_start_ms = one_minute[0].timestamp
-            # The 15m frame is naturally much shorter. Production defaults still
-            # provide 120+ bars, while this minimum lets the selector report
-            # fold behavior with bounded test fixtures; indicator warm-up remains
-            # the responsibility of the underlying strategy/backtest engine.
-            minimum_bars = {"1min": 60, "5min": 60, "15min": 20}
+            # Require indicator warm-up history on every timeframe. The 15m
+            # window is naturally shorter, but includes the complete expanding
+            # training history before each OOS boundary.
+            minimum_bars = {"1min": 60, "5min": 60, "15min": 60}
             train_counts_ok = all(
                 len(train_frames[name]) >= minimum_bars[name]
                 for name in ("1min", "5min", "15min")

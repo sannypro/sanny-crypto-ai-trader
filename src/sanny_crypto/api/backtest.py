@@ -16,7 +16,7 @@ async def run_backtest(
     request: Request,
     strategy: StrategyName = Query(default="trend_pullback"),
     initial_capital_jpy: Decimal = Query(default=Decimal("100000"), gt=0, le=Decimal("1000000000")),
-    limit: int = Query(default=2000, ge=60, le=5000),
+    limit: int = Query(default=2000, ge=60, le=12000),
     max_holding_bars: int = Query(default=30, ge=1, le=1440),
 ):
     try:

@@ -37,9 +37,12 @@ class FakeCandleRepository:
         self.events = events
         self.requested_limit = None
 
-    async def list_candle_events(self, *, pair, limit=12000):
+    async def list_candle_events(self, *, pair, interval=None, limit=12000):
         self.requested_limit = limit
-        return [item for item in self.events if item.pair == pair]
+        return [
+            item for item in self.events
+            if item.pair == pair and (interval is None or item.payload["interval"] == interval)
+        ]
 
 
 @pytest.mark.asyncio
@@ -79,3 +82,20 @@ async def test_backtest_service_fails_closed_when_a_required_timeframe_is_missin
             quantity_step=Decimal("0.0001"),
             now_ms=10_000_000,
         )
+
+
+
+@pytest.mark.asyncio
+async def test_backtest_service_accepts_full_validation_history_window():
+    repository = FakeCandleRepository([])
+    service = BacktestService(repository, ShortTermBacktestEngine())
+    frames = await service.load_frames("btc_jpy", limit=12000, now_ms=10_000_000)
+    assert repository.requested_limit == 36000
+    assert all(not rows for rows in frames.values())
+
+
+@pytest.mark.asyncio
+async def test_backtest_service_rejects_lookback_above_supported_history():
+    service = BacktestService(FakeCandleRepository([]), ShortTermBacktestEngine())
+    with pytest.raises(ValueError, match="12000"):
+        await service.load_frames("btc_jpy", limit=12001)

@@ -7,7 +7,7 @@ from sanny_crypto.backtest.models import (
 from sanny_crypto.selection.engine import WalkForwardSelectionEngine
 
 
-def make_frames(pair="btc_jpy", one_count=1500):
+def make_frames(pair="btc_jpy", one_count=9600):
     frames = {}
     for interval, step, count in (
         ("1min", 60_000, one_count),
@@ -72,7 +72,7 @@ class FakeBacktestEngine:
                 pair, strategy, return_pct=self.oos_return,
                 drawdown=Decimal("1"), trades=5, profit_factor=None, stress=self.stress,
             )
-        if self.unstable and (len(frames["1min"]) // 60) % 2:
+        if self.unstable and (len(frames["1min"]) // 720) % 2:
             train_return = Decimal("1") if strategy == "confirmed_breakout" else Decimal("0.2")
         else:
             train_return = Decimal("5") if strategy == "trend_pullback" else Decimal("2")
@@ -86,8 +86,7 @@ class FakeBacktestEngine:
 def selector(fake=None):
     return WalkForwardSelectionEngine(
         backtest_engine=fake or FakeBacktestEngine(),
-        minimum_train_candles_1m=930, minimum_test_candles_1m=60,
-        minimum_train_trades=10, minimum_out_of_sample_trades=5,
+        minimum_train_trades=12, minimum_out_of_sample_trades=5,
         minimum_out_of_sample_folds=5, minimum_positive_out_of_sample_folds=4,
         minimum_total_out_of_sample_trades=25,
         maximum_acceptable_drawdown_pct=Decimal("3"),
@@ -132,16 +131,16 @@ def test_walk_forward_rejects_missing_stress_results():
 
 def test_walk_forward_rejects_unstable_training_strategy_selection():
     result = selector(FakeBacktestEngine(unstable=True)).evaluate_pair(
-        "btc_jpy", make_frames(one_count=1500)
+        "btc_jpy", make_frames(one_count=9600)
     )
     assert result.state == "rejected"
     assert "training_strategy_selection_not_stable" in result.reasons
 
 
 def test_walk_forward_returns_insufficient_data_for_short_history():
-    result = selector().evaluate_pair("btc_jpy", make_frames(one_count=1000))
+    result = selector().evaluate_pair("btc_jpy", make_frames(one_count=9500))
     assert result.state == "insufficient_data"
-    assert "requires_at_least_1230_closed_1m_candles" in result.reasons
+    assert "requires_at_least_9600_closed_1m_candles" in result.reasons
 
 
 def test_market_selector_never_names_winner_without_a_passing_candidate():

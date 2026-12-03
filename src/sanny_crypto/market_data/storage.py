@@ -25,6 +25,11 @@ market_events = Table(
     Column("payload", JSON, nullable=False),
 )
 Index("ix_market_events_pair_type_received", market_events.c.pair, market_events.c.event_type, market_events.c.received_at_ms)
+Index(
+    "ix_market_events_pair_type_timestamp_received",
+    market_events.c.pair, market_events.c.event_type,
+    market_events.c.event_timestamp_ms, market_events.c.received_at_ms,
+)
 Index("ix_market_events_exchange_timestamp", market_events.c.exchange, market_events.c.event_timestamp_ms)
 
 
@@ -81,17 +86,23 @@ class SQLAlchemyMarketEventRepository:
         self,
         *,
         pair: str,
+        interval: str | None = None,
         limit: int = 12_000,
     ) -> list[NormalizedMarketEvent]:
-        """Return recent candle events for a pair, independently of other event types."""
-        if not 1 <= limit <= 20_000:
-            raise ValueError("Candle event query limit must be between 1 and 20000.")
+        """Return bounded candle history for one pair and optional timeframe."""
+        if not 1 <= limit <= 36_000:
+            raise ValueError("Candle event query limit must be between 1 and 36000.")
+        if interval is not None and interval not in {"1min", "5min", "15min"}:
+            raise ValueError("Unsupported candle interval.")
+        filters = [
+            market_events.c.pair == pair.strip().lower(),
+            market_events.c.event_type == "candle",
+        ]
+        if interval is not None:
+            filters.append(market_events.c.payload["interval"].as_string() == interval)
         statement = (
             select(market_events)
-            .where(
-                market_events.c.pair == pair.strip().lower(),
-                market_events.c.event_type == "candle",
-            )
+            .where(*filters)
             .order_by(
                 market_events.c.event_timestamp_ms.desc(),
                 market_events.c.received_at_ms.desc(),

@@ -7,7 +7,7 @@ Do not pick a strategy because one historical backtest looks best. The selector 
 ## Data and split policy
 
 - Uses closed 1m, 5m and 15m candles for the same Bitbank JPY spot pair.
-- Minimum history: 1,800 1-minute training candles plus five non-overlapping 240-candle OOS windows (at least 3,000 closed 1m candles total).
+- Minimum history: 6,000 closed 1-minute training candles plus five non-overlapping 720-candle (12-hour) OOS windows: at least 9,600 closed 1m candles overall (approximately 6.7 days of continuous 1-minute data). The 5m and 15m frames are loaded independently and deduplicated by candle timestamp/revision.
 - The training window expands after every OOS fold. Each fold's training strategy choice is made without using that fold's future test candles.
 - Higher-timeframe candles are included only if their close timestamp is at or before the respective train/test boundary.
 - Only two previously specified strategy families are tested. There is no parameter-grid search in this stage.
@@ -36,7 +36,7 @@ The pair/strategy can pass only when at least four of five folds pass, at least 
 
 ## Market-wide endpoint
 
-GET /api/v1/selection/market-wide?max_pairs=3&candle_limit=6000
+GET /api/v1/selection/market-wide?max_pairs=3&candle_limit=12000
 
 The scanner ranks live Bitbank JPY spot pairs by observable market-data quality. The selector then researches up to the three highest-ranked eligible pairs with enough stored history. It uses pair-specific taker fee metadata when available. A missing history, invalid frame, unavailable stress result or failed criterion prevents selection.
 
@@ -45,6 +45,8 @@ The scanner ranks live Bitbank JPY spot pairs by observable market-data quality.
 - No account access, order placement, or live trading.
 - Historical news filtering is not applied because there is not yet a reliable time-versioned news archive for each historical decision point.
 - The emergency kill switch and portfolio risk controls remain separate.
+- A June 2026 peer-reviewed cryptocurrency microstructure study using more than three million minute observations across six major assets on Binance reported severe overfitting under leakage controls and no strategy surviving realistic exchange fees in its tested setup. Its venue/assets are not Bitbank, so it is a cautionary external result, not a Bitbank performance estimate. We therefore evaluate each Bitbank pair separately and do not assume a signal transfers across assets. (Pindza, *Microstructure alpha: hierarchical learning and cross-asset transfer in cryptocurrency markets*, Frontiers in Blockchain, 11 June 2026, https://doi.org/10.3389/fbloc.2026.1811716.)
+- Bailey et al. (2017) proposed combinatorially symmetric cross-validation to estimate probability of backtest overfitting; Bailey and López de Prado (2014) developed the Deflated Sharpe Ratio to adjust for selection bias and non-normal returns. These are not computed in this release; the API explicitly reports both flags as false. (https://doi.org/10.21314/JCF.2016.322; https://ssrn.com/abstract=2460551.)
 - The thresholds are conservative engineering gates, not statistically optimized guarantees. A selector pass is permission to continue paper-forward validation only, never proof of profitability or zero future losses.
 - If no pair clears every gate, the only valid result is NO STRATEGY PASSED / NO TRADE.
 

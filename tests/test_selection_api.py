@@ -73,3 +73,12 @@ def test_market_wide_selection_restricts_pair_count():
     with TestClient(app) as client:
         response = client.get("/api/v1/selection/market-wide?max_pairs=20")
     assert response.status_code == 422
+
+
+
+def test_market_wide_selection_rejects_short_validation_history():
+    with TestClient(app) as client:
+        too_short = client.get("/api/v1/selection/market-wide?candle_limit=9599")
+        above_maximum = client.get("/api/v1/selection/market-wide?candle_limit=12001")
+    assert too_short.status_code == 422
+    assert above_maximum.status_code == 422

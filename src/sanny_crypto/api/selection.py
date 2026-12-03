@@ -14,7 +14,7 @@ router = APIRouter(prefix="/selection", tags=["walk-forward-selection"])
 async def select_market_wide(
     request: Request,
     max_pairs: int = Query(default=3, ge=1, le=3),
-    candle_limit: int = Query(default=6000, ge=3000, le=6000),
+    candle_limit: int = Query(default=12000, ge=9600, le=12000),
 ):
     catalog = request.app.state.bitbank_catalog_client
     market_client = request.app.state.bitbank_public_client

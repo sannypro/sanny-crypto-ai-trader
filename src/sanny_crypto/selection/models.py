@@ -58,8 +58,8 @@ class WalkForwardSelectionResponse(BaseModel):
     selected_strategy: StrategyName | None = None
     total_scanner_eligible_pairs: int
     pairs_evaluated: int
-    minimum_training_candles_1m: int = 1800
-    minimum_test_candles_1m: int = 240
+    minimum_training_candles_1m: int = 6000
+    minimum_test_candles_1m: int = 720
     minimum_out_of_sample_folds: int = 5
     minimum_positive_out_of_sample_folds: int = 4
     minimum_strategy_consistency_pct: Decimal = Decimal("100")
