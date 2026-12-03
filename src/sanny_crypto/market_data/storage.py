@@ -1,0 +1,82 @@
+"""Async SQL storage for normalized market events (SQLite or PostgreSQL)."""
+
+from typing import Any
+
+from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, select
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+from sanny_crypto.market_data.models import NormalizedMarketEvent
+
+
+metadata = MetaData()
+market_events = Table(
+    "market_events",
+    metadata,
+    Column("event_id", String(64), primary_key=True),
+    Column("exchange", String(32), nullable=False),
+    Column("pair", String(40), nullable=False),
+    Column("event_type", String(24), nullable=False),
+    Column("source", String(32), nullable=False),
+    Column("event_timestamp_ms", BigInteger, nullable=False),
+    Column("received_at_ms", BigInteger, nullable=False),
+    Column("sequence_id", String(64), nullable=True),
+    Column("payload", JSON, nullable=False),
+)
+Index("ix_market_events_pair_type_received", market_events.c.pair, market_events.c.event_type, market_events.c.received_at_ms)
+Index("ix_market_events_exchange_timestamp", market_events.c.exchange, market_events.c.event_timestamp_ms)
+
+
+class SQLAlchemyMarketEventRepository:
+    """Append-only event repository with event-ID conflict protection."""
+
+    def __init__(self, database_url: str, *, engine: AsyncEngine | None = None) -> None:
+        self.engine = engine or create_async_engine(database_url, pool_pre_ping=True)
+        self._owns_engine = engine is None
+
+    async def initialize(self) -> None:
+        async with self.engine.begin() as connection:
+            await connection.run_sync(metadata.create_all)
+
+    async def append_event(self, event: NormalizedMarketEvent) -> bool:
+        values: dict[str, Any] = event.model_dump()
+        dialect = self.engine.dialect.name
+        if dialect == "sqlite":
+            statement = sqlite_insert(market_events).values(**values).on_conflict_do_nothing(
+                index_elements=["event_id"]
+            )
+        elif dialect == "postgresql":
+            statement = postgresql_insert(market_events).values(**values).on_conflict_do_nothing(
+                index_elements=["event_id"]
+            )
+        else:
+            statement = market_events.insert().values(**values)
+
+        async with self.engine.begin() as connection:
+            result = await connection.execute(statement)
+        return result.rowcount == 1
+
+    async def list_events(
+        self,
+        *,
+        limit: int = 100,
+        pair: str | None = None,
+        event_type: str | None = None,
+    ) -> list[NormalizedMarketEvent]:
+        if not 1 <= limit <= 1000:
+            raise ValueError("Event query limit must be between 1 and 1000.")
+        statement = select(market_events).order_by(market_events.c.received_at_ms.desc())
+        if pair:
+            statement = statement.where(market_events.c.pair == pair.strip().lower())
+        if event_type:
+            statement = statement.where(market_events.c.event_type == event_type)
+        statement = statement.limit(limit)
+
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(statement)).mappings().all()
+        return [NormalizedMarketEvent.model_validate(dict(row)) for row in rows]
+
+    async def close(self) -> None:
+        if self._owns_engine:
+            await self.engine.dispose()
