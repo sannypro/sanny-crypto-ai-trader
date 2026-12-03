@@ -25,6 +25,7 @@ A safety-first cryptocurrency research and paper-trading platform. Initial excha
     GET  /api/v1/backtest/run/btc_jpy?strategy=trend_pullback
     GET  /api/v1/selection/data-readiness/btc_jpy
     GET  /api/v1/selection/market-wide?max_pairs=3&candle_limit=12000
+    GET  /api/v1/paper/portfolio
     POST /api/v1/market/bitbank/backfill/btc_jpy?start_date=YYYYMMDD&end_date=YYYYMMDD
 
 ## Quick start
@@ -58,3 +59,10 @@ Set BACKFILL_ADMIN_TOKEN (at least 32 random characters) in Render Environment V
 
 
 After backfill, refresh today's 1m, 5m and 15m candles using GET /api/v1/market/bitbank/candlesticks/{pair}?interval=...&date=YYYYMMDD, or enable the public stream for that pair. Data-readiness requires the latest closed 1m candle to be no more than five minutes old. Old historical data alone will not pass.
+
+
+## Phase 6.8.1 — Paper ledger foundation
+
+The paper ledger provisions a virtual JPY account using PAPER_INITIAL_CASH_JPY (default 100,000 JPY), stores open positions, simulated market-fill records and an immutable cash-movement history, and exposes a read-only portfolio snapshot at GET /api/v1/paper/portfolio. BUY fills debit notional plus fee; SELL fills credit notional less fee and realize P&L against fee-inclusive average entry cost. Fill recording is transactional and idempotent. Insufficient cash and overselling are rejected without partial writes.
+
+This phase adds the ledger foundation only. It does not create paper orders from market signals, estimate order-book fills, run a paper-forward scheduler, or send exchange orders. The fill-recording method is an internal repository boundary for the next paper execution stage. The reported account balance is virtual cash; position value is not marked to market.

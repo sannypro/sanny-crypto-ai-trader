@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     app_env: Literal["development", "test", "production"] = "development"
     api_prefix: str = "/api/v1"
     trading_mode: Literal["paper", "live"] = "paper"
+    paper_initial_cash_jpy: Decimal = Field(default=Decimal("100000"), gt=0, le=Decimal("1000000000"))
     live_trading_enabled: bool = False
     exchange_id: str = "bitbank"
     quote_currency: str = "JPY"

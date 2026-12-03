@@ -93,3 +93,10 @@ The historical backfill alone does not keep the data current. After backfilling 
 - GET /api/v1/market/bitbank/candlesticks/{pair}?interval=15min&date=YYYYMMDD
 
 Alternatively, enable the Bitbank public stream for the selected pairs and verify that the latest 1m closed candle continues to update. The readiness endpoint enforces a five-minute latest-1m freshness limit; historical data ending yesterday will not pass by itself.
+
+
+## Paper ledger foundation
+
+The paper ledger is initialized with a configurable virtual JPY balance (PAPER_INITIAL_CASH_JPY, default 100,000 JPY). It persists accounts, market-fill orders, individual fills, open spot positions and signed cash-ledger entries. A BUY debits notional plus fee and adds the fee to position cost basis. A SELL credits proceeds net of fee and realizes P&L against the fee-inclusive average entry cost. Order, fill, position, account balance and ledger updates are written in one database transaction. An idempotency key prevents a repeated paper fill from changing cash or quantity twice; reusing a key with a different fill is rejected.
+
+GET /api/v1/paper/portfolio is read-only. This foundation does not yet generate paper orders from strategy signals, simulate order-book execution, schedule forward tests, or send any exchange order. The fill repository method is intended to be called only by a later paper execution service after market-data and risk validation. Reported virtual cash is not marked-to-market equity.

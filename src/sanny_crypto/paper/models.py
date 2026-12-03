@@ -1,0 +1,84 @@
+"""Persistent paper-account, position, order, fill and cash-ledger contracts."""
+
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+PaperSide = Literal["buy", "sell"]
+PaperOrderStatus = Literal["filled"]
+PaperLedgerEntryType = Literal["initial_deposit", "buy_fill", "sell_fill"]
+
+
+class PaperAccountResponse(BaseModel):
+    account_id: str
+    environment: Literal["paper"] = "paper"
+    quote_currency: str
+    initial_cash_jpy: Decimal
+    cash_balance_jpy: Decimal
+    created_at_ms: int
+    updated_at_ms: int
+
+
+class PaperPositionResponse(BaseModel):
+    pair: str
+    quantity: Decimal
+    average_entry_price: Decimal
+    cost_basis_jpy: Decimal
+    realized_pnl_jpy: Decimal
+    opened_at_ms: int
+    updated_at_ms: int
+
+
+class PaperOrderResponse(BaseModel):
+    order_id: str
+    account_id: str
+    idempotency_key: str
+    pair: str
+    side: PaperSide
+    order_type: Literal["market"] = "market"
+    requested_quantity: Decimal
+    filled_quantity: Decimal
+    average_fill_price: Decimal
+    fee_paid_jpy: Decimal
+    status: PaperOrderStatus
+    created_at_ms: int
+    updated_at_ms: int
+    metadata: dict = Field(default_factory=dict)
+
+
+class PaperFillResponse(BaseModel):
+    fill_id: str
+    order_id: str
+    account_id: str
+    pair: str
+    side: PaperSide
+    quantity: Decimal
+    price: Decimal
+    notional_jpy: Decimal
+    fee_jpy: Decimal
+    timestamp_ms: int
+
+
+class PaperLedgerEntryResponse(BaseModel):
+    entry_id: str
+    account_id: str
+    order_id: str | None = None
+    fill_id: str | None = None
+    entry_type: PaperLedgerEntryType
+    amount_jpy: Decimal
+    balance_after_jpy: Decimal
+    timestamp_ms: int
+    metadata: dict = Field(default_factory=dict)
+
+
+class PaperPortfolioResponse(BaseModel):
+    account: PaperAccountResponse
+    open_positions: list[PaperPositionResponse]
+    recent_orders: list[PaperOrderResponse]
+    recent_fills: list[PaperFillResponse]
+    recent_ledger_entries: list[PaperLedgerEntryResponse]
+    note: str = (
+        "Paper-only cash and fill ledger. Position market value is not marked to market. "
+        "No exchange order is submitted and this snapshot is not a profit forecast."
+    )

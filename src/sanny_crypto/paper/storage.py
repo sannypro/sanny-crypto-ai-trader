@@ -1,0 +1,423 @@
+"""Transactional paper ledger persistence for SQLite and PostgreSQL."""
+
+from decimal import Decimal, InvalidOperation
+from uuid import uuid4
+
+from sqlalchemy import (
+    BigInteger,
+    Column,
+    ForeignKey,
+    Index,
+    JSON,
+    MetaData,
+    Numeric,
+    String,
+    Table,
+    select,
+    update,
+)
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+from sanny_crypto.paper.models import (
+    PaperAccountResponse,
+    PaperFillResponse,
+    PaperLedgerEntryResponse,
+    PaperOrderResponse,
+    PaperPortfolioResponse,
+    PaperPositionResponse,
+)
+
+DEFAULT_PAPER_ACCOUNT_ID = "default"
+AMOUNT = Numeric(38, 18)
+
+metadata = MetaData()
+paper_accounts = Table(
+    "paper_accounts",
+    metadata,
+    Column("account_id", String(40), primary_key=True),
+    Column("quote_currency", String(12), nullable=False),
+    Column("initial_cash_jpy", AMOUNT, nullable=False),
+    Column("cash_balance_jpy", AMOUNT, nullable=False),
+    Column("created_at_ms", BigInteger, nullable=False),
+    Column("updated_at_ms", BigInteger, nullable=False),
+)
+paper_orders = Table(
+    "paper_orders",
+    metadata,
+    Column("order_id", String(64), primary_key=True),
+    Column("account_id", String(40), ForeignKey("paper_accounts.account_id"), nullable=False),
+    Column("idempotency_key", String(128), nullable=False, unique=True),
+    Column("pair", String(40), nullable=False),
+    Column("side", String(8), nullable=False),
+    Column("order_type", String(12), nullable=False),
+    Column("requested_quantity", AMOUNT, nullable=False),
+    Column("filled_quantity", AMOUNT, nullable=False),
+    Column("average_fill_price", AMOUNT, nullable=False),
+    Column("fee_paid_jpy", AMOUNT, nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("created_at_ms", BigInteger, nullable=False),
+    Column("updated_at_ms", BigInteger, nullable=False),
+    Column("metadata_json", JSON, nullable=False),
+)
+Index("ix_paper_orders_account_created", paper_orders.c.account_id, paper_orders.c.created_at_ms)
+Index("ix_paper_orders_pair_created", paper_orders.c.pair, paper_orders.c.created_at_ms)
+
+paper_fills = Table(
+    "paper_fills",
+    metadata,
+    Column("fill_id", String(64), primary_key=True),
+    Column("order_id", String(64), ForeignKey("paper_orders.order_id"), nullable=False),
+    Column("account_id", String(40), ForeignKey("paper_accounts.account_id"), nullable=False),
+    Column("pair", String(40), nullable=False),
+    Column("side", String(8), nullable=False),
+    Column("quantity", AMOUNT, nullable=False),
+    Column("price", AMOUNT, nullable=False),
+    Column("notional_jpy", AMOUNT, nullable=False),
+    Column("fee_jpy", AMOUNT, nullable=False),
+    Column("timestamp_ms", BigInteger, nullable=False),
+)
+Index("ix_paper_fills_account_timestamp", paper_fills.c.account_id, paper_fills.c.timestamp_ms)
+
+paper_positions = Table(
+    "paper_positions",
+    metadata,
+    Column("account_id", String(40), ForeignKey("paper_accounts.account_id"), primary_key=True),
+    Column("pair", String(40), primary_key=True),
+    Column("quantity", AMOUNT, nullable=False),
+    Column("average_entry_price", AMOUNT, nullable=False),
+    Column("cost_basis_jpy", AMOUNT, nullable=False),
+    Column("realized_pnl_jpy", AMOUNT, nullable=False),
+    Column("opened_at_ms", BigInteger, nullable=False),
+    Column("updated_at_ms", BigInteger, nullable=False),
+)
+Index("ix_paper_positions_account_quantity", paper_positions.c.account_id, paper_positions.c.quantity)
+
+paper_ledger_entries = Table(
+    "paper_ledger_entries",
+    metadata,
+    Column("entry_id", String(64), primary_key=True),
+    Column("account_id", String(40), ForeignKey("paper_accounts.account_id"), nullable=False),
+    Column("order_id", String(64), ForeignKey("paper_orders.order_id"), nullable=True),
+    Column("fill_id", String(64), ForeignKey("paper_fills.fill_id"), nullable=True),
+    Column("entry_type", String(24), nullable=False),
+    Column("amount_jpy", AMOUNT, nullable=False),
+    Column("balance_after_jpy", AMOUNT, nullable=False),
+    Column("timestamp_ms", BigInteger, nullable=False),
+    Column("metadata_json", JSON, nullable=False),
+)
+Index("ix_paper_ledger_account_timestamp", paper_ledger_entries.c.account_id, paper_ledger_entries.c.timestamp_ms)
+
+
+class InsufficientPaperCashError(ValueError):
+    """A paper BUY would make the virtual cash balance negative."""
+
+
+class InsufficientPaperPositionError(ValueError):
+    """A paper SELL would exceed the currently open virtual position."""
+
+
+class SQLAlchemyPaperLedgerRepository:
+    """Atomic virtual-cash and position accounting; it has no exchange client."""
+
+    def __init__(self, database_url: str, *, engine: AsyncEngine | None = None) -> None:
+        self.engine = engine or create_async_engine(database_url, pool_pre_ping=True)
+        self._owns_engine = engine is None
+
+    async def initialize(
+        self,
+        *,
+        initial_cash_jpy: Decimal = Decimal("100000"),
+        quote_currency: str = "JPY",
+        now_ms: int,
+        account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
+    ) -> PaperAccountResponse:
+        initial_cash = self._decimal(initial_cash_jpy, "initial cash")
+        if initial_cash <= 0 or not quote_currency.strip():
+            raise ValueError("Initial paper cash and quote currency must be valid.")
+        async with self.engine.begin() as connection:
+            await connection.run_sync(metadata.create_all)
+            values = {
+                "account_id": account_id,
+                "quote_currency": quote_currency.strip().upper(),
+                "initial_cash_jpy": initial_cash,
+                "cash_balance_jpy": initial_cash,
+                "created_at_ms": now_ms,
+                "updated_at_ms": now_ms,
+            }
+            inserted = await self._insert_if_absent(connection, paper_accounts, values, ["account_id"])
+            if inserted:
+                await connection.execute(paper_ledger_entries.insert().values(
+                    entry_id=f"initial-{account_id}",
+                    account_id=account_id,
+                    order_id=None,
+                    fill_id=None,
+                    entry_type="initial_deposit",
+                    amount_jpy=initial_cash,
+                    balance_after_jpy=initial_cash,
+                    timestamp_ms=now_ms,
+                    metadata_json={"source": "configured_virtual_starting_balance"},
+                ))
+            row = (await connection.execute(
+                select(paper_accounts).where(paper_accounts.c.account_id == account_id)
+            )).mappings().one()
+        return PaperAccountResponse.model_validate(dict(row))
+
+    @staticmethod
+    def _decimal(value: Decimal | str | int, name: str) -> Decimal:
+        try:
+            result = Decimal(value)
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError(f"{name} must be a valid decimal number.") from exc
+        if not result.is_finite():
+            raise ValueError(f"{name} must be finite.")
+        return result
+
+    async def _insert_if_absent(self, connection, table, values: dict, conflict_columns: list[str]) -> bool:
+        dialect = self.engine.dialect.name
+        if dialect == "sqlite":
+            statement = sqlite_insert(table).values(**values).on_conflict_do_nothing(
+                index_elements=conflict_columns
+            )
+        elif dialect == "postgresql":
+            statement = postgresql_insert(table).values(**values).on_conflict_do_nothing(
+                index_elements=conflict_columns
+            )
+        else:
+            raise RuntimeError(f"Unsupported paper-ledger database dialect: {dialect}")
+        result = await connection.execute(statement)
+        return result.rowcount == 1
+
+    async def record_fill(
+        self,
+        *,
+        pair: str,
+        side: str,
+        quantity: Decimal,
+        price: Decimal,
+        fee_jpy: Decimal,
+        idempotency_key: str,
+        now_ms: int,
+        metadata_json: dict | None = None,
+        account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
+    ) -> tuple[PaperOrderResponse, bool]:
+        """Record one fully simulated market fill exactly once in a single DB transaction."""
+        normalized_pair = pair.strip().lower()
+        normalized_side = side.strip().lower()
+        qty = self._decimal(quantity, "quantity")
+        fill_price = self._decimal(price, "fill price")
+        fee = self._decimal(fee_jpy, "fee")
+        if not normalized_pair or normalized_side not in {"buy", "sell"}:
+            raise ValueError("Paper fills require a pair and a buy/sell side.")
+        if qty <= 0 or fill_price <= 0 or fee < 0:
+            raise ValueError("Paper fill quantity/price must be positive and fee cannot be negative.")
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise ValueError("Idempotency key must contain 1 to 128 characters.")
+        notional = qty * fill_price
+        if fee > notional:
+            raise ValueError("Paper fee cannot exceed fill notional.")
+        order_id = uuid4().hex
+        fill_id = uuid4().hex
+        order_metadata = dict(metadata_json or {})
+
+        async with self.engine.begin() as connection:
+            account_row = (await connection.execute(
+                select(paper_accounts)
+                .where(paper_accounts.c.account_id == account_id)
+                .with_for_update()
+            )).mappings().first()
+            if account_row is None:
+                raise LookupError("Paper account is not initialized.")
+
+            existing = (await connection.execute(
+                select(paper_orders).where(paper_orders.c.idempotency_key == idempotency_key)
+            )).mappings().first()
+            if existing is not None:
+                existing_order = dict(existing)
+                same_request = (
+                    existing_order["account_id"] == account_id
+                    and existing_order["pair"] == normalized_pair
+                    and existing_order["side"] == normalized_side
+                    and Decimal(existing_order["requested_quantity"]) == qty
+                    and Decimal(existing_order["average_fill_price"]) == fill_price
+                    and Decimal(existing_order["fee_paid_jpy"]) == fee
+                )
+                if not same_request:
+                    raise ValueError("Idempotency key is already used by a different paper fill.")
+                return self._order_model(existing_order), False
+
+            cash_before = Decimal(account_row["cash_balance_jpy"])
+            position_row = (await connection.execute(
+                select(paper_positions)
+                .where(
+                    paper_positions.c.account_id == account_id,
+                    paper_positions.c.pair == normalized_pair,
+                )
+                .with_for_update()
+            )).mappings().first()
+            existing_position = dict(position_row) if position_row is not None else None
+
+            if normalized_side == "buy":
+                cash_delta = -(notional + fee)
+                if cash_before + cash_delta < 0:
+                    raise InsufficientPaperCashError("Insufficient virtual cash for paper BUY plus fee.")
+                old_quantity = Decimal(existing_position["quantity"]) if existing_position else Decimal("0")
+                old_cost = Decimal(existing_position["cost_basis_jpy"]) if existing_position else Decimal("0")
+                new_quantity = old_quantity + qty
+                new_cost = old_cost + notional + fee
+                new_average = new_cost / new_quantity
+                opened_at_ms = (
+                    int(existing_position["opened_at_ms"])
+                    if existing_position and old_quantity > 0 else now_ms
+                )
+                realized_pnl = (
+                    Decimal(existing_position["realized_pnl_jpy"])
+                    if existing_position and old_quantity > 0 else Decimal("0")
+                )
+                entry_type = "buy_fill"
+            else:
+                if existing_position is None or Decimal(existing_position["quantity"]) < qty:
+                    raise InsufficientPaperPositionError("Paper SELL quantity exceeds the open virtual position.")
+                old_quantity = Decimal(existing_position["quantity"])
+                old_average = Decimal(existing_position["average_entry_price"])
+                remaining_quantity = old_quantity - qty
+                cash_delta = notional - fee
+                new_quantity = remaining_quantity
+                new_cost = old_average * remaining_quantity
+                new_average = old_average if remaining_quantity > 0 else Decimal("0")
+                opened_at_ms = int(existing_position["opened_at_ms"])
+                realized_pnl = (
+                    Decimal(existing_position["realized_pnl_jpy"])
+                    + cash_delta - old_average * qty
+                )
+                entry_type = "sell_fill"
+
+            cash_after = cash_before + cash_delta
+            order_values = {
+                "order_id": order_id,
+                "account_id": account_id,
+                "idempotency_key": idempotency_key,
+                "pair": normalized_pair,
+                "side": normalized_side,
+                "order_type": "market",
+                "requested_quantity": qty,
+                "filled_quantity": qty,
+                "average_fill_price": fill_price,
+                "fee_paid_jpy": fee,
+                "status": "filled",
+                "created_at_ms": now_ms,
+                "updated_at_ms": now_ms,
+                "metadata_json": order_metadata,
+            }
+            await connection.execute(paper_orders.insert().values(**order_values))
+            await connection.execute(paper_fills.insert().values(
+                fill_id=fill_id,
+                order_id=order_id,
+                account_id=account_id,
+                pair=normalized_pair,
+                side=normalized_side,
+                quantity=qty,
+                price=fill_price,
+                notional_jpy=notional,
+                fee_jpy=fee,
+                timestamp_ms=now_ms,
+            ))
+            await connection.execute(paper_ledger_entries.insert().values(
+                entry_id=uuid4().hex,
+                account_id=account_id,
+                order_id=order_id,
+                fill_id=fill_id,
+                entry_type=entry_type,
+                amount_jpy=cash_delta,
+                balance_after_jpy=cash_after,
+                timestamp_ms=now_ms,
+                metadata_json={"pair": normalized_pair, "side": normalized_side},
+            ))
+            await connection.execute(update(paper_accounts).where(
+                paper_accounts.c.account_id == account_id
+            ).values(cash_balance_jpy=cash_after, updated_at_ms=now_ms))
+
+            position_values = {
+                "account_id": account_id,
+                "pair": normalized_pair,
+                "quantity": new_quantity,
+                "average_entry_price": new_average,
+                "cost_basis_jpy": new_cost,
+                "realized_pnl_jpy": realized_pnl,
+                "opened_at_ms": opened_at_ms,
+                "updated_at_ms": now_ms,
+            }
+            if existing_position is None:
+                await connection.execute(paper_positions.insert().values(**position_values))
+            else:
+                await connection.execute(update(paper_positions).where(
+                    paper_positions.c.account_id == account_id,
+                    paper_positions.c.pair == normalized_pair,
+                ).values(**{
+                    key: value for key, value in position_values.items()
+                    if key not in {"account_id", "pair"}
+                }))
+
+        output_values = {key: value for key, value in order_values.items() if key != "metadata_json"}
+        output_values["metadata"] = order_metadata
+        return PaperOrderResponse.model_validate(output_values), True
+
+    @staticmethod
+    def _order_model(row: dict) -> PaperOrderResponse:
+        values = dict(row)
+        values["metadata"] = values.pop("metadata_json", {}) or {}
+        return PaperOrderResponse.model_validate(values)
+
+    async def get_portfolio_snapshot(
+        self,
+        *,
+        limit: int = 25,
+        account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
+    ) -> PaperPortfolioResponse:
+        if not 1 <= limit <= 100:
+            raise ValueError("Paper history limit must be between 1 and 100.")
+        async with self.engine.connect() as connection:
+            account = (await connection.execute(
+                select(paper_accounts).where(paper_accounts.c.account_id == account_id)
+            )).mappings().first()
+            if account is None:
+                raise LookupError("Paper account is not initialized.")
+            positions = (await connection.execute(
+                select(paper_positions).where(
+                    paper_positions.c.account_id == account_id,
+                    paper_positions.c.quantity > 0,
+                ).order_by(paper_positions.c.pair.asc())
+            )).mappings().all()
+            orders = (await connection.execute(
+                select(paper_orders).where(
+                    paper_orders.c.account_id == account_id
+                ).order_by(paper_orders.c.created_at_ms.desc()).limit(limit)
+            )).mappings().all()
+            fills = (await connection.execute(
+                select(paper_fills).where(
+                    paper_fills.c.account_id == account_id
+                ).order_by(paper_fills.c.timestamp_ms.desc()).limit(limit)
+            )).mappings().all()
+            entries = (await connection.execute(
+                select(paper_ledger_entries).where(
+                    paper_ledger_entries.c.account_id == account_id
+                ).order_by(paper_ledger_entries.c.timestamp_ms.desc()).limit(limit)
+            )).mappings().all()
+
+        ledger_rows = []
+        for row in entries:
+            values = dict(row)
+            values["metadata"] = values.pop("metadata_json", {}) or {}
+            ledger_rows.append(PaperLedgerEntryResponse.model_validate(values))
+        return PaperPortfolioResponse(
+            account=PaperAccountResponse.model_validate(dict(account)),
+            open_positions=[PaperPositionResponse.model_validate(dict(row)) for row in positions],
+            recent_orders=[self._order_model(dict(row)) for row in orders],
+            recent_fills=[PaperFillResponse.model_validate(dict(row)) for row in fills],
+            recent_ledger_entries=ledger_rows,
+        )
+
+    async def close(self) -> None:
+        if self._owns_engine:
+            await self.engine.dispose()

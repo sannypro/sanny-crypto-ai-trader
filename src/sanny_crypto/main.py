@@ -1,5 +1,6 @@
 """FastAPI application entry point and managed service lifecycle."""
 import asyncio
+import time
 from contextlib import asynccontextmanager
 from decimal import Decimal
 
@@ -14,6 +15,7 @@ from sanny_crypto.api.market import router as market_router
 from sanny_crypto.api.market_data import router as market_data_router
 from sanny_crypto.api.microstructure import router as microstructure_router
 from sanny_crypto.api.news import router as news_router
+from sanny_crypto.api.paper import router as paper_router
 from sanny_crypto.api.risk import router as risk_router
 from sanny_crypto.api.scanner import router as scanner_router
 from sanny_crypto.api.selection import router as selection_router
@@ -32,6 +34,7 @@ from sanny_crypto.microstructure.engine import OrderBookMicrostructureEngine
 from sanny_crypto.news.feeds import NewsFeedClient
 from sanny_crypto.news.service import NewsIntelligenceService, parse_sources
 from sanny_crypto.news.storage import SQLAlchemyNewsRepository
+from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
 from sanny_crypto.risk.engine import PortfolioRiskEngine
 from sanny_crypto.selection.engine import WalkForwardSelectionEngine
 from sanny_crypto.selection.service import WalkForwardSelectionService
@@ -56,11 +59,18 @@ async def lifespan(application: FastAPI):
     )
     await repository.initialize()
     await news_repository.initialize()
+    paper_repository = SQLAlchemyPaperLedgerRepository(settings.database_url, engine=repository.engine)
+    await paper_repository.initialize(
+        initial_cash_jpy=settings.paper_initial_cash_jpy,
+        quote_currency=settings.quote_currency,
+        now_ms=int(time.time() * 1000),
+    )
     processor = MarketDataProcessor(repository)
     application.state.settings = settings
     application.state.bitbank_public_client = client
     application.state.bitbank_catalog_client = catalog_client
     application.state.market_event_repository = repository
+    application.state.paper_ledger_repository = paper_repository
     application.state.market_data_processor = processor
     application.state.technical_analysis_service = TechnicalAnalysisService(repository)
     application.state.market_intelligence_service = MarketIntelligenceService(repository)
@@ -147,6 +157,7 @@ async def lifespan(application: FastAPI):
         await news_client.aclose()
         await catalog_client.aclose()
         await client.aclose()
+        await paper_repository.close()
         await news_repository.close()
         await repository.close()
 
@@ -159,6 +170,7 @@ app.include_router(market_data_router, prefix=settings.api_prefix)
 app.include_router(analysis_router, prefix=settings.api_prefix)
 app.include_router(intelligence_router, prefix=settings.api_prefix)
 app.include_router(news_router, prefix=settings.api_prefix)
+app.include_router(paper_router, prefix=settings.api_prefix)
 app.include_router(scanner_router, prefix=settings.api_prefix)
 app.include_router(microstructure_router, prefix=settings.api_prefix)
 app.include_router(strategy_router, prefix=settings.api_prefix)
@@ -183,6 +195,7 @@ def root() -> dict[str, str]:
         "microstructure": f"{settings.api_prefix}/microstructure/bitbank/jpy",
         "strategy_research": f"{settings.api_prefix}/strategy/research/{{pair}}",
         "portfolio_risk": f"{settings.api_prefix}/risk/evaluate",
+        "paper_portfolio": f"{settings.api_prefix}/paper/portfolio",
         "backtest_simulation": f"{settings.api_prefix}/backtest/run/{{pair}}",
         "walk_forward_selection": f"{settings.api_prefix}/selection/market-wide",
     }
