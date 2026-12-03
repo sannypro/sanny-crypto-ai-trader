@@ -44,3 +44,12 @@ CI uses mocked exchange/news transports and synthetic/local SQLite data. A green
 
 
 Phase 6.8 applies expanding-window walk-forward strategy selection across scanner-eligible Bitbank JPY spot pairs. It requires five chronological, non-overlapping OOS folds, a stable strategy choice, minimum trade counts, positive net OOS returns, drawdown limits and a flash-crash stop-gap stress check. It researches up to three liquid, scanner-eligible markets at a time. PBO/Deflated Sharpe are not claimed as computed, historical news is not used in backtests, and any failed/incomplete evidence returns NO TRADE. A pass only permits paper-forward validation.
+
+
+## Historical candle backfill for validation
+
+Before running market-wide walk-forward selection, backfill at least 9,600 closed 1-minute candles plus corresponding 5m/15m history (the selector's current minimum is 6,000 training 1m bars plus five 12-hour OOS folds). The public backfill endpoint fetches all three timeframes serially, uses a 150 ms request spacing, and is limited to 14 calendar days per request:
+
+    POST /api/v1/market/bitbank/backfill/btc_jpy?start_date=20261126&end_date=20261203
+
+Choose actual past dates; the example is illustrative. The endpoint reports partial errors and uses stable event IDs so reruns deduplicate already stored historical candles. A completed response confirms ingestion, not that every timeframe passed the selector's later continuity and coverage checks.

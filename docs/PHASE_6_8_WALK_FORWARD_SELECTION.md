@@ -54,3 +54,18 @@ The scanner ranks live Bitbank JPY spot pairs by observable market-data quality.
 ## Cross-pair selection and compute controls
 
 OOS results are used as qualification gates, not as a leaderboard. If multiple pairs pass, the selector uses their pre-validation Bitbank scanner rank (which measures live spread/liquidity/freshness) as the deterministic tie-breaker rather than selecting the highest OOS return. All five folds must select the identical strategy family (100% consistency); a strategy switch across folds means no selection. Rolling market-intelligence context is bounded to the latest 250 closed candles per timeframe; this covers the longest current EMA warm-up plus ADX/volatility/volume lookbacks while avoiding repeated full-history recalculation.
+
+
+## Building the historical sample
+
+Bitbank's public candlestick API accepts a calendar date for 1m, 5m and 15m candles and returns OHLCV rows with Unix-millisecond timestamps. The repository exposes a bounded backfill route:
+
+    POST /api/v1/market/bitbank/backfill/{pair}?start_date=YYYYMMDD&end_date=YYYYMMDD
+
+It fetches all three required intervals, sequentially, with 150 ms spacing between requests (about 6.7 requests/second, below Bitbank's documented normal 10 QUERY requests/second), and caps one request at 14 calendar days. Repeated runs are deduplicated by the stable historical candle event ID. API date failures and empty responses are surfaced in the response; a partial backfill must not be treated as complete history.
+
+Official sources:
+- Bitbank Public API — candlestick endpoint and date format: https://github.com/bitbankinc/bitbank-api-docs/blob/master/public-api.md
+- Bitbank REST API — normal QUERY rate limit guidance: https://github.com/bitbankinc/bitbank-api-docs/blob/master/rest-api.md
+
+For a fresh database, backfill at least seven continuous days, then inspect the stored 1m/5m/15m coverage before invoking the selector. An 8-day range is preferable to the bare mathematical minimum to provide a modest data margin. The endpoint itself only reports ingestion counts; it does not claim the strategy can trade or that the fetched history is fully gap-free.

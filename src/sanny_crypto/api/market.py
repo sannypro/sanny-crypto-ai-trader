@@ -1,5 +1,6 @@
 """Read-only Bitbank market-data routes with normalized ingestion."""
 
+import asyncio
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -10,6 +11,7 @@ from sanny_crypto.exchange.bitbank.client import (
     InvalidPairError,
 )
 from sanny_crypto.exchange.bitbank.models import CandleInterval
+from sanny_crypto.market_data.backfill import HistoricalBackfillResponse, HistoricalCandleBackfill
 from sanny_crypto.market_data.processor import MarketDataProcessor
 
 
@@ -116,3 +118,26 @@ async def get_candlesticks(
         return candles
     except (BitbankAPIError, InvalidPairError, ValueError) as exc:
         raise _translate_error(exc) from exc
+
+
+
+@router.post("/backfill/{pair}", response_model=HistoricalBackfillResponse)
+async def backfill_historical_candles(
+    pair: str,
+    request: Request,
+    start_date: str = Query(..., pattern=r"^\d{8}$"),
+    end_date: str = Query(..., pattern=r"^\d{8}$"),
+    client: BitbankPublicClient = Depends(get_bitbank_client),
+):
+    """Backfill up to 14 calendar days of 1m/5m/15m public OHLCV history."""
+    settings = request.app.state.settings
+    service = HistoricalCandleBackfill(
+        client,
+        _processor(request),
+        timezone_name=settings.default_timezone,
+        request_spacing_seconds=0.15,
+    )
+    try:
+        return await service.run(pair, start_date=start_date, end_date=end_date)
+    except (InvalidPairError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
