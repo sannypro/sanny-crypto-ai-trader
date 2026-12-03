@@ -123,7 +123,11 @@ class HistoricalCandleBackfill:
                         message=str(exc)[:240],
                     ))
 
-        if not failures and empty_responses == 0 and candles_received > 0:
+        quality_rejections = totals.stale + totals.out_of_order + totals.future_timestamp
+        if (
+            not failures and empty_responses == 0
+            and quality_rejections == 0 and candles_received > 0
+        ):
             status = "completed"
         elif candles_received > 0:
             status = "partial"

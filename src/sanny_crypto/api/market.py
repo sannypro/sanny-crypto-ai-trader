@@ -1,8 +1,9 @@
 """Read-only Bitbank market-data routes with normalized ingestion."""
 
 from collections.abc import AsyncIterator
+from hmac import compare_digest
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
 from sanny_crypto.exchange.bitbank.client import (
     BitbankAPIError,
@@ -126,10 +127,23 @@ async def backfill_historical_candles(
     request: Request,
     start_date: str = Query(..., pattern=r"^\d{8}$"),
     end_date: str = Query(..., pattern=r"^\d{8}$"),
+    backfill_token: str | None = Header(default=None, alias="X-Backfill-Token"),
     client: BitbankPublicClient = Depends(get_bitbank_client),
 ):
     """Backfill up to 14 calendar days of 1m/5m/15m public OHLCV history."""
     settings = request.app.state.settings
+    expected_token = (
+        settings.backfill_admin_token.get_secret_value()
+        if settings.backfill_admin_token is not None
+        else ""
+    )
+    if not expected_token:
+        raise HTTPException(
+            status_code=503,
+            detail="Historical backfill is disabled. Configure BACKFILL_ADMIN_TOKEN first.",
+        )
+    if backfill_token is None or not compare_digest(expected_token, backfill_token):
+        raise HTTPException(status_code=403, detail="Invalid backfill authorization token.")
     service = HistoricalCandleBackfill(
         client,
         _processor(request),

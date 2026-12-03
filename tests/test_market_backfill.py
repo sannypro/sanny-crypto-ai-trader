@@ -99,3 +99,25 @@ async def test_backfill_rejects_future_invalid_and_overlong_ranges():
             "btc_jpy", start_date="20261101", end_date="20261115",
             today=date(2026, 12, 4),
         )
+
+
+
+@pytest.mark.asyncio
+async def test_backfill_marks_quality_rejected_candles_as_partial():
+    from sanny_crypto.market_data.models import IngestSummary
+
+    class RejectingProcessor:
+        async def ingest_candles(self, candles, *, source):
+            return IngestSummary(future_timestamp=len(candles))
+
+    service = HistoricalCandleBackfill(
+        FakeClient(), RejectingProcessor(), request_spacing_seconds=0,
+    )
+    result = await service.run(
+        "btc_jpy", start_date="20261201", end_date="20261201",
+        today=date(2026, 12, 4),
+    )
+    assert result.candles_received == 3
+    assert result.accepted == 0
+    assert result.future_timestamp == 3
+    assert result.status == "partial"

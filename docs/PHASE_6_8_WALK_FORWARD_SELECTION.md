@@ -62,7 +62,7 @@ Bitbank's public candlestick API accepts a calendar date for 1m, 5m and 15m cand
 
     POST /api/v1/market/bitbank/backfill/{pair}?start_date=YYYYMMDD&end_date=YYYYMMDD
 
-It fetches all three required intervals, sequentially, with 150 ms spacing between requests (about 6.7 requests/second, below Bitbank's documented normal 10 QUERY requests/second), and caps one request at 14 calendar days. Repeated runs are deduplicated by the stable historical candle event ID. API date failures and empty responses are surfaced in the response; a partial backfill must not be treated as complete history.
+It fetches all three required intervals, sequentially, with 150 ms spacing between requests (about 6.7 requests/second, below Bitbank's documented normal 10 QUERY requests/second), and caps one request at 14 calendar days. The route is disabled unless BACKFILL_ADMIN_TOKEN is configured, and every call must include the matching X-Backfill-Token header. Repeated runs are deduplicated by the stable historical candle event ID. API date failures and empty responses are surfaced in the response; a partial backfill must not be treated as complete history.
 
 Official sources:
 - Bitbank Public API — candlestick endpoint and date format: https://github.com/bitbankinc/bitbank-api-docs/blob/master/public-api.md

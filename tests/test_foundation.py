@@ -27,3 +27,16 @@ def test_shared_enums_are_stable():
     assert TradingMode.PAPER == "paper"
     assert StrategyHorizon.SCALPING == "scalping"
     assert SignalSide.HOLD == "hold"
+
+
+
+def test_backfill_admin_token_must_be_long_and_is_optional():
+    from pydantic import SecretStr
+
+    assert Settings().backfill_admin_token is None
+    try:
+        Settings(backfill_admin_token=SecretStr("too-short"))
+    except ValueError as exc:
+        assert "at least 32 characters" in str(exc)
+    else:
+        raise AssertionError("Short backfill token was accepted")

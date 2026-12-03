@@ -23,7 +23,8 @@ A safety-first cryptocurrency research and paper-trading platform. Initial excha
     GET  /api/v1/risk/controls
     POST /api/v1/risk/evaluate
     GET  /api/v1/backtest/run/btc_jpy?strategy=trend_pullback
-    GET  /api/v1/selection/market-wide?max_pairs=5&candle_limit=2000
+    GET  /api/v1/selection/market-wide?max_pairs=3&candle_limit=12000
+    POST /api/v1/market/bitbank/backfill/btc_jpy?start_date=YYYYMMDD&end_date=YYYYMMDD
 
 ## Quick start
 
@@ -48,8 +49,8 @@ Phase 6.8 applies expanding-window walk-forward strategy selection across scanne
 
 ## Historical candle backfill for validation
 
-Before running market-wide walk-forward selection, backfill at least 9,600 closed 1-minute candles plus corresponding 5m/15m history (the selector's current minimum is 6,000 training 1m bars plus five 12-hour OOS folds). The public backfill endpoint fetches all three timeframes serially, uses a 150 ms request spacing, and is limited to 14 calendar days per request:
+Before running market-wide walk-forward selection, backfill at least 9,600 closed 1-minute candles plus corresponding 5m/15m history (the selector's current minimum is 6,000 training 1m bars plus five 12-hour OOS folds). The bounded backfill endpoint fetches all three timeframes serially, uses 150 ms request spacing, is limited to 14 calendar days per request, and requires the X-Backfill-Token header:
 
     POST /api/v1/market/bitbank/backfill/btc_jpy?start_date=20261126&end_date=20261203
 
-Choose actual past dates; the example is illustrative. The endpoint reports partial errors and uses stable event IDs so reruns deduplicate already stored historical candles. A completed response confirms ingestion, not that every timeframe passed the selector's later continuity and coverage checks.
+Set BACKFILL_ADMIN_TOKEN (at least 32 random characters) in Render Environment Variables and send the same value in the X-Backfill-Token header. Without the token, backfill is disabled. Choose actual past dates; the example is illustrative. The endpoint reports partial errors and uses stable event IDs so reruns deduplicate already stored historical candles. A completed response confirms ingestion, not that every timeframe passed the selector's later continuity and coverage checks.

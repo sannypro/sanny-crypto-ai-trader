@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./sanny_crypto_market.db"
     market_data_stream_enabled: bool = False
     market_data_pairs: str = "btc_jpy,eth_jpy,xrp_jpy"
+    backfill_admin_token: SecretStr | None = None
     news_feeds: str = (
         "cointelegraph=https://cointelegraph.com/rss;"
         "coindesk=https://www.coindesk.com/arc/outboundfeeds/rss/;"
@@ -64,6 +65,12 @@ class Settings(BaseSettings):
     def prevent_unapproved_live_mode(self) -> "Settings":
         if self.trading_mode == "live" and not self.live_trading_enabled:
             raise ValueError("Live mode requires LIVE_TRADING_ENABLED=true; paper mode is the default.")
+        if (
+            self.backfill_admin_token is not None
+            and self.backfill_admin_token.get_secret_value()
+            and len(self.backfill_admin_token.get_secret_value()) < 32
+        ):
+            raise ValueError("BACKFILL_ADMIN_TOKEN must contain at least 32 characters.")
         if self.risk_per_trade_pct > Decimal(str(self.max_daily_loss_pct)):
             raise ValueError("RISK_PER_TRADE_PCT cannot exceed MAX_DAILY_LOSS_PCT.")
         if self.risk_maximum_position_pct > self.risk_maximum_portfolio_exposure_pct:
