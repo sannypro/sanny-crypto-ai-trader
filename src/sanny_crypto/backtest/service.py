@@ -17,7 +17,6 @@ class CandleEventRepository(Protocol):
         self, *, limit: int = 100, pair: str | None = None,
         event_type: str | None = None,
     ) -> list[NormalizedMarketEvent]: ...
-    async def list_candle_events(self, *, pair: str, limit: int = 12000) -> list[NormalizedMarketEvent]: ...
 
 
 class BacktestService:
