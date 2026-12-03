@@ -1,0 +1,45 @@
+name: Crypto paper scheduler
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crypto-paper-scheduler
+  cancel-in-progress: false
+
+jobs:
+  paper-cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: gemini-3.8-flash
+      TRADING_MODE: paper
+      LIVE_TRADING_ENABLED: "false"
+      PAPER_POSITION_SCHEDULER_ENABLED: "true"
+      PAPER_POSITION_SCHEDULER_AUTOSTART: "false"
+      PAPER_POSITION_SCHEDULER_INTERVAL_SECONDS: "15"
+      PAPER_POSITION_SCHEDULER_LEASE_SECONDS: "180"
+      PAPER_AUTO_ENTRY_ENABLED: "true"
+      PAPER_AUTO_ENTRY_INTERVAL_SECONDS: "3600"
+      PAPER_AUTO_ENTRY_MAX_PAIRS: "3"
+      PAPER_AUTO_ENTRY_CANDLE_LIMIT: "12000"
+      MARKET_DATA_STREAM_ENABLED: "false"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install application
+        run: python -m pip install -e .
+      - name: Run one persistent paper cycle
+        run: python -m sanny_crypto.paper.runner

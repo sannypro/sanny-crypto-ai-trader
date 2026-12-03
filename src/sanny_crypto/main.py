@@ -221,7 +221,7 @@ async def lifespan(application: FastAPI):
     )
     scheduler_stop_event = asyncio.Event()
     scheduler_task = None
-    if paper_scheduler_enabled:
+    if paper_scheduler_enabled and settings.paper_position_scheduler_autostart:
         scheduler_task = asyncio.create_task(
             application.state.paper_position_scheduler.run_forever(scheduler_stop_event),
             name="paper-position-management-scheduler",

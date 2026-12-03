@@ -5,7 +5,9 @@ from typing import Any
 from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from sanny_crypto.database import create_database_engine, initialize_metadata
 
 from sanny_crypto.market_data.models import NormalizedMarketEvent
 
@@ -37,12 +39,12 @@ class SQLAlchemyMarketEventRepository:
     """Append-only event repository with event-ID conflict protection."""
 
     def __init__(self, database_url: str, *, engine: AsyncEngine | None = None) -> None:
-        self.engine = engine or create_async_engine(database_url, pool_pre_ping=True)
+        self.engine = engine or create_database_engine(database_url)
         self._owns_engine = engine is None
 
     async def initialize(self) -> None:
         async with self.engine.begin() as connection:
-            await connection.run_sync(metadata.create_all)
+            await initialize_metadata(connection, metadata)
 
     async def append_event(self, event: NormalizedMarketEvent) -> bool:
         values: dict[str, Any] = event.model_dump()

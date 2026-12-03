@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     paper_initial_cash_jpy: Decimal = Field(default=Decimal("100000"), gt=0, le=Decimal("1000000000"))
     paper_trailing_stop_bps: Decimal = Field(default=Decimal("100"), ge=0, le=2000)
     paper_position_scheduler_enabled: bool = True
+    paper_position_scheduler_autostart: bool = True
     paper_position_scheduler_interval_seconds: int = Field(default=15, ge=5, le=300)
     paper_position_scheduler_lease_seconds: int = Field(default=180, ge=30, le=1800)
     paper_auto_entry_enabled: bool = True
