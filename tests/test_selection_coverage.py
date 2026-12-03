@@ -70,6 +70,16 @@ def test_readiness_blocks_candle_gaps_and_stale_latest_data():
 
 
 
+def test_readiness_requires_full_5m_and_15m_bar_counts():
+    frames = complete_frames()
+    frames["5min"] = frames["5min"][-1500:]
+    frames["15min"] = frames["15min"][-500:]
+    result = SelectionDataReadiness().evaluate("btc_jpy", frames, now_ms=NOW)
+    assert result.status == "insufficient_data"
+    assert any(reason.startswith("insufficient_5min_candles") for reason in result.blocking_reasons)
+    assert any(reason.startswith("insufficient_15min_candles") for reason in result.blocking_reasons)
+
+
 def test_readiness_rejects_timeframes_with_non_overlapping_history():
     frames = complete_frames()
     frames["15min"] = [

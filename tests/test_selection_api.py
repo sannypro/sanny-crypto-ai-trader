@@ -82,3 +82,21 @@ def test_market_wide_selection_rejects_short_validation_history():
         above_maximum = client.get("/api/v1/selection/market-wide?candle_limit=12001")
     assert too_short.status_code == 422
     assert above_maximum.status_code == 422
+
+
+
+def test_data_readiness_endpoint_reports_insufficient_history_without_selecting():
+    class EmptyHistory:
+        async def load_frames(self, pair, *, limit):
+            return {"1min": [], "5min": [], "15min": []}
+
+    with TestClient(app) as client:
+        client.app.state.backtest_service = EmptyHistory()
+        response = client.get("/api/v1/selection/data-readiness/btc_jpy")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "insufficient_data"
+    assert body["eligible_for_walk_forward"] is False
+    assert body["observed_1m_candles"] == 0
+    assert body["minimum_required_5m_candles"] == 1920
+    assert body["minimum_required_15m_candles"] == 640
