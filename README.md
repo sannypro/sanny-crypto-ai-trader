@@ -109,12 +109,3 @@ The auto-entry cadence defaults to one hour and is stored in `paper_scheduler_jo
 `GET /api/v1/paper/performance` reports ledger-derived cash, equity, realized and unrealized P&L, return, fees, turnover, win rate, profit factor and open positions. Unrealized P&L requires fresh ticker marks for every open position; if any mark is missing, stale or future-dated, the endpoint fails closed rather than presenting a misleading equity figure. Realized exit statistics count SELL fills (including partial exits), not completed round trips. Profit factor is null when there are no realized losses.
 
 Autonomous paper entry is enabled by default only in paper mode and only while live trading is disabled. It does not imply that the deployment has completed; after deployment, verify `GET /api/v1/paper/scheduler` and `GET /api/v1/paper/performance`. No real-money order is submitted.
-
-
-## Phase 6.8.7 — Gemini-first market analysis and Python confirmation
-
-Autonomous paper entry now follows a strict two-stage analysis order. First, Gemini receives a bounded snapshot of the scanner-eligible pair: current Bitbank JPY ticker, public order-book levels, recent closed 1m/5m/15m candles and recent relevant news. Gemini returns a structured descriptive market thesis (bias, trend, momentum, volatility/news/liquidity risk, uncertainty and data gaps). It does not return orders, entry/exit timing, targets, stops or position sizing.
-
-Only a non-abstaining bullish/uptrend/positive-momentum assessment with no reported data gaps and low/moderate risk across volatility, liquidity and news proceeds to the second stage. The Python strategy research service then independently recalculates its multi-timeframe indicators and checks the long-only strategy rules and deterministic news guard. The walk-forward selector must still select the same Python-approved pair/strategy, and the existing fresh ticker, closed-candle, order-book, microstructure, portfolio-risk and paper-ledger gates run again before a simulated fill.
-
-Gemini missing configuration, provider errors, malformed JSON, unclear/conflicting analysis or a failed Python check means NO TRADE. Gemini output cannot override Python rules, walk-forward qualification, risk controls or the paper execution simulator. The scheduler's status response exposes the Gemini assessments and Python validation summaries for the latest cycle. The legacy intelligence-interpret endpoint remains an on-demand explanation of deterministic analytics; the autonomous scheduler now uses the separate Gemini-first flow.

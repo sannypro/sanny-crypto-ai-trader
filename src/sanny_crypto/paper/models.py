@@ -1,7 +1,7 @@
 """Persistent paper-account, position, order, fill and cash-ledger contracts."""
 
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -179,14 +179,11 @@ class PaperAutoEntryCycleResponse(BaseModel):
     selected_pair: str | None = None
     selected_strategy: StrategyName | None = None
     selection_status: str | None = None
-    analysis_order: Literal["gemini_then_python"] | None = None
-    gemini_assessments: list[dict[str, Any]] = Field(default_factory=list)
-    python_validations: list[dict[str, Any]] = Field(default_factory=list)
     paper_execution: PaperExecutionOutcome | None = None
     rejection_reasons: list[str] = Field(default_factory=list)
     note: str = (
-        "Gemini is the primary analyst; Python independently validates multi-timeframe "
-        "strategy rules, then walk-forward, news, microstructure and portfolio-risk gates apply. "
+        "Autonomous paper entry requires a passing market-wide walk-forward selection and "
+        "then passes through the existing market-data, news, microstructure and portfolio-risk gates. "
         "No exchange order is submitted."
     )
 
