@@ -1,6 +1,8 @@
 """Transactional paper ledger persistence for SQLite and PostgreSQL."""
 
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from zoneinfo import ZoneInfo
 from uuid import uuid4
 
 from sqlalchemy import (
@@ -15,11 +17,13 @@ from sqlalchemy import (
     Table,
     select,
     update,
+    func,
 )
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from sanny_crypto.risk.models import PaperPortfolioSnapshot
 from sanny_crypto.paper.models import (
     PaperAccountResponse,
     PaperFillResponse,
@@ -110,6 +114,28 @@ paper_ledger_entries = Table(
 Index("ix_paper_ledger_account_timestamp", paper_ledger_entries.c.account_id, paper_ledger_entries.c.timestamp_ms)
 
 
+paper_daily_risk_sessions = Table(
+    "paper_daily_risk_sessions",
+    metadata,
+    Column("account_id", String(40), ForeignKey("paper_accounts.account_id"), primary_key=True),
+    Column("session_date", String(10), primary_key=True),
+    Column("starting_equity_jpy", AMOUNT, nullable=False),
+    Column("started_at_ms", BigInteger, nullable=False),
+)
+
+paper_realized_exits = Table(
+    "paper_realized_exits",
+    metadata,
+    Column("exit_id", String(64), primary_key=True),
+    Column("account_id", String(40), ForeignKey("paper_accounts.account_id"), nullable=False),
+    Column("pair", String(40), nullable=False),
+    Column("quantity", AMOUNT, nullable=False),
+    Column("realized_pnl_jpy", AMOUNT, nullable=False),
+    Column("timestamp_ms", BigInteger, nullable=False),
+)
+Index("ix_paper_realized_exits_account_timestamp", paper_realized_exits.c.account_id, paper_realized_exits.c.timestamp_ms)
+
+
 class InsufficientPaperCashError(ValueError):
     """A paper BUY would make the virtual cash balance negative."""
 
@@ -148,7 +174,16 @@ class SQLAlchemyPaperLedgerRepository:
             }
             inserted = await self._insert_if_absent(connection, paper_accounts, values, ["account_id"])
             if inserted:
-                await connection.execute(paper_ledger_entries.insert().values(
+                if realized_exit_pnl is not None:
+                await connection.execute(paper_realized_exits.insert().values(
+                    exit_id=uuid4().hex,
+                    account_id=account_id,
+                    pair=normalized_pair,
+                    quantity=qty,
+                    realized_pnl_jpy=realized_exit_pnl,
+                    timestamp_ms=now_ms,
+                ))
+            await connection.execute(paper_ledger_entries.insert().values(
                     entry_id=f"initial-{account_id}",
                     account_id=account_id,
                     order_id=None,
@@ -293,6 +328,7 @@ class SQLAlchemyPaperLedgerRepository:
                 )
                 entry_type = "sell_fill"
 
+            realized_exit_pnl = cash_delta - old_average * qty if normalized_side == "sell" else None
             cash_after = cash_before + cash_delta
             order_values = {
                 "order_id": order_id,
@@ -368,6 +404,140 @@ class SQLAlchemyPaperLedgerRepository:
         values = dict(row)
         values["metadata"] = values.pop("metadata_json", {}) or {}
         return PaperOrderResponse.model_validate(values)
+
+
+    async def get_order_by_idempotency_key(
+        self,
+        idempotency_key: str,
+        *,
+        account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
+    ) -> PaperOrderResponse | None:
+        """Return an existing paper order so request retries do not reprice or refill it."""
+        async with self.engine.connect() as connection:
+            row = (await connection.execute(
+                select(paper_orders).where(
+                    paper_orders.c.account_id == account_id,
+                    paper_orders.c.idempotency_key == idempotency_key,
+                )
+            )).mappings().first()
+        return self._order_model(dict(row)) if row is not None else None
+
+    async def get_risk_snapshot(
+        self,
+        *,
+        mark_prices_jpy: dict[str, Decimal],
+        now_ms: int,
+        timezone_name: str = "Asia/Tokyo",
+        account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
+    ) -> PaperPortfolioSnapshot:
+        """Build risk metrics from persisted ledger state and fresh caller-supplied market marks.
+
+        The daily risk session is anchored at the first risk evaluation on each local calendar day.
+        """
+        try:
+            zone = ZoneInfo(timezone_name)
+        except Exception as exc:
+            raise ValueError("Paper risk timezone is invalid.") from exc
+        session_date = datetime.fromtimestamp(now_ms / 1000, zone).date().isoformat()
+        normalized_marks: dict[str, Decimal] = {}
+        for pair, value in mark_prices_jpy.items():
+            price = self._decimal(value, f"mark price for {pair}")
+            if price <= 0:
+                raise ValueError(f"Mark price for {pair} must be positive.")
+            normalized_marks[pair.strip().lower()] = price
+
+        async with self.engine.begin() as connection:
+            account_row = (await connection.execute(
+                select(paper_accounts)
+                .where(paper_accounts.c.account_id == account_id)
+                .with_for_update()
+            )).mappings().first()
+            if account_row is None:
+                raise LookupError("Paper account is not initialized.")
+            positions = (await connection.execute(
+                select(paper_positions).where(
+                    paper_positions.c.account_id == account_id,
+                    paper_positions.c.quantity > 0,
+                )
+            )).mappings().all()
+
+            cash = Decimal(account_row["cash_balance_jpy"])
+            exposure = Decimal("0")
+            for row in positions:
+                pair = str(row["pair"]).lower()
+                mark = normalized_marks.get(pair)
+                if mark is None:
+                    raise ValueError(f"Fresh JPY mark price is unavailable for open position {pair}.")
+                exposure += Decimal(row["quantity"]) * mark
+            equity = cash + exposure
+            if equity <= 0:
+                raise ValueError("Paper portfolio equity is not positive.")
+
+            session_values = {
+                "account_id": account_id,
+                "session_date": session_date,
+                "starting_equity_jpy": equity,
+                "started_at_ms": now_ms,
+            }
+            await self._insert_if_absent(
+                connection, paper_daily_risk_sessions, session_values,
+                ["account_id", "session_date"],
+            )
+            session_row = (await connection.execute(
+                select(paper_daily_risk_sessions).where(
+                    paper_daily_risk_sessions.c.account_id == account_id,
+                    paper_daily_risk_sessions.c.session_date == session_date,
+                ).with_for_update()
+            )).mappings().one()
+            starting_equity = Decimal(session_row["starting_equity_jpy"])
+            session_started_at = int(session_row["started_at_ms"])
+
+            trades_today = int((await connection.execute(
+                select(func.count()).select_from(paper_orders).where(
+                    paper_orders.c.account_id == account_id,
+                    paper_orders.c.created_at_ms >= session_started_at,
+                )
+            )).scalar_one())
+
+            recent_exits = (await connection.execute(
+                select(
+                    paper_realized_exits.c.realized_pnl_jpy,
+                    paper_realized_exits.c.timestamp_ms,
+                ).where(
+                    paper_realized_exits.c.account_id == account_id,
+                ).order_by(
+                    paper_realized_exits.c.timestamp_ms.desc(),
+                    paper_realized_exits.c.exit_id.desc(),
+                ).limit(100)
+            )).all()
+
+        consecutive_losses = 0
+        last_loss_at_ms = None
+        for row in recent_exits:
+            realized = Decimal(row.realized_pnl_jpy)
+            if realized < 0:
+                if last_loss_at_ms is None:
+                    last_loss_at_ms = int(row.timestamp_ms)
+                if consecutive_losses == 0 or consecutive_losses > 0:
+                    consecutive_losses += 1
+            else:
+                if consecutive_losses > 0:
+                    break
+                # A profitable latest exit ends the current consecutive-loss streak.
+                break
+
+        return PaperPortfolioSnapshot(
+            equity_jpy=equity,
+            available_cash_jpy=cash,
+            current_open_exposure_jpy=exposure,
+            active_positions_count=len(positions),
+            day_start_equity_jpy=starting_equity,
+            daily_pnl_jpy=equity - starting_equity,
+            trades_today=trades_today,
+            consecutive_losses=consecutive_losses,
+            last_loss_at_ms=last_loss_at_ms,
+            open_position_pairs=[str(row["pair"]).lower() for row in positions],
+        )
 
     async def get_portfolio_snapshot(
         self,
