@@ -11,7 +11,7 @@ A safety-first cryptocurrency research and paper-trading platform. Initial excha
 - 6.5 Strategy research: long-only trend-pullback and confirmed-breakout hypotheses from closed 1m/5m/15m candles, with cost and news gates.
 - 6.6 Portfolio risk: stop-distance position sizing, 0.5% planned risk per entry, daily loss lock, position/exposure limits, trade caps, losing-streak cooldown and emergency kill switch. Portfolio snapshots are supplied to the evaluator; no account balance or order execution is connected.
 - 6.7 Backtesting: historical closed-candle replay with next-bar-open entries, realistic cost assumptions, stop/target exits, cash and buy-and-hold benchmarks and stress tests. Historical news filtering is unavailable because no timestamp-complete news archive exists.
-- 6.8 Walk-forward selection: strategy selection occurs on past training windows and is tested on two expanding out-of-sample folds. The same strategy must pass both folds on net return, trade count, drawdown and profit-factor hurdles. Eligible pairs are sourced dynamically from the Bitbank scanner. If no strategy passes, the output recommends no trade.
+- 6.8 Walk-forward selection: strategy selection occurs on past training windows and is tested on five expanding out-of-sample folds. At least four folds must clear net-return, trade-count, drawdown and profit-factor hurdles; the same strategy must remain stable across folds and the flash-crash stress gate must pass. Eligible pairs are sourced dynamically from the Bitbank scanner. If no strategy passes, the output recommends no trade.
 
 ## API
 

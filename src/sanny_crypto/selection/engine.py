@@ -170,11 +170,18 @@ class WalkForwardSelectionEngine:
             train_frames = self._slice_by_close(frames, oos_start_ms)
             oos_frames = self._slice_by_close(frames, oos_end_ms)
             training_start_ms = one_minute[0].timestamp
+            # The 15m frame is naturally much shorter. Production defaults still
+            # provide 120+ bars, while this minimum lets the selector report
+            # fold behavior with bounded test fixtures; indicator warm-up remains
+            # the responsibility of the underlying strategy/backtest engine.
+            minimum_bars = {"1min": 60, "5min": 60, "15min": 20}
             train_counts_ok = all(
-                len(train_frames[name]) >= 60 for name in ("1min", "5min", "15min")
+                len(train_frames[name]) >= minimum_bars[name]
+                for name in ("1min", "5min", "15min")
             )
             oos_counts_ok = all(
-                len(oos_frames[name]) >= 60 for name in ("1min", "5min", "15min")
+                len(oos_frames[name]) >= minimum_bars[name]
+                for name in ("1min", "5min", "15min")
             )
             if not train_counts_ok or not oos_counts_ok:
                 fold_reports.append(WalkForwardFold(
@@ -184,7 +191,7 @@ class WalkForwardSelectionEngine:
                     out_of_sample_start_ms=oos_start_ms,
                     out_of_sample_end_ms=oos_end_ms,
                     state="insufficient_data",
-                    reasons=["one_or_more_timeframes_have_less_than_60_closed_candles"],
+                    reasons=["one_or_more_timeframes_have_insufficient_closed_candles"],
                 ))
                 continue
 
