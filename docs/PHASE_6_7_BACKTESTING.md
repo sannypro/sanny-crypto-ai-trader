@@ -19,8 +19,8 @@ The report includes net return, buy-and-hold and cash benchmarks, maximum drawdo
 The engine reruns the same signal history under:
 - doubled taker fees;
 - doubled slippage;
-- tripled spread cost;
-- combined doubled fees/slippage, tripled spread cost and an extra 150 bps stop-gap penalty for a flash-crash-style adverse exit.
+- tripled spread;
+- combined doubled fees/slippage, tripled spread and an extra 150 bps stop-gap penalty for a flash-crash-style adverse exit.
 
 These are deterministic what-if shocks, not statistical estimates of crash probability.
 
@@ -30,4 +30,4 @@ GET /api/v1/backtest/run/{pair}?strategy=trend_pullback&initial_capital_jpy=1000
 
 Historical news is not applied to past entries because a complete, timestamped news archive and historical source-availability timeline are not yet available. The report flags historical_news_filter_applied=false. No future data is used for signal generation; no execution, account integration or order placement exists.
 
-Candle backtests still cannot reproduce queue priority, hidden liquidity, websocket gaps, partial fills, exchange outages or exact latency. Results are hypotheses for the next walk-forward selection stage, not proof of future profitability.
+Candle backtests cannot reproduce queue priority, hidden liquidity, websocket gaps, partial fills, exchange outages or exact latency. Results are hypotheses for the next walk-forward selection stage, not proof of future profitability.

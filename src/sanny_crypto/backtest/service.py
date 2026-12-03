@@ -1,0 +1,89 @@
+"""Load historical closed candles from the normalized market event store."""
+import time
+from typing import Protocol
+
+from sanny_crypto.analysis.models import AnalysisCandle
+from sanny_crypto.backtest.engine import INTERVAL_MS, ShortTermBacktestEngine
+from sanny_crypto.backtest.models import BacktestResponse
+from sanny_crypto.market_data.models import NormalizedMarketEvent
+from sanny_crypto.strategy.models import StrategyName
+
+
+class CandleEventRepository(Protocol):
+    async def list_events(self, *, limit: int = 100, pair: str | None = None,
+                          event_type: str | None = None) -> list[NormalizedMarketEvent]: ...
+
+
+class BacktestService:
+    def __init__(self, repository: CandleEventRepository, engine: ShortTermBacktestEngine) -> None:
+        self.repository = repository
+        self.engine = engine
+
+    @staticmethod
+    def _closed_candle(event: NormalizedMarketEvent, *, now_ms: int) -> AnalysisCandle | None:
+        payload = dict(event.payload)
+        interval = payload.get("interval")
+        duration = INTERVAL_MS.get(interval)
+        if duration is None or payload.get("is_closed") is False:
+            return None
+        if payload.get("is_closed") is True:
+            is_closed = True
+        elif event.source == "rest_historical":
+            timestamp = int(payload.get("timestamp", -1))
+            is_closed = timestamp >= 0 and timestamp + duration <= now_ms
+        else:
+            is_closed = False
+        if not is_closed:
+            return None
+        payload["is_closed"] = True
+        try:
+            return AnalysisCandle.model_validate(payload)
+        except Exception:
+            return None
+
+    async def run(
+        self,
+        pair: str,
+        strategy: StrategyName,
+        *,
+        limit: int = 1000,
+        initial_capital_jpy,
+        taker_fee_bps_per_side,
+        slippage_bps_per_side,
+        spread_cost_buffer_bps,
+        quantity_step,
+        max_holding_bars: int = 30,
+        fee_source: str = "configured_assumption",
+        now_ms: int | None = None,
+    ) -> BacktestResponse:
+        if not 60 <= limit <= 1000:
+            raise ValueError("Backtest lookback must be between 60 and 1000 candles.")
+        now = now_ms if now_ms is not None else int(time.time() * 1000)
+        normalized_pair = pair.strip().lower()
+        events = await self.repository.list_events(
+            limit=1000, pair=normalized_pair, event_type="candle"
+        )
+        revisions: dict[tuple[str, int], tuple[int, AnalysisCandle]] = {}
+        for event in events:
+            candle = self._closed_candle(event, now_ms=now)
+            if candle is None or candle.pair != normalized_pair:
+                continue
+            key = (candle.interval, candle.timestamp)
+            current = revisions.get(key)
+            if current is None or event.received_at_ms > current[0]:
+                revisions[key] = (event.received_at_ms, candle)
+        frames: dict[str, list[AnalysisCandle]] = {}
+        for interval in ("1min", "5min", "15min"):
+            rows = [value[1] for key, value in revisions.items() if key[0] == interval]
+            frames[interval] = sorted(rows, key=lambda item: item.timestamp)[-limit:]
+        return self.engine.run(
+            normalized_pair, strategy, frames,
+            initial_capital_jpy=initial_capital_jpy,
+            taker_fee_bps_per_side=taker_fee_bps_per_side,
+            slippage_bps_per_side=slippage_bps_per_side,
+            spread_cost_buffer_bps=spread_cost_buffer_bps,
+            quantity_step=quantity_step,
+            max_holding_bars=max_holding_bars,
+            fee_source=fee_source,
+            now_ms=now,
+        )

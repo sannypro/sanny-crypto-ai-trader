@@ -40,7 +40,7 @@ def test_backtest_simulator_enters_on_next_bar_open_and_stop_wins_when_both_hit(
         max_holding_bars=10, scenario=_Scenario("test"),
     )
     assert len(trades) == 1
-    assert trades[0].entry_timestamp_ms == 120_000 - 60_000
+    assert trades[0].entry_timestamp_ms == 60_000
     assert trades[0].entry_reference_price == Decimal("100")
     assert trades[0].exit_reason == "stop_loss"
     assert trades[0].exit_reference_price == Decimal("95")
@@ -69,6 +69,6 @@ def test_backtest_simulator_applies_fee_and_slippage_costs():
 def test_backtest_requires_closed_candles_and_sufficient_timeframes():
     engine = ShortTermBacktestEngine()
     data = frames()
+    data["5min"][-1] = data["5min"][-1].model_copy(update={"is_closed": False})
     with pytest.raises(ValueError, match="closed"):
-        data["5min"][-1] = data["5min"][-1].model_copy(update={"is_closed": False})
         engine.run("btc_jpy", "trend_pullback", data)
