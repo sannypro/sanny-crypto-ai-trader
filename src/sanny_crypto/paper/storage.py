@@ -166,6 +166,18 @@ paper_worker_leases = Table(
     Column("updated_at_ms", BigInteger, nullable=False),
 )
 
+
+paper_scheduler_jobs = Table(
+    "paper_scheduler_jobs",
+    metadata,
+    Column("job_name", String(64), primary_key=True),
+    Column("last_started_at_ms", BigInteger, nullable=False, default=0),
+    Column("last_completed_at_ms", BigInteger, nullable=True),
+    Column("last_success_at_ms", BigInteger, nullable=True),
+    Column("last_state", String(32), nullable=False, default="never_run"),
+    Column("last_error", String(240), nullable=True),
+)
+
 class InsufficientPaperCashError(ValueError):
     """A paper BUY would make the virtual cash balance negative."""
 
@@ -516,6 +528,83 @@ class SQLAlchemyPaperLedgerRepository:
         return PaperOrderResponse.model_validate(values)
 
 
+
+
+    async def claim_scheduler_job(
+        self,
+        *,
+        job_name: str,
+        now_ms: int,
+        interval_ms: int,
+    ) -> bool:
+        """Persistently claim a job only after its minimum interval has elapsed."""
+        if not job_name or len(job_name) > 64 or interval_ms < 1_000:
+            raise ValueError("Scheduled job name and interval are invalid.")
+        async with self.engine.begin() as connection:
+            await self._insert_if_absent(
+                connection,
+                paper_scheduler_jobs,
+                {
+                    "job_name": job_name,
+                    "last_started_at_ms": 0,
+                    "last_completed_at_ms": None,
+                    "last_success_at_ms": None,
+                    "last_state": "never_run",
+                    "last_error": None,
+                },
+                ["job_name"],
+            )
+            row = (await connection.execute(
+                select(paper_scheduler_jobs).where(
+                    paper_scheduler_jobs.c.job_name == job_name,
+                ).with_for_update()
+            )).mappings().one()
+            last_started = int(row["last_started_at_ms"] or 0)
+            if now_ms < last_started or now_ms - last_started < interval_ms:
+                return False
+            result = await connection.execute(
+                update(paper_scheduler_jobs).where(
+                    paper_scheduler_jobs.c.job_name == job_name,
+                    paper_scheduler_jobs.c.last_started_at_ms == last_started,
+                ).values(
+                    last_started_at_ms=now_ms,
+                    last_state="running",
+                    last_error=None,
+                )
+            )
+        return result.rowcount == 1
+
+    async def complete_scheduler_job(
+        self,
+        *,
+        job_name: str,
+        now_ms: int,
+        success: bool,
+        state: str,
+        error: str | None = None,
+    ) -> None:
+        async with self.engine.begin() as connection:
+            await connection.execute(
+                update(paper_scheduler_jobs)
+                .where(paper_scheduler_jobs.c.job_name == job_name)
+                .values(
+                    last_completed_at_ms=now_ms,
+                    last_success_at_ms=(
+                        now_ms if success else paper_scheduler_jobs.c.last_success_at_ms
+                    ),
+                    last_state=state[:32],
+                    last_error=error[:240] if error else None,
+                )
+            )
+
+    async def get_scheduler_job_status(self, *, job_name: str) -> dict | None:
+        async with self.engine.connect() as connection:
+            row = (await connection.execute(
+                select(paper_scheduler_jobs).where(
+                    paper_scheduler_jobs.c.job_name == job_name,
+                )
+            )).mappings().first()
+        return dict(row) if row is not None else None
 
     async def claim_worker_lease(
         self,
