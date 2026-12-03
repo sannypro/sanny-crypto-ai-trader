@@ -512,19 +512,19 @@ class SQLAlchemyPaperLedgerRepository:
             )).all()
 
         consecutive_losses = 0
-        last_loss_at_ms = None
         for row in recent_exits:
-            realized = Decimal(row.realized_pnl_jpy)
-            if realized < 0:
-                if last_loss_at_ms is None:
-                    last_loss_at_ms = int(row.timestamp_ms)
-                if consecutive_losses == 0 or consecutive_losses > 0:
-                    consecutive_losses += 1
+            if Decimal(row.realized_pnl_jpy) < 0:
+                consecutive_losses += 1
             else:
-                if consecutive_losses > 0:
-                    break
-                # A profitable latest exit ends the current consecutive-loss streak.
                 break
+        last_loss_at_ms = next(
+            (
+                int(row.timestamp_ms)
+                for row in recent_exits
+                if Decimal(row.realized_pnl_jpy) < 0
+            ),
+            None,
+        )
 
         return PaperPortfolioSnapshot(
             equity_jpy=equity,

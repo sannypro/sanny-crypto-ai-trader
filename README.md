@@ -71,3 +71,12 @@ This phase adds the ledger foundation only. It does not create paper orders from
 ## Phase 6.8.2 — Order-book paper-fill simulator
 
 The internal PaperExecutionSimulator walks visible asks for BUY and bids for SELL, calculates a full-fill VWAP, fee and slippage against the top executable price, and rejects stale/future books, invalid or crossed books, circuit-break depth, insufficient displayed quantity and slippage above the configured limit. It is a deterministic snapshot model only. It does not account for queue priority, cancellations, latency or market movement, and it neither sends an exchange order nor writes a fill to the ledger.
+
+
+## Phase 6.8.3 — Risk-integrated paper entry
+
+POST /api/v1/paper/execute accepts only a pair, a deterministic strategy family and a required idempotency key. It does not accept portfolio balances, risk figures or requested quantity from the caller. The service loads current public JPY tickers, a fresh order-book snapshot, current pair metadata/status and the stored strategy/news research report. It blocks entries unless the requested candidate is approved, all three closed-candle timeframes and ticker marks are fresh, the news guard is clear, order-book microstructure is ready, and the ledger-derived portfolio passes the configured risk engine.
+
+The risk engine sizes quantity. The paper fill simulator then walks current visible ask depth, estimates the single-entry fill and fee, and the risk gate rechecks against actual simulated VWAP/slippage. If the revised risk cap reduces quantity, the simulator reprices the smaller quantity and rechecks; non-convergence blocks the entry. Only a stable final approval reaches the transactional paper ledger. Duplicate idempotency keys return the existing order for the same pair/strategy and reject conflicting reuse.
+
+Paper daily-loss sessions are anchored to the first risk evaluation on each Asia/Tokyo calendar day. Equity is virtual cash plus fresh mark-to-market value of open positions; missing position marks block execution. Consecutive-loss state is derived from persisted realized SELL exits. This stage enables request-triggered paper BUY entries only: no background scheduler, automatic stop/target exits, SELL endpoint, private API, signed request or live order submission is added.
