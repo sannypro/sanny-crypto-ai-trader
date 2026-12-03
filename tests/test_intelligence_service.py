@@ -1,0 +1,76 @@
+import hashlib
+import json
+from decimal import Decimal
+
+import pytest
+
+from sanny_crypto.analysis.models import AnalysisCandle
+from sanny_crypto.intelligence.service import MarketIntelligenceService
+from sanny_crypto.market_data.models import NormalizedMarketEvent
+
+
+class EventRepository:
+    def __init__(self, events):
+        self.events = events
+
+    async def list_events(self, *, limit=100, pair=None, event_type=None):
+        selected = list(self.events)
+        if pair:
+            selected = [item for item in selected if item.pair == pair]
+        if event_type:
+            selected = [item for item in selected if item.event_type == event_type]
+        return sorted(selected, key=lambda item: item.received_at_ms, reverse=True)[:limit]
+
+
+def _event(index: int, *, interval: str = "1min", revision: int = 0):
+    close = Decimal("100") + Decimal(index) + Decimal(revision) / Decimal("10")
+    candle = AnalysisCandle(
+        pair="btc_jpy",
+        interval=interval,
+        open=close,
+        high=close + Decimal("2"),
+        low=close - Decimal("2"),
+        close=close,
+        volume=Decimal("3"),
+        timestamp=index * 60_000,
+        is_closed=True,
+    )
+    payload = candle.model_dump(mode="json")
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return NormalizedMarketEvent(
+        event_id=hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        pair="btc_jpy",
+        event_type="candle",
+        source="rest_historical",
+        event_timestamp_ms=index * 60_000,
+        received_at_ms=index * 60_000 + revision + 1,
+        payload=payload,
+    )
+
+
+@pytest.mark.asyncio
+async def test_intelligence_service_filters_interval_and_uses_latest_revision():
+    events = [_event(index) for index in range(1, 61)]
+    events.append(_event(60, revision=5))
+    events.append(_event(61, interval="5min"))
+    service = MarketIntelligenceService(EventRepository(events))
+
+    result = await service.analyze("BTC_JPY", "1min", limit=50)
+    assert result.pair == "btc_jpy"
+    assert result.interval == "1min"
+    assert result.candle_count == 50
+    assert result.generated_at_ms > 0
+
+
+@pytest.mark.asyncio
+async def test_intelligence_service_reports_missing_history():
+    service = MarketIntelligenceService(EventRepository([]))
+    with pytest.raises(LookupError, match="No stored"):
+        await service.analyze("btc_jpy", "1min")
+
+
+@pytest.mark.asyncio
+async def test_intelligence_service_rejects_invalid_lookback():
+    service = MarketIntelligenceService(EventRepository([]))
+    with pytest.raises(ValueError, match="between 50 and 1000"):
+        await service.analyze("btc_jpy", "1min", limit=20)

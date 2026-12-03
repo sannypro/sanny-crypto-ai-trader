@@ -12,7 +12,9 @@ Bitbank REST routes are available under /api/v1/market/bitbank. Normalized event
 
 The Phase 3 pipeline normalizes exchange events, rejects duplicate/stale/out-of-order data, aggregates trade-driven 1-minute/5-minute/15-minute candles, and stores append-only events.
 
-Phase 4 exposes deterministic technical indicators and pivot-based support/resistance at /api/v1/analysis/indicators/{pair}. Supported calculations include SMA, EMA, RSI, MACD, Bollinger Bands, ATR, rolling VWAP, and descriptive market context. Indicator values are not trading signals.
+Phase 4 provides deterministic technical indicators and support/resistance at /api/v1/analysis/indicators/{pair}: SMA, EMA, RSI, MACD, Bollinger Bands, ATR, rolling VWAP, and descriptive context.
+
+Phase 5 provides read-only market intelligence at /api/v1/intelligence/market/{pair}: ADX/+DI/-DI trend classification, ATR-relative volatility regime, a normalized momentum score, prior-volume anomaly detection, and candle-close/volume/ADX breakout confirmation. Its condition score is a heuristic market-readability measure, not a probability or expected return.
 
 ## Quick start
 
@@ -43,4 +45,4 @@ Copy .env.example to .env. Defaults are safe: TRADING_MODE=paper, LIVE_TRADING_E
 
 ## Roadmap
 
-Phase 1: foundation and CI. Phase 2: Bitbank public API. Phase 3: normalized market-data pipeline and persistence. Phase 4: technical indicator engine. Later phases add strategy research, risk controls, backtesting, paper execution, and only then separately gated live execution.
+Phase 1: foundation and CI. Phase 2: Bitbank public API. Phase 3: normalized market-data pipeline and persistence. Phase 4: technical indicators. Phase 5: deterministic market intelligence. Later phases add Gemini-assisted interpretation, strategy research, risk controls, backtesting, paper execution, and only then separately gated live execution.

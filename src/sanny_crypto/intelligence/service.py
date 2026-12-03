@@ -1,0 +1,78 @@
+"""Read stored candle history and produce market-intelligence results."""
+
+import time
+from typing import Protocol
+
+from sanny_crypto.analysis.models import AnalysisCandle
+from sanny_crypto.exchange.bitbank.models import CandleInterval
+from sanny_crypto.intelligence.engine import MarketIntelligenceEngine
+from sanny_crypto.intelligence.models import MarketIntelligenceResponse
+from sanny_crypto.market_data.models import NormalizedMarketEvent
+
+
+class CandleEventRepository(Protocol):
+    async def list_events(
+        self,
+        *,
+        limit: int = 100,
+        pair: str | None = None,
+        event_type: str | None = None,
+    ) -> list[NormalizedMarketEvent]: ...
+
+
+class MarketIntelligenceService:
+    """Analyze the newest stored candle revision for each candle timestamp."""
+
+    def __init__(
+        self,
+        repository: CandleEventRepository,
+        *,
+        engine: MarketIntelligenceEngine | None = None,
+    ) -> None:
+        self.repository = repository
+        self.engine = engine or MarketIntelligenceEngine()
+
+    async def analyze(
+        self,
+        pair: str,
+        interval: CandleInterval,
+        *,
+        limit: int = 200,
+    ) -> MarketIntelligenceResponse:
+        if not 50 <= limit <= 1000:
+            raise ValueError("Intelligence lookback must be between 50 and 1000 candles.")
+
+        normalized_pair = pair.strip().lower()
+        events = await self.repository.list_events(
+            limit=1000,
+            pair=normalized_pair,
+            event_type="candle",
+        )
+        revisions: dict[int, tuple[int, AnalysisCandle]] = {}
+        for event in events:
+            payload = event.payload
+            if payload.get("interval") != interval:
+                continue
+            try:
+                candle = AnalysisCandle.model_validate(payload)
+            except Exception:
+                continue
+            if candle.pair != normalized_pair:
+                continue
+            current = revisions.get(candle.timestamp)
+            if current is None or event.received_at_ms > current[0]:
+                revisions[candle.timestamp] = (event.received_at_ms, candle)
+
+        candles = [
+            item[1]
+            for item in sorted(revisions.values(), key=lambda item: item[1].timestamp)
+        ][-limit:]
+        if not candles:
+            raise LookupError(
+                f"No stored {interval} candles are available for {normalized_pair}."
+            )
+
+        response = self.engine.analyze(candles)
+        return response.model_copy(
+            update={"generated_at_ms": int(time.time() * 1000)}
+        )
