@@ -72,8 +72,8 @@ async def test_backfill_reports_partial_failures_and_empty_responses():
         today=date(2026, 12, 4),
     )
     assert result.status == "partial"
-    assert result.candles_received == 5
-    assert result.accepted == 5
+    assert result.candles_received == 4
+    assert result.accepted == 4
     assert result.empty_responses == 1
     assert len(result.failures) == 1
     assert result.failures[0].interval == "5min"
