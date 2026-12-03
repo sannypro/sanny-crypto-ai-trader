@@ -10,6 +10,9 @@ from sanny_crypto.strategy.models import StrategyName
 
 
 class CandleEventRepository(Protocol):
+    async def list_candle_events(
+        self, *, pair: str, limit: int = 12_000
+    ) -> list[NormalizedMarketEvent]: ...
     async def list_events(
         self, *, limit: int = 100, pair: str | None = None,
         event_type: str | None = None,
@@ -44,20 +47,32 @@ class BacktestService:
         except Exception:
             return None
 
-    async def load_frames(self, pair: str, *, limit: int = 1000, now_ms: int | None = None) -> dict[str, list[AnalysisCandle]]:
-        if not 60 <= limit <= 5000:
-            raise ValueError("Backtest lookback must be between 60 and 5000 candles.")
+    async def load_frames(
+        self,
+        pair: str,
+        *,
+        limit: int = 1000,
+        now_ms: int | None = None,
+    ) -> dict[str, list[AnalysisCandle]]:
+        """Load deduplicated closed candles; limit applies separately to each timeframe."""
+        if not 60 <= limit <= 6000:
+            raise ValueError(
+                "Backtest lookback must be between 60 and 6000 candles per timeframe."
+            )
         now = now_ms if now_ms is not None else int(time.time() * 1000)
         normalized_pair = pair.strip().lower()
-        candle_reader = getattr(self.repository, "list_candle_events", None)
-        if candle_reader is not None:
-            events = await candle_reader(
-                pair=normalized_pair, limit=min(20_000, max(1_000, limit * 5))
+
+        if hasattr(self.repository, "list_candle_events"):
+            events = await self.repository.list_candle_events(
+                pair=normalized_pair,
+                limit=min(20_000, limit * 3),
             )
         else:
+            # Backward-compatible fallback for lightweight repositories and tests.
             events = await self.repository.list_events(
                 limit=1000, pair=normalized_pair, event_type="candle"
             )
+
         revisions: dict[tuple[str, int], tuple[int, AnalysisCandle]] = {}
         for event in events:
             candle = self._closed_candle(event, now_ms=now)
@@ -67,6 +82,7 @@ class BacktestService:
             current = revisions.get(key)
             if current is None or event.received_at_ms > current[0]:
                 revisions[key] = (event.received_at_ms, candle)
+
         frames: dict[str, list[AnalysisCandle]] = {}
         for interval in ("1min", "5min", "15min"):
             rows = [value[1] for key, value in revisions.items() if key[0] == interval]
