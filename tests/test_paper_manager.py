@@ -197,7 +197,7 @@ async def test_trailing_stop_recovers_after_repository_restart_and_closes_remain
         assert result.actions[0].exit_quantity == Decimal("0.0025")
         assert snapshot.open_positions == []
         assert len(snapshot.recent_orders) == 3
-        assert snapshot.recent_fills[-1].side == "sell"
+        assert snapshot.recent_fills[0].side == "sell"
     finally:
         await recovered_repository.close()
 
