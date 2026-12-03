@@ -1,7 +1,7 @@
 """Load stored candle events and produce analysis responses."""
 
 import time
-from collections.abc import Protocol
+from typing import Protocol
 
 from sanny_crypto.analysis.engine import TechnicalIndicatorEngine
 from sanny_crypto.analysis.levels import find_support_resistance
