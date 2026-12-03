@@ -1,0 +1,120 @@
+"""Load stored candle events and produce analysis responses."""
+
+import time
+from collections.abc import Protocol
+
+from sanny_crypto.analysis.engine import TechnicalIndicatorEngine
+from sanny_crypto.analysis.levels import find_support_resistance
+from sanny_crypto.analysis.models import (
+    AnalysisCandle,
+    MarketContext,
+    TechnicalAnalysisResponse,
+)
+from sanny_crypto.exchange.bitbank.models import CandleInterval
+from sanny_crypto.market_data.models import NormalizedMarketEvent
+
+
+class CandleEventRepository(Protocol):
+    async def list_events(
+        self,
+        *,
+        limit: int = 100,
+        pair: str | None = None,
+        event_type: str | None = None,
+    ) -> list[NormalizedMarketEvent]: ...
+
+
+class TechnicalAnalysisService:
+    """Analyzes the newest stored candle revision for each timestamp."""
+
+    def __init__(
+        self,
+        repository: CandleEventRepository,
+        *,
+        engine: TechnicalIndicatorEngine | None = None,
+    ) -> None:
+        self.repository = repository
+        self.engine = engine or TechnicalIndicatorEngine()
+
+    async def analyze(
+        self,
+        pair: str,
+        interval: CandleInterval,
+        *,
+        limit: int = 200,
+    ) -> TechnicalAnalysisResponse:
+        if not 50 <= limit <= 1000:
+            raise ValueError("Analysis lookback must be between 50 and 1000 candles.")
+
+        normalized_pair = pair.strip().lower()
+        events = await self.repository.list_events(
+            limit=1000,
+            pair=normalized_pair,
+            event_type="candle",
+        )
+
+        revisions: dict[int, tuple[int, AnalysisCandle]] = {}
+        for event in events:
+            payload = event.payload
+            if payload.get("interval") != interval:
+                continue
+            try:
+                candle = AnalysisCandle.model_validate(payload)
+            except Exception:
+                continue
+            if candle.pair != normalized_pair:
+                continue
+            current = revisions.get(candle.timestamp)
+            if current is None or event.received_at_ms > current[0]:
+                revisions[candle.timestamp] = (event.received_at_ms, candle)
+
+        candles = [item[1] for item in sorted(revisions.values(), key=lambda item: item[1].timestamp)]
+        candles = candles[-limit:]
+        if not candles:
+            raise LookupError(f"No stored {interval} candles are available for {normalized_pair}.")
+
+        points = self.engine.calculate(candles)
+        latest = points[-1]
+        supports, resistances = find_support_resistance(candles)
+
+        if latest.ema_21 is None:
+            price_vs_ema = "unavailable"
+        else:
+            price_vs_ema = "above" if latest.close > latest.ema_21 else "below"
+
+        if latest.rsi_14 is None:
+            rsi_state = "unavailable"
+        elif latest.rsi_14 < 30:
+            rsi_state = "oversold"
+        elif latest.rsi_14 > 70:
+            rsi_state = "overbought"
+        else:
+            rsi_state = "neutral"
+
+        if (
+            latest.bollinger_upper is None
+            or latest.bollinger_lower is None
+        ):
+            band_position = "unavailable"
+        elif latest.close > latest.bollinger_upper:
+            band_position = "above_upper"
+        elif latest.close < latest.bollinger_lower:
+            band_position = "below_lower"
+        else:
+            band_position = "within_bands"
+
+        return TechnicalAnalysisResponse(
+            pair=normalized_pair,
+            interval=interval,
+            candle_count=len(candles),
+            generated_at_ms=int(time.time() * 1000),
+            latest=latest,
+            series=points,
+            support_levels=supports,
+            resistance_levels=resistances,
+            context=MarketContext(
+                price_vs_ema_21=price_vs_ema,
+                rsi_state=rsi_state,
+                bollinger_position=band_position,
+            ),
+        )
