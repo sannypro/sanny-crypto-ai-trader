@@ -1,112 +1,74 @@
 from decimal import Decimal
 
 import pytest
-from pydantic import ValidationError
 
-from sanny_crypto.backtest.engine import BacktestEngine
-from sanny_crypto.backtest.models import BacktestRequest, ReplayBar, ReplaySignal
+from sanny_crypto.analysis.models import AnalysisCandle
+from sanny_crypto.backtest.engine import ShortTermBacktestEngine, _Scenario, _Setup
 
 
-def bars(rows):
-    return [
-        ReplayBar(
-            timestamp_ms=timestamp, open=Decimal(str(open_)),
-            high=Decimal(str(high)), low=Decimal(str(low)),
-            close=Decimal(str(close)), volume=Decimal("1000"),
-        )
-        for timestamp, open_, high, low, close in rows
+def candle(pair, interval, timestamp, open_price, high, low, close, volume="1000"):
+    return AnalysisCandle(
+        pair=pair, interval=interval, timestamp=timestamp,
+        open=Decimal(str(open_price)), high=Decimal(str(high)),
+        low=Decimal(str(low)), close=Decimal(str(close)),
+        volume=Decimal(str(volume)), is_closed=True,
+    )
+
+
+def frames(pair="btc_jpy"):
+    result = {}
+    for interval, step in (("1min", 60_000), ("5min", 300_000), ("15min", 900_000)):
+        result[interval] = [
+            candle(pair, interval, index * step, 100 + index, 102 + index, 99 + index, 101 + index)
+            for index in range(70)
+        ]
+    return result
+
+
+def test_backtest_simulator_enters_on_next_bar_open_and_stop_wins_when_both_hit():
+    engine = ShortTermBacktestEngine()
+    one = [
+        candle("btc_jpy", "1min", 0, 100, 101, 99, 100),
+        candle("btc_jpy", "1min", 60_000, 100, 115, 90, 105),
+        candle("btc_jpy", "1min", 120_000, 105, 106, 104, 105),
     ]
+    setups = {0: _Setup(0, Decimal("95"), Decimal("110"))}
+    metrics, trades = engine._simulate(
+        one, setups, initial_capital=Decimal("100000"),
+        fee_bps=Decimal("0"), slippage_bps=Decimal("0"),
+        spread_bps=Decimal("0"), quantity_step=Decimal("0.0001"),
+        max_holding_bars=10, scenario=_Scenario("test"),
+    )
+    assert len(trades) == 1
+    assert trades[0].entry_timestamp_ms == 120_000 - 60_000
+    assert trades[0].entry_reference_price == Decimal("100")
+    assert trades[0].exit_reason == "stop_loss"
+    assert trades[0].exit_reference_price == Decimal("95")
+    assert metrics.total_trades == 1
 
 
-def signal(decision_at, close, **overrides):
-    values = {
-        "decision_at_ms": decision_at, "strategy": "trend_pullback",
-        "research_candidate_approved": True, "signal_reference_close": str(close),
-        "stop_distance_bps": "100", "target_distance_bps": "200",
-    }
-    values.update(overrides)
-    return ReplaySignal.model_validate(values)
-
-
-def request(data, signals, **overrides):
-    values = {
-        "pair": "btc_jpy", "bars": data, "signals": signals,
-        "initial_capital_jpy": "100000", "fee_bps_per_side": "10",
-        "slippage_bps_per_side": "2", "spread_bps_round_trip": "4",
-        "max_holding_bars": 5, "run_stress_scenarios": False,
-    }
-    values.update(overrides)
-    return BacktestRequest.model_validate(values)
-
-
-def test_backtest_enters_next_bar_and_closes_at_take_profit_after_costs():
-    data = bars([
-        (0, 100, 101, 99, 100),
-        (60_000, 100, 103, 99.9, 102),
-        (120_000, 102, 105, 101, 104),
-    ])
-    result = BacktestEngine().run(request(data, [signal(60_000, 100)]))
-    baseline = result.scenarios[0]
-    assert baseline.metrics.total_trades == 1
-    trade = baseline.trades[0]
-    assert trade.entry_at_ms == 60_000
-    assert trade.exit_reason == "take_profit"
-    assert trade.entry_price > Decimal("100")
-    assert trade.total_fees_jpy > 0
-    assert result.order_submitted is False
-
-
-def test_backtest_resolves_same_bar_stop_and_target_to_stop_first():
-    data = bars([
-        (0, 100, 101, 99, 100),
-        (60_000, 100, 103, 98, 101),
-    ])
-    result = BacktestEngine().run(request(data, [signal(60_000, 100)]))
-    assert result.scenarios[0].trades[0].exit_reason == "stop_loss"
-    assert result.scenarios[0].trades[0].net_pnl_jpy < 0
-
-
-def test_backtest_skips_unapproved_gap_and_overlapping_signals():
-    data = bars([
-        (0, 100, 101, 99, 100),
-        (60_000, 100, 101, 99, 100),
-        (120_000, 110, 112, 109, 111),
-        (180_000, 110, 111, 109, 110),
-    ])
-    signals = [
-        signal(60_000, 100),
-        signal(120_000, 100, research_candidate_approved=False),
+def test_backtest_simulator_applies_fee_and_slippage_costs():
+    engine = ShortTermBacktestEngine()
+    one = [
+        candle("btc_jpy", "1min", 0, 100, 101, 99, 100),
+        candle("btc_jpy", "1min", 60_000, 100, 106, 99, 105),
+        candle("btc_jpy", "1min", 120_000, 105, 106, 104, 105),
     ]
-    result = BacktestEngine().run(request(data, signals))
-    reasons = {item.reason for item in result.scenarios[0].skipped_signals}
-    assert "entry_gap_exceeds_limit" in reasons
-    assert "research_candidate_not_approved" in reasons
+    setups = {0: _Setup(0, Decimal("95"), Decimal("104"))}
+    metrics, trades = engine._simulate(
+        one, setups, initial_capital=Decimal("100000"),
+        fee_bps=Decimal("10"), slippage_bps=Decimal("5"),
+        spread_bps=Decimal("10"), quantity_step=Decimal("0.0001"),
+        max_holding_bars=10, scenario=_Scenario("test"),
+    )
+    assert trades[0].total_costs_jpy > 0
+    assert metrics.total_fees_jpy > 0
+    assert metrics.estimated_execution_costs_jpy > 0
 
 
-def test_backtest_emits_stress_cases_and_costs_reduce_performance():
-    data = bars([
-        (0, 100, 101, 99, 100),
-        (60_000, 100, 103, 99.9, 102),
-        (120_000, 102, 105, 101, 104),
-    ])
-    result = BacktestEngine().run(request(data, [signal(60_000, 100)], run_stress_scenarios=True))
-    assert [scenario.scenario for scenario in result.scenarios] == [
-        "baseline", "double_execution_costs", "stop_gap_100bps", "combined_stress"
-    ]
-    assert result.scenarios[1].metrics.total_fees_jpy >= result.scenarios[0].metrics.total_fees_jpy
-
-
-def test_backtest_rejects_future_or_misaligned_signal_reference_data():
-    data = bars([(0, 100, 101, 99, 100), (60_000, 100, 101, 99, 100)])
-    with pytest.raises(ValidationError):
-        request(data, [signal(60_000, 101)])
-    with pytest.raises(ValidationError):
-        request(data, [signal(90_000, 100)])
-
-
-def test_backtest_rejects_invalid_ohlc_and_non_chronological_bars():
-    with pytest.raises(ValidationError):
-        ReplayBar(timestamp_ms=0, open=100, high=99, low=98, close=100, volume=1)
-    data = bars([(60_000, 100, 101, 99, 100), (0, 100, 101, 99, 100)])
-    with pytest.raises(ValidationError):
-        request(data, [])
+def test_backtest_requires_closed_candles_and_sufficient_timeframes():
+    engine = ShortTermBacktestEngine()
+    data = frames()
+    with pytest.raises(ValueError, match="closed"):
+        data["5min"][-1] = data["5min"][-1].model_copy(update={"is_closed": False})
+        engine.run("btc_jpy", "trend_pullback", data)

@@ -1,1 +1,1 @@
-"""Historical execution replay and stress-test simulation."""
+"""Historical, cost-aware and stress-tested paper backtesting."""
