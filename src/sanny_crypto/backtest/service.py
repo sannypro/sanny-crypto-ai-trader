@@ -76,6 +76,11 @@ class BacktestService:
         for interval in ("1min", "5min", "15min"):
             rows = [value[1] for key, value in revisions.items() if key[0] == interval]
             frames[interval] = sorted(rows, key=lambda item: item.timestamp)[-limit:]
+        missing = [interval for interval in ("1min", "5min", "15min") if len(frames[interval]) < 60]
+        if missing:
+            raise LookupError(
+                "Insufficient historical closed-candle data for: " + ", ".join(missing)
+            )
         return self.engine.run(
             normalized_pair, strategy, frames,
             initial_capital_jpy=initial_capital_jpy,

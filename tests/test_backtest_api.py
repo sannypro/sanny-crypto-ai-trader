@@ -63,6 +63,11 @@ def test_backtest_api_rejects_invalid_pair_and_query_values():
 
 
 def test_backtest_api_reports_missing_historical_candles():
+    class MissingHistoryService:
+        async def run(self, pair, strategy, **kwargs):
+            raise LookupError("Insufficient historical closed-candle data.")
+
     with TestClient(app) as client:
+        client.app.state.backtest_service = MissingHistoryService()
         response = client.get("/api/v1/backtest/run/btc_jpy")
-    assert response.status_code in (404, 422)
+    assert response.status_code == 404

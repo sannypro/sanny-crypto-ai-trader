@@ -93,6 +93,12 @@ class ShortTermBacktestEngine:
                 raise ValueError(f"{interval} data must contain only closed candles for {pair}.")
             if any(candles[i].timestamp >= candles[i + 1].timestamp for i in range(len(candles) - 1)):
                 raise ValueError(f"{interval} candle timestamps must be strictly increasing.")
+            duration = INTERVAL_MS[interval]
+            if any(
+                candles[i + 1].timestamp - candles[i].timestamp > duration * 3
+                for i in range(len(candles) - 1)
+            ):
+                raise ValueError(f"{interval} history contains a large candle gap.")
             TechnicalIndicatorEngine._validate(candles)
 
     def _signal_setups(
@@ -323,7 +329,7 @@ class ShortTermBacktestEngine:
                     close_position(index, position.setup.target_price, "take_profit")
                     exited_this_bar = True
                 elif stop_hit:
-                    close_position(index, position.setup.stop_price, "stop_loss", scenario.stop_gap_penalty_bps)
+                    close_position(index, position.setup.stop_price, "stop_loss")
                     exited_this_bar = True
                 elif target_hit:
                     close_position(index, position.setup.target_price, "take_profit")
@@ -384,8 +390,11 @@ class ShortTermBacktestEngine:
                                 position.holding_bars += 1
                                 stop_hit = candle.low <= setup.stop_price
                                 target_hit = candle.high >= setup.target_price
-                                if candle.open <= setup.stop_price or stop_hit:
-                                    close_position(index, min(candle.open, setup.stop_price), "stop_loss", scenario.stop_gap_penalty_bps)
+                                if candle.open <= setup.stop_price:
+                                    close_position(index, candle.open, "stop_loss", scenario.stop_gap_penalty_bps)
+                                    exited_this_bar = True
+                                elif stop_hit:
+                                    close_position(index, setup.stop_price, "stop_loss")
                                     exited_this_bar = True
                                 elif candle.open >= setup.target_price or target_hit:
                                     close_position(index, setup.target_price, "take_profit")
