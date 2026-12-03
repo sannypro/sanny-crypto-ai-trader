@@ -615,13 +615,10 @@ class SQLAlchemyPaperLedgerRepository:
                 consecutive_losses += 1
             else:
                 break
-        last_loss_at_ms = next(
-            (
-                int(row.timestamp_ms)
-                for row in recent_exits
-                if Decimal(row.realized_pnl_jpy) < 0
-            ),
-            None,
+        last_loss_at_ms = (
+            int(recent_exits[0].timestamp_ms)
+            if recent_exits and Decimal(recent_exits[0].realized_pnl_jpy) < 0
+            else None
         )
 
         return PaperPortfolioSnapshot(

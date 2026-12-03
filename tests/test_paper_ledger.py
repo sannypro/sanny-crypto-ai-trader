@@ -234,3 +234,45 @@ async def test_paper_ledger_can_lookup_order_by_idempotency_key():
     finally:
         await repository.close()
 
+@pytest.mark.asyncio
+async def test_profitable_realized_exit_clears_consecutive_loss_cooldown_timestamp():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        await repository.get_risk_snapshot(mark_prices_jpy={}, now_ms=NOW)
+        await repository.record_fill(
+            pair="btc_jpy", side="buy", quantity=Decimal("0.001"),
+            price=Decimal("10000000"), fee_jpy=Decimal("10"),
+            idempotency_key="streak-loss-buy", now_ms=NOW + 1,
+        )
+        await repository.record_fill(
+            pair="btc_jpy", side="sell", quantity=Decimal("0.001"),
+            price=Decimal("9000000"), fee_jpy=Decimal("9"),
+            idempotency_key="streak-loss-sell", now_ms=NOW + 2,
+        )
+        losing_snapshot = await repository.get_risk_snapshot(
+            mark_prices_jpy={}, now_ms=NOW + 3,
+        )
+        assert losing_snapshot.consecutive_losses == 1
+        assert losing_snapshot.last_loss_at_ms == NOW + 2
+
+        await repository.record_fill(
+            pair="btc_jpy", side="buy", quantity=Decimal("0.001"),
+            price=Decimal("10000000"), fee_jpy=Decimal("10"),
+            idempotency_key="streak-win-buy", now_ms=NOW + 4,
+        )
+        await repository.record_fill(
+            pair="btc_jpy", side="sell", quantity=Decimal("0.001"),
+            price=Decimal("11000000"), fee_jpy=Decimal("11"),
+            idempotency_key="streak-win-sell", now_ms=NOW + 5,
+        )
+        winning_snapshot = await repository.get_risk_snapshot(
+            mark_prices_jpy={}, now_ms=NOW + 6,
+        )
+        assert winning_snapshot.consecutive_losses == 0
+        assert winning_snapshot.last_loss_at_ms is None
+    finally:
+        await repository.close()
+

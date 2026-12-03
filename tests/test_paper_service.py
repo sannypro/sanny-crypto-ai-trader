@@ -211,6 +211,12 @@ async def test_paper_entry_requires_all_gates_then_records_one_simulated_fill():
         assert snapshot.account.cash_balance_jpy < Decimal("100000")
         assert len(snapshot.open_positions) == 1
         assert snapshot.open_positions[0].pair == "btc_jpy"
+        assert snapshot.open_positions[0].controls_active is True
+        assert snapshot.open_positions[0].stop_price_jpy == Decimal("9950000")
+        assert snapshot.open_positions[0].target_price_jpy == Decimal("10080000")
+        assert snapshot.open_positions[0].trailing_stop_bps == Decimal("100")
+        assert snapshot.open_positions[0].high_watermark_price_jpy == result.execution.average_fill_price
+        assert snapshot.open_positions[0].unit_amount == Decimal("0.0001")
         assert len(snapshot.recent_orders) == 1
         assert strategy.calls == 1
     finally:
