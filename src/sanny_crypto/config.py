@@ -30,6 +30,15 @@ class Settings(BaseSettings):
     market_data_stream_enabled: bool = False
     market_data_pairs: str = "btc_jpy,eth_jpy,xrp_jpy"
 
+    news_feeds: str = (
+        "cointelegraph=https://cointelegraph.com/rss;"
+        "coindesk=https://www.coindesk.com/arc/outboundfeeds/rss/;"
+        "theblock=https://www.theblock.co/rss.xml"
+    )
+    news_request_timeout_seconds: float = Field(default=8.0, gt=0, le=30)
+    news_max_feed_bytes: int = Field(default=1_000_000, ge=1024, le=1_000_000)
+    news_max_items_per_feed: int = Field(default=40, ge=1, le=100)
+
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
 

@@ -1,0 +1,48 @@
+import pytest
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from sanny_crypto.news.models import NewsSource
+from sanny_crypto.news.service import NewsIntelligenceService
+from sanny_crypto.news.storage import SQLAlchemyNewsRepository
+
+FEED = b"""<?xml version='1.0'?><rss version='2.0'><channel><item><title>Bitcoin exchange exploit drains funds</title><link>https://example.com/hack</link><pubDate>Wed, 02 Oct 2002 13:00:00 GMT</pubDate><description>BTC exchange incident</description></item></channel></rss>"""
+
+
+class FakeFeedClient:
+    async def fetch(self, url):
+        if "bad" in url:
+            raise RuntimeError("feed unavailable")
+        return FEED
+
+
+@pytest.mark.asyncio
+async def test_refresh_persists_and_deduplicates_articles():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    repository = SQLAlchemyNewsRepository("sqlite+aiosqlite:///:memory:", engine=engine)
+    await repository.initialize()
+    sources = [NewsSource(source_id="source_one", name="Source One", feed_url="https://feed.example/rss")]
+    service = NewsIntelligenceService(repository, FakeFeedClient(), sources)
+    first = await service.refresh()
+    second = await service.refresh()
+    articles = await service.list_recent(limit=10)
+    assert first.inserted_count == 1
+    assert second.duplicate_count == 1
+    assert len(articles) == 1
+    assert articles[0].impact == "high"
+    assert articles[0].asset_symbols == ["BTC"]
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_refresh_continues_when_one_source_fails():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    repository = SQLAlchemyNewsRepository("sqlite+aiosqlite:///:memory:", engine=engine)
+    await repository.initialize()
+    sources = [
+        NewsSource(source_id="bad_source", name="Bad", feed_url="https://bad.example/rss"),
+        NewsSource(source_id="good_source", name="Good", feed_url="https://good.example/rss"),
+    ]
+    result = await NewsIntelligenceService(repository, FakeFeedClient(), sources).refresh()
+    assert result.failed_source_count == 1
+    assert result.inserted_count == 1
+    await engine.dispose()

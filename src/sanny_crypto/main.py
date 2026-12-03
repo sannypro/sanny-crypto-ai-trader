@@ -11,6 +11,7 @@ from sanny_crypto.api.health import router as health_router
 from sanny_crypto.api.intelligence import router as intelligence_router
 from sanny_crypto.api.market import router as market_router
 from sanny_crypto.api.market_data import router as market_data_router
+from sanny_crypto.api.news import router as news_router
 from sanny_crypto.config import get_settings
 from sanny_crypto.exchange.bitbank.client import BitbankPublicClient
 from sanny_crypto.intelligence.gemini import GeminiMarketInterpreter
@@ -18,6 +19,9 @@ from sanny_crypto.intelligence.service import MarketIntelligenceService
 from sanny_crypto.market_data.processor import MarketDataProcessor
 from sanny_crypto.market_data.storage import SQLAlchemyMarketEventRepository
 from sanny_crypto.market_data.stream_worker import BitbankStreamIngestor
+from sanny_crypto.news.feeds import NewsFeedClient
+from sanny_crypto.news.service import NewsIntelligenceService, parse_sources
+from sanny_crypto.news.storage import SQLAlchemyNewsRepository
 
 
 @asynccontextmanager
@@ -25,7 +29,13 @@ async def lifespan(application: FastAPI):
     settings = get_settings()
     client = BitbankPublicClient(settings=settings)
     repository = SQLAlchemyMarketEventRepository(settings.database_url)
+    news_repository = SQLAlchemyNewsRepository(settings.database_url)
+    news_client = NewsFeedClient(
+        timeout_seconds=settings.news_request_timeout_seconds,
+        max_feed_bytes=settings.news_max_feed_bytes,
+    )
     await repository.initialize()
+    await news_repository.initialize()
     processor = MarketDataProcessor(repository)
 
     application.state.settings = settings
@@ -35,8 +45,14 @@ async def lifespan(application: FastAPI):
     application.state.technical_analysis_service = TechnicalAnalysisService(repository)
     application.state.market_intelligence_service = MarketIntelligenceService(repository)
     application.state.gemini_market_interpreter = GeminiMarketInterpreter(
-        settings.gemini_api_key,
-        model=settings.gemini_model,
+        settings.gemini_api_key, model=settings.gemini_model,
+    )
+    application.state.news_repository = news_repository
+    application.state.news_feed_client = news_client
+    application.state.news_intelligence_service = NewsIntelligenceService(
+        news_repository, news_client, parse_sources(settings.news_feeds),
+        max_items_per_feed=settings.news_max_items_per_feed,
+        max_feed_bytes=settings.news_max_feed_bytes,
     )
 
     stream_task = None
@@ -57,28 +73,32 @@ async def lifespan(application: FastAPI):
                 await stream_task
             except asyncio.CancelledError:
                 pass
+        await news_client.aclose()
         await client.aclose()
+        await news_repository.close()
         await repository.close()
 
 
 settings = get_settings()
-app = FastAPI(title=settings.app_name, version="0.5.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version="0.6.0", lifespan=lifespan)
 app.include_router(health_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(market_data_router, prefix=settings.api_prefix)
 app.include_router(analysis_router, prefix=settings.api_prefix)
 app.include_router(intelligence_router, prefix=settings.api_prefix)
+app.include_router(news_router, prefix=settings.api_prefix)
 
 
 @app.get("/")
 def root() -> dict[str, str]:
     return {
-        "service": settings.app_name,
-        "docs": "/docs",
+        "service": settings.app_name, "docs": "/docs",
         "health": f"{settings.api_prefix}/health",
         "market_data": f"{settings.api_prefix}/market/bitbank",
         "normalized_events": f"{settings.api_prefix}/market-data/events",
         "technical_analysis": f"{settings.api_prefix}/analysis/indicators",
         "market_intelligence": f"{settings.api_prefix}/intelligence/market",
         "gemini_interpretation": f"{settings.api_prefix}/intelligence/interpret",
+        "news_articles": f"{settings.api_prefix}/news/articles",
+        "news_ingest": f"{settings.api_prefix}/news/ingest",
     }

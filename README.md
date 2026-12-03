@@ -14,15 +14,21 @@ The Phase 3 pipeline normalizes exchange events, rejects duplicate/stale/out-of-
 
 Phase 4 provides deterministic technical indicators and support/resistance at /api/v1/analysis/indicators/{pair}: SMA, EMA, RSI, MACD, Bollinger Bands, ATR, rolling VWAP, and descriptive context.
 
-Phase 5 provides read-only market intelligence at /api/v1/intelligence/market/{pair}: ADX/+DI/-DI trend classification, ATR-relative volatility regime, normalized momentum score, prior-volume anomaly detection, and candle-close/volume/ADX breakout confirmation. Its condition score is heuristic, not a probability or expected return.
-
-Optional Gemini interpretation is available at /api/v1/intelligence/interpret/{pair}. It explains supplied metrics using structured output and requires GEMINI_API_KEY. It does not create strategy signals or orders.
+Phase 5 provides read-only market intelligence at /api/v1/intelligence/market/{pair}: ADX/+DI/-DI trend classification, ATR-relative volatility regime, normalized momentum score, prior-volume anomaly detection, and candle-close/volume/ADX breakout confirmation. Its condition score is heuristic, not a probability or expected return. Optional Gemini interpretation is at /api/v1/intelligence/interpret/{pair}; AI explanations are not trading instructions.
 
 ## Phase 6 — Research-first short-term spot system
 
-Phase 6 begins with a research specification for volatility, macro/news shocks, liquidation-risk proxies, liquidity gaps, cross-asset contagion and sentiment spillovers. See docs/PHASE_6_1_VOLATILITY_RESEARCH.md and docs/PHASE_6_SCALPING_RESEARCH_PLAN.md.
+Phase 6.1 documented volatility, macro/news shocks, liquidity gaps, liquidation-risk proxies, cross-asset contagion and sentiment spillovers. See docs/PHASE_6_1_VOLATILITY_RESEARCH.md and docs/PHASE_6_SCALPING_RESEARCH_PLAN.md.
 
-The intended system scans all supported Bitbank JPY spot pairs, ranks opportunities only after market-wide and asset-specific risk checks, and may choose no trade. All strategies must include fees, spread, slippage, market impact and uncertainty. There is no promise of zero loss. Derivatives liquidation, funding, open interest and on-chain whale metrics are unavailable unless separately sourced and validated.
+Phase 6.2 adds RSS news intake at /api/v1/news/ingest and stored news retrieval at /api/v1/news/articles. It records source provenance, article/fetch timestamps, canonical URLs, duplicate identifiers, deterministic event categories, impact triage, sentiment, matched asset symbols and freshness. These are heuristic labels, not verified facts, price forecasts or trade instructions. Configure feeds through NEWS_FEEDS. Publisher terms apply; enable only feeds permitted for your use. News is fetched only when the ingest endpoint is called; no background polling is enabled by default.
+
+The initial configured feeds are Cointelegraph, CoinDesk and The Block. Feed availability and policies can change; errors are reported per source. Bitbank's official API documentation points to its service-announcement blog tag, but this phase does not assume it is an RSS feed.
+
+## API examples
+
+    POST /api/v1/news/ingest
+    GET  /api/v1/news/articles?limit=50
+    GET  /api/v1/news/articles?asset=BTC&impact=high
 
 ## Quick start
 
@@ -45,7 +51,7 @@ The Bitbank Socket.IO consumer is disabled by default. Set MARKET_DATA_STREAM_EN
     ruff check .
     pytest
 
-Tests use mocked exchange transports and local SQLite. They do not prove continuous production connectivity, Gemini availability, or trading profitability.
+Tests use mocked exchange/news transports and local SQLite. They do not prove continuous production connectivity, Gemini availability, or trading profitability.
 
 ## Configuration and secrets
 
@@ -53,4 +59,4 @@ Copy .env.example to .env. Keep TRADING_MODE=paper and LIVE_TRADING_ENABLED=fals
 
 ## Roadmap
 
-Phase 1: foundation and CI. Phase 2: Bitbank public API. Phase 3: normalized market-data pipeline and persistence. Phase 4: technical indicators. Phase 5: deterministic market intelligence and optional Gemini explanation. Phase 6: research-first short-term spot trading, risk gates, cost-aware validation and paper testing. Later phases add broader quant research and only then separately gated live execution.
+Phase 1: foundation and CI. Phase 2: Bitbank public API. Phase 3: normalized market-data pipeline and persistence. Phase 4: technical indicators. Phase 5: deterministic market intelligence and optional Gemini explanation. Phase 6.1: volatility and risk research. Phase 6.2: news intelligence. Remaining Phase 6 stages: all-pair scanning, market microstructure, short-term strategy research, risk controls, cost-aware backtesting, walk-forward selection and paper validation. Live execution remains out of scope.
