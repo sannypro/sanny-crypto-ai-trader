@@ -37,8 +37,8 @@ def test_paper_buy_simulates_vwap_fee_and_slippage_across_ask_levels():
     )
     assert result.state == "simulated_full_fill"
     assert result.average_fill_price == Decimal("1.52") / Decimal("0.015")
-    assert result.notional_jpy == Decimal("1520")
-    assert result.estimated_fee_jpy == Decimal("1.824")
+    assert result.notional_jpy == Decimal("1.52")
+    assert result.estimated_fee_jpy == Decimal("0.001824")
     assert result.top_of_book_price == Decimal("101")
     assert result.slippage_bps > 0
     assert len(result.levels_consumed) == 2
@@ -52,8 +52,8 @@ def test_paper_sell_simulates_vwap_across_bid_levels():
         quantity=Decimal("0.015"), fee_bps_per_side=Decimal("12"),
         now_ms=NOW,
     )
-    assert result.average_fill_price == Decimal("1495") / Decimal("15")
-    assert result.notional_jpy == Decimal("1495")
+    assert result.average_fill_price == Decimal("1.495") / Decimal("0.015")
+    assert result.notional_jpy == Decimal("1.495")
     assert result.top_of_book_price == Decimal("100")
     assert result.slippage_bps > 0
 
