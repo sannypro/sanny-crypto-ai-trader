@@ -169,11 +169,76 @@ class PaperExecutionOutcome(BaseModel):
 
 
 
+
+
+class PaperAutoEntryCycleResponse(BaseModel):
+    state: Literal["disabled", "no_eligible_candidates", "no_trade", "blocked", "filled", "already_processed"]
+    generated_at_ms: int
+    scanner_eligible_pairs: int = 0
+    pairs_evaluated: int = 0
+    selected_pair: str | None = None
+    selected_strategy: StrategyName | None = None
+    selection_status: str | None = None
+    paper_execution: PaperExecutionOutcome | None = None
+    rejection_reasons: list[str] = Field(default_factory=list)
+    note: str = (
+        "Autonomous paper entry requires a passing market-wide walk-forward selection and "
+        "then passes through the existing market-data, news, microstructure and portfolio-risk gates. "
+        "No exchange order is submitted."
+    )
+
+
+class PaperPerformanceReport(BaseModel):
+    generated_at_ms: int
+    currency: str = "JPY"
+    environment: Literal["paper"] = "paper"
+    initial_cash_jpy: Decimal
+    cash_balance_jpy: Decimal
+    marked_position_value_jpy: Decimal
+    unrealized_pnl_jpy: Decimal
+    realized_pnl_jpy: Decimal
+    total_pnl_jpy: Decimal
+    equity_jpy: Decimal
+    total_return_pct: Decimal
+    daily_pnl_jpy: Decimal
+    daily_return_pct: Decimal
+    total_orders: int
+    buy_orders: int
+    sell_orders: int
+    total_fills: int
+    realized_exit_count: int
+    winning_exits: int
+    losing_exits: int
+    breakeven_exits: int
+    win_rate_pct: Decimal
+    gross_profit_jpy: Decimal
+    gross_loss_jpy: Decimal
+    profit_factor: Decimal | None = None
+    average_winning_exit_jpy: Decimal
+    average_losing_exit_jpy: Decimal
+    total_fees_jpy: Decimal
+    buy_turnover_jpy: Decimal
+    sell_turnover_jpy: Decimal
+    open_positions: int
+    active_positions: list[str]
+    note: str = (
+        "Metrics come from the paper ledger. Unrealized P&L uses fresh ticker marks. "
+        "Exit statistics count SELL fills including partial exits, not completed round trips."
+    )
+
 class PaperSchedulerStatus(BaseModel):
     enabled: bool
     running: bool
     interval_seconds: int
     lease_seconds: int
+    auto_entry_enabled: bool = False
+    auto_entry_interval_seconds: int | None = None
+    last_auto_entry_started_at_ms: int | None = None
+    last_auto_entry_completed_at_ms: int | None = None
+    last_auto_entry_success_at_ms: int | None = None
+    last_auto_entry_state: str | None = None
+    last_auto_entry_error: str | None = None
+    last_auto_entry_result: PaperAutoEntryCycleResponse | None = None
     last_started_at_ms: int | None = None
     last_completed_at_ms: int | None = None
     last_success_at_ms: int | None = None
