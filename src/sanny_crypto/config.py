@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     max_daily_loss_pct: float = Field(default=2.0, gt=0, le=10)
     bitbank_public_base_url: str = "https://public.bitbank.cc"
+    bitbank_catalog_base_url: str = "https://api.bitbank.cc/v1"
     bitbank_stream_url: str = "https://stream.bitbank.cc"
     bitbank_request_timeout_seconds: float = Field(default=8.0, gt=0, le=60)
     bitbank_max_retries: int = Field(default=2, ge=0, le=5)
@@ -34,6 +35,9 @@ class Settings(BaseSettings):
     news_max_feed_bytes: int = Field(default=1_000_000, ge=1024, le=1_000_000)
     news_max_items_per_feed: int = Field(default=40, ge=1, le=100)
     news_ingest_cooldown_seconds: int = Field(default=60, ge=0, le=3600)
+    scanner_minimum_turnover_24h_jpy: Decimal = Field(default=Decimal("5000000"), gt=0)
+    scanner_maximum_spread_bps: Decimal = Field(default=Decimal("30"), gt=0, le=500)
+    scanner_maximum_ticker_age_seconds: int = Field(default=90, ge=5, le=3600)
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
 

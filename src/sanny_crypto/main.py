@@ -1,6 +1,7 @@
 """FastAPI application entry point and managed service lifecycle."""
 import asyncio
 from contextlib import asynccontextmanager
+from decimal import Decimal
 
 from fastapi import FastAPI
 
@@ -11,7 +12,9 @@ from sanny_crypto.api.intelligence import router as intelligence_router
 from sanny_crypto.api.market import router as market_router
 from sanny_crypto.api.market_data import router as market_data_router
 from sanny_crypto.api.news import router as news_router
+from sanny_crypto.api.scanner import router as scanner_router
 from sanny_crypto.config import get_settings
+from sanny_crypto.exchange.bitbank.catalog import BitbankMarketCatalogClient
 from sanny_crypto.exchange.bitbank.client import BitbankPublicClient
 from sanny_crypto.intelligence.gemini import GeminiMarketInterpreter
 from sanny_crypto.intelligence.service import MarketIntelligenceService
@@ -21,12 +24,17 @@ from sanny_crypto.market_data.stream_worker import BitbankStreamIngestor
 from sanny_crypto.news.feeds import NewsFeedClient
 from sanny_crypto.news.service import NewsIntelligenceService, parse_sources
 from sanny_crypto.news.storage import SQLAlchemyNewsRepository
+from sanny_crypto.scanner.engine import MarketScannerEngine
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     settings = get_settings()
     client = BitbankPublicClient(settings=settings)
+    catalog_client = BitbankMarketCatalogClient(
+        base_url=settings.bitbank_catalog_base_url,
+        timeout_seconds=settings.bitbank_request_timeout_seconds,
+    )
     repository = SQLAlchemyMarketEventRepository(settings.database_url)
     news_repository = SQLAlchemyNewsRepository(settings.database_url)
     news_client = NewsFeedClient(
@@ -38,6 +46,7 @@ async def lifespan(application: FastAPI):
     processor = MarketDataProcessor(repository)
     application.state.settings = settings
     application.state.bitbank_public_client = client
+    application.state.bitbank_catalog_client = catalog_client
     application.state.market_event_repository = repository
     application.state.market_data_processor = processor
     application.state.technical_analysis_service = TechnicalAnalysisService(repository)
@@ -52,6 +61,11 @@ async def lifespan(application: FastAPI):
         max_items_per_feed=settings.news_max_items_per_feed,
         max_feed_bytes=settings.news_max_feed_bytes,
         refresh_cooldown_seconds=settings.news_ingest_cooldown_seconds,
+    )
+    application.state.market_scanner_engine = MarketScannerEngine(
+        minimum_turnover_24h_jpy=settings.scanner_minimum_turnover_24h_jpy,
+        maximum_spread_bps=settings.scanner_maximum_spread_bps,
+        maximum_ticker_age_seconds=settings.scanner_maximum_ticker_age_seconds,
     )
     stream_task = None
     if settings.market_data_stream_enabled:
@@ -71,6 +85,7 @@ async def lifespan(application: FastAPI):
             except asyncio.CancelledError:
                 pass
         await news_client.aclose()
+        await catalog_client.aclose()
         await client.aclose()
         await news_repository.close()
         await repository.close()
@@ -84,6 +99,7 @@ app.include_router(market_data_router, prefix=settings.api_prefix)
 app.include_router(analysis_router, prefix=settings.api_prefix)
 app.include_router(intelligence_router, prefix=settings.api_prefix)
 app.include_router(news_router, prefix=settings.api_prefix)
+app.include_router(scanner_router, prefix=settings.api_prefix)
 
 
 @app.get("/")
@@ -98,4 +114,5 @@ def root() -> dict[str, str]:
         "gemini_interpretation": f"{settings.api_prefix}/intelligence/interpret",
         "news_articles": f"{settings.api_prefix}/news/articles",
         "news_ingest": f"{settings.api_prefix}/news/ingest",
+        "market_scanner": f"{settings.api_prefix}/scanner/bitbank/jpy",
     }
