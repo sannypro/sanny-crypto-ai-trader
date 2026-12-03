@@ -167,3 +167,19 @@ class PaperExecutionOutcome(BaseModel):
         "it never submits, signs or cancels an exchange order. A snapshot simulation is not a guaranteed fill."
     )
 
+
+
+class PaperSchedulerStatus(BaseModel):
+    enabled: bool
+    running: bool
+    interval_seconds: int
+    lease_seconds: int
+    last_started_at_ms: int | None = None
+    last_completed_at_ms: int | None = None
+    last_success_at_ms: int | None = None
+    runs_completed: int = 0
+    runs_skipped_lease: int = 0
+    last_error: str | None = None
+    last_result: PaperManageResponse | None = None
+    shared_lease_owner: str | None = None
+    shared_lease_until_ms: int | None = None

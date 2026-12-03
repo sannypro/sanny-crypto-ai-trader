@@ -1,0 +1,144 @@
+"""Restart-safe, database-leased paper position monitoring scheduler."""
+
+import asyncio
+import logging
+import time
+from uuid import uuid4
+
+from sanny_crypto.paper.models import PaperSchedulerStatus
+
+LOGGER = logging.getLogger(__name__)
+LEASE_NAME = "paper-position-manager"
+
+
+class PaperPositionScheduler:
+    """Run periodic paper exit checks with a shared-database lease across workers."""
+
+    def __init__(
+        self,
+        *,
+        paper_ledger_repository,
+        paper_position_manager,
+        interval_seconds: int = 15,
+        lease_seconds: int = 180,
+        enabled: bool = True,
+        owner_id: str | None = None,
+    ) -> None:
+        if interval_seconds < 1:
+            raise ValueError("Paper scheduler interval must be positive.")
+        if lease_seconds < 3 * interval_seconds:
+            raise ValueError("Paper scheduler lease must be at least three times its interval.")
+        self.paper_ledger_repository = paper_ledger_repository
+        self.paper_position_manager = paper_position_manager
+        self.interval_seconds = interval_seconds
+        self.lease_seconds = lease_seconds
+        self.enabled = enabled
+        self.owner_id = owner_id or uuid4().hex
+        self.last_started_at_ms: int | None = None
+        self.last_completed_at_ms: int | None = None
+        self.last_success_at_ms: int | None = None
+        self.runs_completed = 0
+        self.runs_skipped_lease = 0
+        self.last_error: str | None = None
+        self.last_result = None
+        self._lease_held = False
+        self._running = False
+
+    async def run_once(self, *, now_ms: int | None = None) -> bool:
+        """Run one management pass if this worker acquires the shared lease."""
+        if not self.enabled:
+            return False
+        now = now_ms if now_ms is not None else int(time.time() * 1000)
+        acquired = await self.paper_ledger_repository.claim_worker_lease(
+            lease_name=LEASE_NAME,
+            owner_id=self.owner_id,
+            now_ms=now,
+            lease_duration_ms=self.lease_seconds * 1000,
+        )
+        if not acquired:
+            self.runs_skipped_lease += 1
+            return False
+
+        self._lease_held = True
+        self._running = True
+        self.last_started_at_ms = now
+        try:
+            self.last_result = await self.paper_position_manager.manage_positions(now_ms=now)
+            self.last_success_at_ms = now
+            self.last_error = None
+            return True
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self.last_error = f"{type(exc).__name__}: {exc}"[:240]
+            LOGGER.exception("Paper position management pass failed")
+            raise
+        finally:
+            completed = int(time.time() * 1000)
+            self.last_completed_at_ms = completed
+            self.runs_completed += 1
+            self._running = False
+            self._lease_held = False
+            released = await self.paper_ledger_repository.release_worker_lease(
+                lease_name=LEASE_NAME,
+                owner_id=self.owner_id,
+                now_ms=completed,
+            )
+            if not released:
+                LOGGER.warning("Paper scheduler lease was no longer owned at release time")
+
+    async def run_forever(self, stop_event: asyncio.Event) -> None:
+        """Run immediately, then at a fixed interval; finish the active tick on shutdown."""
+        if not self.enabled:
+            return
+        LOGGER.info(
+            "Paper position scheduler started (interval=%ss lease=%ss owner=%s)",
+            self.interval_seconds,
+            self.lease_seconds,
+            self.owner_id,
+        )
+        try:
+            while not stop_event.is_set():
+                try:
+                    await self.run_once()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    # A transient API/database failure must not terminate future checks.
+                    pass
+                if stop_event.is_set():
+                    break
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=self.interval_seconds)
+                except TimeoutError:
+                    continue
+        finally:
+            if self._lease_held:
+                self._lease_held = False
+                await self.paper_ledger_repository.release_worker_lease(
+                    lease_name=LEASE_NAME,
+                    owner_id=self.owner_id,
+                    now_ms=int(time.time() * 1000),
+                )
+            self._running = False
+            LOGGER.info("Paper position scheduler stopped")
+
+    async def status(self) -> PaperSchedulerStatus:
+        lease = await self.paper_ledger_repository.get_worker_lease(
+            lease_name=LEASE_NAME,
+        )
+        return PaperSchedulerStatus(
+            enabled=self.enabled,
+            running=self._running,
+            interval_seconds=self.interval_seconds,
+            lease_seconds=self.lease_seconds,
+            last_started_at_ms=self.last_started_at_ms,
+            last_completed_at_ms=self.last_completed_at_ms,
+            last_success_at_ms=self.last_success_at_ms,
+            runs_completed=self.runs_completed,
+            runs_skipped_lease=self.runs_skipped_lease,
+            last_error=self.last_error,
+            last_result=self.last_result,
+            shared_lease_owner=lease.get("owner_id") if lease else None,
+            shared_lease_until_ms=lease.get("lease_until_ms") if lease else None,
+        )

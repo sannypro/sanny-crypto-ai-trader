@@ -19,6 +19,7 @@ from sqlalchemy import (
     select,
     update,
     func,
+    or_,
 )
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -153,6 +154,17 @@ paper_realized_exits = Table(
 )
 Index("ix_paper_realized_exits_account_timestamp", paper_realized_exits.c.account_id, paper_realized_exits.c.timestamp_ms)
 
+
+
+
+paper_worker_leases = Table(
+    "paper_worker_leases",
+    metadata,
+    Column("lease_name", String(64), primary_key=True),
+    Column("owner_id", String(64), nullable=True),
+    Column("lease_until_ms", BigInteger, nullable=False),
+    Column("updated_at_ms", BigInteger, nullable=False),
+)
 
 class InsufficientPaperCashError(ValueError):
     """A paper BUY would make the virtual cash balance negative."""
@@ -503,6 +515,102 @@ class SQLAlchemyPaperLedgerRepository:
         values["metadata"] = values.pop("metadata_json", {}) or {}
         return PaperOrderResponse.model_validate(values)
 
+
+
+    async def claim_worker_lease(
+        self,
+        *,
+        lease_name: str,
+        owner_id: str,
+        now_ms: int,
+        lease_duration_ms: int,
+    ) -> bool:
+        """Atomically claim a free/expired lease in the shared paper database."""
+        if not lease_name or len(lease_name) > 64 or not owner_id or len(owner_id) > 64:
+            raise ValueError("Worker lease name and owner ID must contain 1 to 64 characters.")
+        if lease_duration_ms < 1_000:
+            raise ValueError("Worker lease duration must be at least 1,000 milliseconds.")
+        async with self.engine.begin() as connection:
+            await self._insert_if_absent(
+                connection,
+                paper_worker_leases,
+                {
+                    "lease_name": lease_name,
+                    "owner_id": None,
+                    "lease_until_ms": 0,
+                    "updated_at_ms": now_ms,
+                },
+                ["lease_name"],
+            )
+            result = await connection.execute(
+                update(paper_worker_leases)
+                .where(
+                    paper_worker_leases.c.lease_name == lease_name,
+                    or_(
+                        paper_worker_leases.c.lease_until_ms <= now_ms,
+                        paper_worker_leases.c.owner_id == owner_id,
+                    ),
+                )
+                .values(
+                    owner_id=owner_id,
+                    lease_until_ms=now_ms + lease_duration_ms,
+                    updated_at_ms=now_ms,
+                )
+            )
+        return result.rowcount == 1
+
+    async def renew_worker_lease(
+        self,
+        *,
+        lease_name: str,
+        owner_id: str,
+        now_ms: int,
+        lease_duration_ms: int,
+    ) -> bool:
+        """Extend a lease only while this worker still owns a non-expired lease."""
+        async with self.engine.begin() as connection:
+            result = await connection.execute(
+                update(paper_worker_leases)
+                .where(
+                    paper_worker_leases.c.lease_name == lease_name,
+                    paper_worker_leases.c.owner_id == owner_id,
+                    paper_worker_leases.c.lease_until_ms > now_ms,
+                )
+                .values(
+                    lease_until_ms=now_ms + lease_duration_ms,
+                    updated_at_ms=now_ms,
+                )
+            )
+        return result.rowcount == 1
+
+    async def release_worker_lease(
+        self,
+        *,
+        lease_name: str,
+        owner_id: str,
+        now_ms: int,
+    ) -> bool:
+        """Release a lease only if the caller is still its owner."""
+        async with self.engine.begin() as connection:
+            result = await connection.execute(
+                update(paper_worker_leases)
+                .where(
+                    paper_worker_leases.c.lease_name == lease_name,
+                    paper_worker_leases.c.owner_id == owner_id,
+                )
+                .values(owner_id=None, lease_until_ms=0, updated_at_ms=now_ms)
+            )
+        return result.rowcount == 1
+
+    async def get_worker_lease(self, *, lease_name: str) -> dict | None:
+        """Read shared worker lease state for health/status diagnostics."""
+        async with self.engine.connect() as connection:
+            row = (await connection.execute(
+                select(paper_worker_leases).where(
+                    paper_worker_leases.c.lease_name == lease_name,
+                )
+            )).mappings().first()
+        return dict(row) if row is not None else None
 
     async def get_order_by_idempotency_key(
         self,
