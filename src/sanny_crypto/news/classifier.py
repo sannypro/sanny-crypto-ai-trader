@@ -35,9 +35,9 @@ _STOPWORDS = {"a", "an", "and", "as", "at", "by", "for", "from", "in", "into", "
 
 def clean_text(value: str | None, *, limit: int = 5000) -> str:
     text = unescape(value or "")
-    text = re.sub(r"(?is)<(script|style).*?>.*?</\\1>", " ", text)
+    text = re.sub(r"(?is)<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>", " ", text)
     text = re.sub(r"(?s)<[^>]+>", " ", text)
-    return re.sub(r"\\s+", " ", text).strip()[:limit]
+    return re.sub(r"\s+", " ", text).strip()[:limit]
 
 
 def normalize_title(title: str) -> str:
