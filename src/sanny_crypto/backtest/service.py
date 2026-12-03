@@ -64,7 +64,7 @@ class BacktestService:
         if hasattr(self.repository, "list_candle_events"):
             events = await self.repository.list_candle_events(
                 pair=normalized_pair,
-                limit=min(20_000, max(1_000, limit * 3)),
+                limit=min(20_000, limit * 3),
             )
         else:
             # Backward-compatible fallback for lightweight repositories and tests.
