@@ -197,3 +197,65 @@ def test_scheduler_rejects_lease_shorter_than_three_poll_intervals():
             interval_seconds=15,
             lease_seconds=30,
         )
+
+
+
+@pytest.mark.asyncio
+async def test_scheduler_renews_lease_while_management_pass_is_running(tmp_path):
+    import time
+
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'paper-scheduler-heartbeat.db'}"
+    )
+
+    class SlowManager:
+        def __init__(self):
+            self.started = asyncio.Event()
+            self.finish = asyncio.Event()
+
+        async def manage_positions(self, *, now_ms=None):
+            self.started.set()
+            await self.finish.wait()
+            return {
+                "generated_at_ms": now_ms,
+                "checked_positions": 0,
+                "holding_count": 0,
+                "exited_count": 0,
+                "blocked_count": 0,
+                "actions": [],
+            }
+
+    manager = SlowManager()
+    try:
+        await repository.initialize(now_ms=int(time.time() * 1000))
+        scheduler = PaperPositionScheduler(
+            paper_ledger_repository=repository,
+            paper_position_manager=manager,
+            interval_seconds=1,
+            lease_seconds=3,
+            owner_id="heartbeat-worker",
+        )
+        task = asyncio.create_task(scheduler.run_once())
+        await asyncio.wait_for(manager.started.wait(), timeout=2)
+        await asyncio.sleep(1.2)
+
+        current_ms = int(time.time() * 1000)
+        lease = await repository.get_worker_lease(lease_name=LEASE_NAME)
+        assert lease["lease_until_ms"] > current_ms + 1500
+        assert not await repository.claim_worker_lease(
+            lease_name=LEASE_NAME,
+            owner_id="competing-worker",
+            now_ms=current_ms,
+            lease_duration_ms=3000,
+        )
+
+        manager.finish.set()
+        assert await asyncio.wait_for(task, timeout=2)
+        final_lease = await repository.get_worker_lease(lease_name=LEASE_NAME)
+        assert final_lease["owner_id"] is None
+    finally:
+        manager.finish.set()
+        if "task" in locals() and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await repository.close()

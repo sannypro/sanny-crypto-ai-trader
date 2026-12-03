@@ -62,8 +62,27 @@ class PaperPositionScheduler:
         self._lease_held = True
         self._running = True
         self.last_started_at_ms = now
+        heartbeat_stop = asyncio.Event()
+        manager_task = asyncio.create_task(
+            self.paper_position_manager.manage_positions(now_ms=now),
+            name="paper-position-manager-pass",
+        )
+        heartbeat_task = asyncio.create_task(
+            self._renew_until_stopped(heartbeat_stop),
+            name="paper-position-manager-lease-heartbeat",
+        )
         try:
-            self.last_result = await self.paper_position_manager.manage_positions(now_ms=now)
+            done, _ = await asyncio.wait(
+                {manager_task, heartbeat_task},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if heartbeat_task in done:
+                lease_ok = await heartbeat_task
+                if not lease_ok:
+                    manager_task.cancel()
+                    await asyncio.gather(manager_task, return_exceptions=True)
+                    raise RuntimeError("Paper scheduler lost its database lease during a management pass.")
+            self.last_result = await manager_task
             self.last_success_at_ms = now
             self.last_error = None
             return True
@@ -74,6 +93,12 @@ class PaperPositionScheduler:
             LOGGER.exception("Paper position management pass failed")
             raise
         finally:
+            heartbeat_stop.set()
+            if not heartbeat_task.done():
+                await asyncio.gather(heartbeat_task, return_exceptions=True)
+            if not manager_task.done():
+                manager_task.cancel()
+                await asyncio.gather(manager_task, return_exceptions=True)
             completed = int(time.time() * 1000)
             self.last_completed_at_ms = completed
             self.runs_completed += 1
