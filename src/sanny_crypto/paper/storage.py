@@ -803,10 +803,9 @@ class SQLAlchemyPaperLedgerRepository:
         fill_id_expression = audit_table.c.execution_summary_json["paper_fill_id"].as_string()
 
         async def aggregate_period(connection, *, since_ms: int | None) -> dict:
-            conditions = (
-                [audit_table.c.generated_at_ms >= since_ms]
-                if since_ms is not None else []
-            )
+            conditions = [audit_table.c.generated_at_ms <= now_ms]
+            if since_ms is not None:
+                conditions.append(audit_table.c.generated_at_ms >= since_ms)
             total_decisions = int((await connection.execute(
                 select(func.count()).select_from(audit_table).where(*conditions)
             )).scalar_one())
