@@ -4,7 +4,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-StrategyName = Literal["trend_pullback", "confirmed_breakout"]
+StrategyName = Literal["trend_pullback", "confirmed_breakout", "mean_reversion", "dip_buying"]
+STRATEGY_LIBRARY: tuple[StrategyName, ...] = (
+    "trend_pullback",
+    "confirmed_breakout",
+    "mean_reversion",
+    "dip_buying",
+)
 StrategyState = Literal["research_candidate", "rejected", "insufficient_data"]
 NewsGuardState = Literal["clear", "high_impact_event", "unavailable", "stale"]
 
