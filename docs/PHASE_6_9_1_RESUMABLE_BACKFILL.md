@@ -24,3 +24,7 @@ Replace one long pair-wide historical backfill with independently checkpointed d
 The selector still independently requires at least 9,600 closed 1m, 1,800 closed 5m and 600 closed 15m candles, plus its existing continuity, freshness and walk-forward checks. A partially completed backfill never relaxes those requirements. Incomplete evidence remains NO TRADE.
 
 The runner remains restricted to Supabase PostgreSQL, Gemini-first analysis, paper mode and \`LIVE_TRADING_ENABLED=false\`. This phase makes no exchange order calls and does not change the virtual paper balance.
+
+## Fair retry order
+
+Within each cycle, completed tasks are skipped. Tasks with no prior start are attempted before any previously attempted task. Once all pending tasks have been visited, retryable tasks are ordered by their oldest prior start timestamp; original task order provides a stable tie-breaker. This keeps the bounded task budget fair when one market/date repeatedly fails while preserving the existing retry interval and stale-running recovery.

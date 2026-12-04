@@ -92,20 +92,44 @@ async def run_resumable_backfill_tasks(
             "tasks_skipped_completed": 0,
         })
 
+    # Prioritize never-attempted tasks before retries. Otherwise a repeatedly
+    # failing early task can consume every cycle's bounded budget and starve
+    # later pairs/dates/timeframes indefinitely.
+    pending_tasks = []
     for index, (raw_pair, task_date, interval) in enumerate(tasks):
         pair = raw_pair.lower()
         stats = pair_stats(pair)
-        if aggregate["tasks_attempted"] >= max_tasks:
-            aggregate["budget_exhausted"] = True
-            aggregate["unvisited_tasks"] = len(tasks) - index
-            break
-
         job_name = backfill_task_job_name(pair, task_date, interval)
         existing = await repository.get_scheduler_job_status(job_name=job_name)
         if existing and existing.get("last_state") == "completed":
             aggregate["tasks_skipped_completed"] += 1
             stats["tasks_skipped_completed"] += 1
             continue
+
+        last_started_at_ms = (
+            int(existing.get("last_started_at_ms") or 0)
+            if existing else 0
+        )
+        pending_tasks.append((
+            last_started_at_ms > 0,
+            last_started_at_ms,
+            index,
+            pair,
+            task_date,
+            interval,
+            job_name,
+        ))
+
+    # New work first; then retry the oldest previously attempted tasks first.
+    # The original task index is a stable tie-breaker for deterministic runs.
+    pending_tasks.sort(key=lambda item: (item[0], item[1], item[2]))
+
+    for pending_index, (_, _, _, pair, task_date, interval, job_name) in enumerate(pending_tasks):
+        stats = pair_stats(pair)
+        if aggregate["tasks_attempted"] >= max_tasks:
+            aggregate["budget_exhausted"] = True
+            aggregate["unvisited_tasks"] = len(pending_tasks) - pending_index
+            break
 
         claimed_at_ms = now_ms + aggregate["tasks_attempted"] * 1_000
         claimed = await repository.claim_scheduler_job(
