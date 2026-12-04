@@ -96,7 +96,19 @@ class MarketScannerEngine:
                 reasons.append("ticker_timestamp_in_future")
             elif timestamp_delta_ms > self.maximum_ticker_age_seconds * 1000:
                 reasons.append("ticker_stale")
-            if min(bid, ask, last, open_price, volume) <= ZERO or ticker.high < ticker.low:
+            if min(last, open_price, volume) <= ZERO or ticker.high < ticker.low:
+                reasons.append("invalid_market_data")
+                mid = turnover = spread_bps = change_pct = None
+                liquidity_score = spread_score = freshness_score = candidate_score = 0
+            elif bid is None or ask is None:
+                # Empty order books can produce null best bid/ask values on Bitbank.
+                # Keep the market visible but never mark it tradable without both quotes.
+                reasons.append("order_book_quote_unavailable")
+                mid = spread_bps = None
+                turnover = last * volume
+                change_pct = ((last - open_price) / open_price) * Decimal("100")
+                liquidity_score = spread_score = freshness_score = candidate_score = 0
+            elif min(bid, ask) <= ZERO:
                 reasons.append("invalid_market_data")
                 mid = turnover = spread_bps = change_pct = None
                 liquidity_score = spread_score = freshness_score = candidate_score = 0
