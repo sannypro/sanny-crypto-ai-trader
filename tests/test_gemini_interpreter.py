@@ -271,3 +271,33 @@ async def test_gemini_primary_analysis_does_not_retry_rate_limit(monkeypatch):
     assert "quota exceeded" not in str(caught.value)
     assert client.aio.closed is True
     assert client.closed is True
+
+
+
+class _InvalidParsedPrimaryModels:
+    async def generate_content(self, *, model, contents, config):
+        return SimpleNamespace(parsed={
+            "market_bias": "SENSITIVE_RESPONSE_VALUE_MUST_NOT_BE_LOGGED",
+        })
+
+
+@pytest.mark.asyncio
+async def test_gemini_primary_validation_error_exposes_only_field_path_and_error_code():
+    client = _FakePrimaryClient()
+    client.aio.models = _InvalidParsedPrimaryModels()
+    interpreter = GeminiMarketInterpreter(
+        SecretStr("not-a-real-key"),
+        client_factory=lambda key: client,
+    )
+
+    with pytest.raises(GeminiInterpretationError) as caught:
+        await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    error = caught.value
+    assert error.provider_error_type == "ValidationError"
+    assert {"field": "market_bias", "error_type": "literal_error"} in error.validation_error_fields
+    assert len(error.validation_error_fields) <= 5
+    assert "SENSITIVE_RESPONSE_VALUE_MUST_NOT_BE_LOGGED" not in repr(error.validation_error_fields)
+    assert "SENSITIVE_RESPONSE_VALUE_MUST_NOT_BE_LOGGED" not in str(error)
+    assert client.aio.closed is True
+    assert client.closed is True
