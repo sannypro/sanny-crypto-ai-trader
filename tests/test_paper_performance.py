@@ -162,3 +162,43 @@ async def test_performance_report_refuses_stale_marks_for_open_positions(tmp_pat
             await service.get_report(now_ms=NOW)
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_performance_report_with_zero_trades_is_exactly_flat(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'performance-zero.db'}"
+    )
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        service = PaperPerformanceService(
+            paper_ledger_repository=repository,
+            market_client=FakeMarket(),
+        )
+
+        report = await service.get_report(now_ms=NOW + 1)
+
+        assert report.initial_cash_jpy == Decimal("100000")
+        assert report.cash_balance_jpy == Decimal("100000")
+        assert report.marked_position_value_jpy == Decimal("0")
+        assert report.unrealized_pnl_jpy == Decimal("0")
+        assert report.realized_pnl_jpy == Decimal("0")
+        assert report.total_pnl_jpy == Decimal("0")
+        assert report.equity_jpy == Decimal("100000")
+        assert report.total_return_pct == Decimal("0")
+        assert report.daily_pnl_jpy == Decimal("0")
+        assert report.daily_return_pct == Decimal("0")
+        assert report.total_orders == 0
+        assert report.total_fills == 0
+        assert report.realized_exit_count == 0
+        assert report.win_rate_pct == Decimal("0")
+        assert report.profit_factor is None
+        assert report.total_fees_jpy == Decimal("0")
+        assert report.open_positions == 0
+        assert report.active_positions == []
+    finally:
+        await repository.close()
