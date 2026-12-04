@@ -288,7 +288,12 @@ async def lifespan(application: FastAPI):
     finally:
         if candle_refresh_task is not None:
             candle_refresh_stop_event.set()
-            await candle_refresh_task
+            if not candle_refresh_task.done():
+                candle_refresh_task.cancel()
+            try:
+                await candle_refresh_task
+            except asyncio.CancelledError:
+                pass
         if scheduler_task is not None:
             scheduler_stop_event.set()
             await scheduler_task
