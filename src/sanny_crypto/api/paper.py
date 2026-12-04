@@ -7,6 +7,8 @@ import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from sanny_crypto.exchange.bitbank.catalog import BitbankCatalogError
 from sanny_crypto.exchange.bitbank.client import BitbankAPIError
@@ -29,20 +31,47 @@ DASHBOARD_SESSION_SECONDS = 7 * 24 * 60 * 60
 class DashboardLoginRequest(BaseModel):
     """Password submitted to create a short-lived dashboard browser session."""
 
-    password: str = Field(min_length=1, max_length=1024)
+    password: str = Field(min_length=12, max_length=1024)
 
 
-def _dashboard_password(request: Request) -> str:
-    configured = request.app.state.settings.paper_dashboard_token
-    return configured.get_secret_value() if configured else ""
+async def _ensure_dashboard_credentials(request: Request) -> None:
+    engine = request.app.state.paper_ledger_repository.engine
+    async with engine.begin() as connection:
+        await connection.execute(text("""
+            CREATE TABLE IF NOT EXISTS paper_dashboard_credentials (
+                credential_id VARCHAR(32) PRIMARY KEY,
+                password_salt VARCHAR(64) NOT NULL,
+                password_hash VARCHAR(128) NOT NULL,
+                updated_at_ms BIGINT NOT NULL
+            )
+        """))
 
 
-def _dashboard_session_signature(password: str, expires_at: int) -> str:
+async def _get_dashboard_credential(request: Request):
+    await _ensure_dashboard_credentials(request)
+    engine = request.app.state.paper_ledger_repository.engine
+    async with engine.connect() as connection:
+        result = await connection.execute(text("""
+            SELECT password_salt, password_hash
+            FROM paper_dashboard_credentials
+            WHERE credential_id = 'primary'
+        """))
+        row = result.mappings().first()
+    return dict(row) if row else None
+
+
+def _password_digest(password: str, salt_hex: str) -> str:
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), 310_000
+    ).hex()
+
+
+def _dashboard_session_signature(password_hash: str, expires_at: int) -> str:
     message = f"paper-dashboard:{expires_at}".encode("utf-8")
-    return hmac.new(password.encode("utf-8"), message, hashlib.sha256).hexdigest()
+    return hmac.new(password_hash.encode("ascii"), message, hashlib.sha256).hexdigest()
 
 
-def _has_dashboard_session(request: Request, password: str) -> bool:
+def _has_dashboard_session(request: Request, password_hash: str) -> bool:
     cookie = request.cookies.get(DASHBOARD_SESSION_COOKIE, "")
     try:
         expires_text, supplied_signature = cookie.split(".", 1)
@@ -52,58 +81,74 @@ def _has_dashboard_session(request: Request, password: str) -> bool:
     now = int(time.time())
     if expires_at <= now or expires_at > now + DASHBOARD_SESSION_SECONDS + 60:
         return False
-    expected = _dashboard_session_signature(password, expires_at)
+    expected = _dashboard_session_signature(password_hash, expires_at)
     return secrets.compare_digest(supplied_signature, expected)
 
 
-def require_dashboard_auth(request: Request) -> None:
-    """Protect all paper account inspection and execution endpoints."""
-    configured_password = _dashboard_password(request)
-    if not configured_password:
-        raise HTTPException(status_code=503, detail="Dashboard password is not configured.")
-    legacy_token = request.headers.get("x-paper-dashboard-token", "")
-    authenticated = _has_dashboard_session(request, configured_password) or (
-        bool(legacy_token) and secrets.compare_digest(legacy_token, configured_password)
-    )
-    if not authenticated:
+async def require_dashboard_auth(request: Request) -> None:
+    """Protect all private paper account endpoints with the user-created password."""
+    credential = await _get_dashboard_credential(request)
+    if credential is None or not _has_dashboard_session(request, credential["password_hash"]):
         raise HTTPException(status_code=401, detail="Dashboard login required.")
+
+
+@router.get("/auth/status")
+async def dashboard_auth_status(request: Request) -> dict[str, bool]:
+    return {"setup_required": await _get_dashboard_credential(request) is None}
+
+
+@router.post("/auth/setup")
+async def setup_dashboard_password(
+    request: Request, payload: DashboardLoginRequest, response: Response
+) -> dict[str, bool]:
+    await _ensure_dashboard_credentials(request)
+    salt = secrets.token_bytes(24).hex()
+    digest = _password_digest(payload.password, salt)
+    engine = request.app.state.paper_ledger_repository.engine
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text("""
+                INSERT INTO paper_dashboard_credentials
+                    (credential_id, password_salt, password_hash, updated_at_ms)
+                VALUES ('primary', :salt, :digest, :updated)
+            """), {"salt": salt, "digest": digest, "updated": int(time.time() * 1000)})
+    except IntegrityError as exc:
+        raise HTTPException(status_code=409, detail="Dashboard password is already set.") from exc
+    expires_at = int(time.time()) + DASHBOARD_SESSION_SECONDS
+    signature = _dashboard_session_signature(digest, expires_at)
+    response.set_cookie(
+        key=DASHBOARD_SESSION_COOKIE, value=f"{expires_at}.{signature}",
+        max_age=DASHBOARD_SESSION_SECONDS, path="/",
+        secure=request.url.scheme == "https", httponly=True, samesite="strict",
+    )
+    return {"authenticated": True, "password_created": True}
 
 
 @router.post("/auth/login")
 async def login_dashboard(
-    request: Request,
-    payload: DashboardLoginRequest,
-    response: Response,
+    request: Request, payload: DashboardLoginRequest, response: Response
 ) -> dict[str, bool]:
-    """Verify the dashboard password and set a seven-day signed HttpOnly cookie."""
-    configured_password = _dashboard_password(request)
-    if not configured_password:
-        raise HTTPException(status_code=503, detail="Dashboard password is not configured.")
-    if not secrets.compare_digest(payload.password, configured_password):
+    credential = await _get_dashboard_credential(request)
+    if credential is None:
+        raise HTTPException(status_code=409, detail="Create a dashboard password first.")
+    supplied = _password_digest(payload.password, credential["password_salt"])
+    if not secrets.compare_digest(supplied, credential["password_hash"]):
         raise HTTPException(status_code=401, detail="Incorrect dashboard password.")
     expires_at = int(time.time()) + DASHBOARD_SESSION_SECONDS
-    signature = _dashboard_session_signature(configured_password, expires_at)
+    signature = _dashboard_session_signature(credential["password_hash"], expires_at)
     response.set_cookie(
-        key=DASHBOARD_SESSION_COOKIE,
-        value=f"{expires_at}.{signature}",
-        max_age=DASHBOARD_SESSION_SECONDS,
-        path="/",
-        secure=request.url.scheme == "https",
-        httponly=True,
-        samesite="strict",
+        key=DASHBOARD_SESSION_COOKIE, value=f"{expires_at}.{signature}",
+        max_age=DASHBOARD_SESSION_SECONDS, path="/",
+        secure=request.url.scheme == "https", httponly=True, samesite="strict",
     )
     return {"authenticated": True}
 
 
 @router.post("/auth/logout")
-async def logout_dashboard(response: Response) -> dict[str, bool]:
-    """Clear the dashboard browser session."""
+async def logout_dashboard(request: Request, response: Response) -> dict[str, bool]:
     response.delete_cookie(
-        key=DASHBOARD_SESSION_COOKIE,
-        path="/",
-        httponly=True,
-        secure=True,
-        samesite="strict",
+        key=DASHBOARD_SESSION_COOKIE, path="/",
+        secure=request.url.scheme == "https", httponly=True, samesite="strict",
     )
     return {"authenticated": False}
 
