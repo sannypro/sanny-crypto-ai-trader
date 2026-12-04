@@ -125,3 +125,69 @@ async def test_resumable_backfill_skips_completed_and_retries_failed_task():
         assert len(client.calls) == 3
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_never_attempted_tasks_are_not_starved_by_repeated_failures():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    client = FlakyBitbankClient()
+    processor = FakeMarketDataProcessor()
+    today = date(2026, 12, 4)
+    failed_tasks = [
+        ("btc_jpy", today - timedelta(days=2), "1min"),
+        ("eth_jpy", today - timedelta(days=2), "1min"),
+    ]
+    new_tasks = [
+        ("xrp_jpy", today - timedelta(days=2), "1min"),
+        ("btc_jpy", today - timedelta(days=1), "5min"),
+    ]
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        for task in failed_tasks:
+            name = backfill_task_job_name(*task)
+            assert await repository.claim_scheduler_job(
+                job_name=name,
+                now_ms=NOW,
+                interval_ms=15 * 60 * 1000,
+            )
+            await repository.complete_scheduler_job(
+                job_name=name,
+                now_ms=NOW + 1,
+                success=False,
+                state="error",
+                error="temporary failure",
+            )
+
+        first = await run_resumable_backfill_tasks(
+            repository,
+            client,
+            processor,
+            failed_tasks + new_tasks,
+            now_ms=NOW + 15 * 60 * 1000 + 2,
+            max_tasks=2,
+        )
+
+        assert first["tasks_attempted"] == 2
+        assert first["tasks_completed"] == 2
+        assert first["unvisited_tasks"] == 2
+        assert [call[0] for call in client.calls] == ["xrp_jpy", "btc_jpy"]
+
+        second = await run_resumable_backfill_tasks(
+            repository,
+            client,
+            processor,
+            failed_tasks + new_tasks,
+            now_ms=NOW + 30 * 60 * 1000 + 3,
+            max_tasks=2,
+        )
+
+        assert second["tasks_attempted"] == 2
+        assert second["tasks_completed"] == 2
+        assert [call[0] for call in client.calls[2:]] == ["btc_jpy", "eth_jpy"]
+    finally:
+        await repository.close()
