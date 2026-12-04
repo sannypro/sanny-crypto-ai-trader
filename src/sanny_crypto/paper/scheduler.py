@@ -96,6 +96,20 @@ class PaperPositionScheduler:
                 state=self.last_auto_entry_result.state,
             )
         except asyncio.CancelledError:
+            self.last_auto_entry_error = "scheduler_shutdown_during_auto_entry"
+            try:
+                await self.paper_ledger_repository.complete_scheduler_job(
+                    job_name="autonomous-paper-entry",
+                    now_ms=int(time.time() * 1000),
+                    success=False,
+                    state="interrupted",
+                    error=self.last_auto_entry_error,
+                )
+            except Exception as persist_exc:
+                LOGGER.warning(
+                    "Could not persist interrupted paper-entry job state (%s)",
+                    type(persist_exc).__name__,
+                )
             raise
         except Exception as exc:
             self.last_auto_entry_error = f"{type(exc).__name__}: {exc}"[:240]
