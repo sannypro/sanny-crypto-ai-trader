@@ -119,7 +119,7 @@ async def get_paper_activity(
     execution summaries are exposed. Raw prompts, provider payloads and credentials
     are never returned.
     """
-    require_dashboard_auth(request)
+    await require_dashboard_auth(request)
     repository = request.app.state.paper_ledger_repository
     try:
         decisions = await repository.list_recent_auto_entry_decisions(limit=limit)
