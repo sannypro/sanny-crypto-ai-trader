@@ -125,9 +125,10 @@ class FakeGemini:
 
 
 class FakeStrategyResearchService:
-    def __init__(self, *, approved=True, calls=None):
+    def __init__(self, *, approved=True, calls=None, strategy="trend_pullback"):
         self.approved = approved
         self.calls = calls if calls is not None else []
+        self.strategy = strategy
         self.news_repository = FakeNewsRepository()
 
     async def research(self, pair, *, limit, now_ms):
@@ -136,7 +137,7 @@ class FakeStrategyResearchService:
             news_guard=SimpleNamespace(state="clear"),
             candidates=[
                 SimpleNamespace(
-                    strategy="trend_pullback",
+                    strategy=self.strategy,
                     state="research_candidate" if self.approved else "rejected",
                     rejection_reasons=[] if self.approved else ["1min_ema_alignment_not_bullish"],
                 )
@@ -145,10 +146,14 @@ class FakeStrategyResearchService:
 
 
 class FakeSelectionService:
-    def __init__(self, *, approved=True, calls=None, selected_pair="btc_jpy"):
+    def __init__(
+        self, *, approved=True, calls=None, selected_pair="btc_jpy",
+        selected_strategy="trend_pullback",
+    ):
         self.approved = approved
         self.calls = calls if calls is not None else []
         self.selected_pair = selected_pair
+        self.selected_strategy = selected_strategy
 
     async def select(self, pairs, **kwargs):
         self.calls.append("walkforward")
@@ -165,12 +170,12 @@ class FakeSelectionService:
             status="selected",
             no_trade_recommendation=False,
             selected_pair=self.selected_pair,
-            selected_strategy="trend_pullback",
+            selected_strategy=self.selected_strategy,
             candidates=[
                 SimpleNamespace(
                     pair=self.selected_pair,
                     state="passed",
-                    selected_strategy="trend_pullback",
+                    selected_strategy=self.selected_strategy,
                 )
             ],
             pairs_evaluated=len(pairs),
@@ -204,6 +209,7 @@ def make_service(
     calls=None,
     gemini_data_gaps=None,
     selected_pair="btc_jpy",
+    selected_strategy="trend_pullback",
 ):
     scanner = SimpleNamespace(
         scan=lambda *args, **kwargs: SimpleNamespace(
@@ -212,11 +218,14 @@ def make_service(
         )
     )
     selection = FakeSelectionService(
-        approved=walkforward_approved, calls=calls, selected_pair=selected_pair
+        approved=walkforward_approved, calls=calls, selected_pair=selected_pair,
+        selected_strategy=selected_strategy,
     )
     execution = FakePaperExecutionService(state=execution_state, calls=calls)
     gemini = FakeGemini(bias=gemini_bias, calls=calls, data_gaps=gemini_data_gaps)
-    strategy_research = FakeStrategyResearchService(approved=python_approved, calls=calls)
+    strategy_research = FakeStrategyResearchService(
+        approved=python_approved, calls=calls, strategy=selected_strategy
+    )
     market = FakeMarket()
     service = PaperAutoEntryService(
         catalog_client=FakeCatalog(),
@@ -297,18 +306,19 @@ async def test_missing_history_skips_one_pair_and_continues_to_next_candidate():
 
 
 @pytest.mark.asyncio
-async def test_gemini_bearish_context_blocks_before_python_analysis():
+async def test_gemini_bearish_context_allows_python_to_research_dip_buying():
     calls = []
     service, gemini, selection, execution, market = make_service(
-        gemini_bias="bearish", calls=calls
+        gemini_bias="bearish", selected_strategy="dip_buying", calls=calls
     )
     result = await service.run_cycle(now_ms=NOW)
 
-    assert result.state == "no_trade"
+    assert result.state == "filled"
     assert result.gemini_assessments[0]["market_bias"] == "bearish"
-    assert result.python_validations == []
-    assert calls == ["gemini"]
-    assert execution.requests == []
+    assert result.python_validations[0]["passing_strategies"] == ["dip_buying"]
+    assert result.selected_strategy == "dip_buying"
+    assert calls == ["gemini", "python", "walkforward", "execution"]
+    assert execution.requests[0][0].strategy == "dip_buying"
 
 
 @pytest.mark.asyncio
