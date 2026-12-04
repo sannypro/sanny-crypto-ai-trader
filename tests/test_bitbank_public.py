@@ -192,3 +192,19 @@ def test_pair_normalization_rejects_path_injection():
     assert normalize_pair("BTC_JPY") == "btc_jpy"
     with pytest.raises(InvalidPairError):
         normalize_pair("../ticker")
+
+
+
+@pytest.mark.asyncio
+async def test_http_error_preserves_bounded_public_diagnostics():
+    async def handler(request):
+        return httpx.Response(403, text="access denied by edge gateway")
+    client, http_client = _client_with_handler(handler)
+    try:
+        with pytest.raises(BitbankAPIError) as exc:
+            await client.get_ticker("btc_jpy")
+        assert exc.value.status_code == 403
+        assert exc.value.response_excerpt == "access denied by edge gateway"
+        assert "HTTP 403" in str(exc.value)
+    finally:
+        await http_client.aclose()

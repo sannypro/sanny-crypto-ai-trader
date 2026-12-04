@@ -6,6 +6,7 @@ import logging
 from sanny_crypto.paper.models import PaperAutoEntryCycleResponse, PaperEntryRequest
 
 LOGGER = logging.getLogger(__name__)
+MAX_LATEST_1M_CANDLE_AGE_MS = 300_000
 
 
 class PaperAutoEntryService:
@@ -103,6 +104,17 @@ class PaperAutoEntryService:
         missing = [interval for interval in required if len(frames.get(interval, [])) < 60]
         if missing:
             raise LookupError("insufficient_closed_candles:" + ",".join(missing))
+
+        latest_1m = frames["1min"][-1]
+        latest_1m_close_ms = latest_1m.timestamp + 60_000
+        latest_1m_age_ms = now_ms - latest_1m_close_ms
+        if latest_1m_age_ms < 0:
+            raise LookupError("latest_1min_candle_close_is_in_future")
+        if latest_1m_age_ms > MAX_LATEST_1M_CANDLE_AGE_MS:
+            raise LookupError(
+                "stale_1min_candle:"
+                f"age_seconds={latest_1m_age_ms // 1000}:limit_seconds=300"
+            )
 
         depth = None
         try:
@@ -294,7 +306,8 @@ class PaperAutoEntryService:
                     failure_parts.append(f"primary_http_{primary_http_status_code}")
                 if isinstance(fallback_model, str) and fallback_model:
                     failure_parts.append(f"fallback_{fallback_model[:80]}")
-                # Field paths and Pydantic codes are safe diagnostics; never include rejected values.
+                # Field paths and provider chain details are safe diagnostics; never include
+                # rejected values, request/response bodies or credentials.
                 for item in validation_fields[:3]:
                     if not isinstance(item, dict):
                         continue
@@ -302,6 +315,19 @@ class PaperAutoEntryService:
                     error_type = str(item.get("error_type", ""))[:40]
                     if field and error_type:
                         failure_parts.append(f"field_{field}_{error_type}")
+                for item in getattr(self.gemini_interpreter, "last_provider_errors", [])[:4]:
+                    if not isinstance(item, dict):
+                        continue
+                    provider = str(item.get("provider", "unknown"))[:24]
+                    provider_error = str(item.get("error_type", "unknown"))[:40]
+                    model = str(item.get("model", ""))[:60]
+                    status = item.get("http_status_code")
+                    provider_part = f"provider_{provider}_{provider_error}"
+                    if model:
+                        provider_part += f"_{model}"
+                    if isinstance(status, int) and 100 <= status <= 599:
+                        provider_part += f"_http_{status}"
+                    failure_parts.append(provider_part)
                 return PaperAutoEntryCycleResponse(
                     state="no_trade",
                     generated_at_ms=now_ms,

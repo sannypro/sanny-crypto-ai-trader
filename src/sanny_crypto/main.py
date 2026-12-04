@@ -108,6 +108,18 @@ async def lifespan(application: FastAPI):
         openrouter_model=settings.openrouter_model,
         timeout_seconds=settings.ai_provider_timeout_seconds,
     )
+    LOGGER.info(
+        "AI provider readiness: gemini_key_configured=%s groq_key_configured=%s "
+        "groq_fallback_enabled=%s openrouter_key_configured=%s "
+        "openrouter_model=%s trading_mode=%s live_trading_enabled=%s",
+        bool(settings.gemini_api_key and settings.gemini_api_key.get_secret_value()),
+        bool(settings.groq_api_key and settings.groq_api_key.get_secret_value()),
+        settings.groq_fallback_enabled,
+        bool(settings.openrouter_api_key and settings.openrouter_api_key.get_secret_value()),
+        settings.openrouter_model,
+        settings.trading_mode,
+        settings.live_trading_enabled,
+    )
     application.state.news_repository = news_repository
     application.state.news_feed_client = news_client
     application.state.news_intelligence_service = NewsIntelligenceService(

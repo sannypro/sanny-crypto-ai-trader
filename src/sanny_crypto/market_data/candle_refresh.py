@@ -89,11 +89,18 @@ async def refresh_recent_candles(
                 raise
             except Exception as exc:
                 totals["failures"] += 1
+                status_code = getattr(exc, "status_code", None)
+                api_code = getattr(exc, "api_code", None)
+                message = " ".join(str(exc).split())[:240]
                 LOGGER.warning(
-                    "Recent candle refresh failed: pair=%s interval=%s error_type=%s",
+                    "Recent candle refresh failed: pair=%s interval=%s error_type=%s "
+                    "http_status=%s api_code=%s detail=%s",
                     pair,
                     interval,
                     type(exc).__name__,
+                    status_code,
+                    api_code,
+                    message,
                 )
             if request_spacing_seconds:
                 await asyncio.sleep(request_spacing_seconds)

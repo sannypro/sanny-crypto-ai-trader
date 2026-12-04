@@ -33,10 +33,12 @@ class BitbankAPIError(RuntimeError):
         *,
         status_code: int | None = None,
         api_code: int | str | None = None,
+        response_excerpt: str | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.api_code = api_code
+        self.response_excerpt = response_excerpt
 
 
 class InvalidPairError(ValueError):
@@ -125,9 +127,16 @@ class BitbankPublicClient:
                     await asyncio.sleep(self._retry_backoff_seconds * (2**attempt))
                     continue
             if response.status_code >= 400:
+                # Public GET responses contain no credentials; retain only a short,
+                # single-line excerpt to distinguish edge blocks, rate limits and outages.
+                excerpt = " ".join(response.text.split())[:240] or None
+                detail = f"Bitbank public API returned HTTP {response.status_code}."
+                if excerpt:
+                    detail += f" Response: {excerpt}"
                 raise BitbankAPIError(
-                    f"Bitbank public API returned HTTP {response.status_code}.",
+                    detail,
                     status_code=response.status_code,
+                    response_excerpt=excerpt,
                 )
             try:
                 payload = response.json()
@@ -140,8 +149,9 @@ class BitbankPublicClient:
                     if isinstance(data, dict):
                         code = data.get("code")
                 raise BitbankAPIError(
-                    "Bitbank public API reported an application error.",
-                    status_code=response.status_code, api_code=code,
+                    f"Bitbank public API reported an application error (code={code}).",
+                    status_code=response.status_code,
+                    api_code=code,
                 )
             if "data" not in payload:
                 raise BitbankAPIError("Bitbank public API response is missing data.")

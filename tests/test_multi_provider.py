@@ -1,6 +1,7 @@
+import httpx
 from pydantic import SecretStr
 
-from sanny_crypto.intelligence.gemini import GeminiNotConfiguredError, GeminiPrimaryMarketAnalysis
+from sanny_crypto.intelligence.gemini import GeminiNotConfiguredError, GeminiInterpretationError, GeminiPrimaryMarketAnalysis
 from sanny_crypto.intelligence.multi_provider import MultiProviderMarketInterpreter
 
 
@@ -105,3 +106,20 @@ async def test_openrouter_is_used_before_disabled_groq_fallback():
     assert result.market_bias == "bullish"
     assert interpreter.last_provider_used == "openrouter"
     assert interpreter.last_model_used == "openrouter:openrouter/free"
+
+
+
+def test_http_status_is_extracted_from_httpx_response():
+    request = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+    response = httpx.Response(429, request=request)
+    error = httpx.HTTPStatusError("rate limited", request=request, response=response)
+    assert MultiProviderMarketInterpreter._http_status(error) == 429
+
+
+async def test_disabled_groq_key_does_not_count_as_available_fallback():
+    interpreter = MultiProviderMarketInterpreter(
+        gemini_interpreter=_GeminiUnavailable(),
+        groq_api_key=SecretStr("test-groq-key"),
+        groq_fallback_enabled=False,
+    )
+    assert interpreter.is_configured is False

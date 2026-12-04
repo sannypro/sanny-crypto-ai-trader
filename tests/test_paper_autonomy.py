@@ -481,3 +481,26 @@ async def test_gemini_validation_failure_reports_safe_field_path_without_respons
     assert sensitive_value not in repr(result.rejection_reasons)
     assert selection.calls == []
     assert execution.requests == []
+
+
+
+@pytest.mark.asyncio
+async def test_stale_one_minute_candles_block_before_ai_and_python_calls():
+    calls = []
+    service, gemini, selection, execution, market = make_service(calls=calls)
+    original_load_frames = service.backtest_service.load_frames
+
+    async def load_frames_with_stale_one_minute(pair, *, limit, now_ms):
+        frames = await original_load_frames(pair, limit=limit, now_ms=now_ms)
+        frames["1min"][-1] = FakeCandle(pair, "1min", NOW - 10 * 60_000)
+        return frames
+
+    service.backtest_service.load_frames = load_frames_with_stale_one_minute
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_trade"
+    assert gemini.calls == []
+    assert calls == []
+    assert selection.calls == []
+    assert execution.requests == []
+    assert any("stale_1min_candle" in reason for reason in result.rejection_reasons)
