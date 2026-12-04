@@ -1,8 +1,11 @@
 """Gemini-first market analysis followed by independent Python validation and paper entry."""
 
 import asyncio
+import logging
 
 from sanny_crypto.paper.models import PaperAutoEntryCycleResponse, PaperEntryRequest
+
+LOGGER = logging.getLogger(__name__)
 
 
 class PaperAutoEntryService:
@@ -23,6 +26,7 @@ class PaperAutoEntryService:
         candle_limit: int = 12000,
         entry_interval_seconds: int = 3600,
         enabled: bool = True,
+        audit_repository=None,
     ) -> None:
         if not 1 <= max_pairs <= 3:
             raise ValueError("Autonomous selector may evaluate between one and three pairs.")
@@ -42,6 +46,8 @@ class PaperAutoEntryService:
         self.candle_limit = candle_limit
         self.entry_interval_seconds = entry_interval_seconds
         self.enabled = enabled
+        self.audit_repository = audit_repository
+        self.last_audit_error: str | None = None
 
     @staticmethod
     def _candle_payload(candle) -> dict:
@@ -160,6 +166,24 @@ class PaperAutoEntryService:
         return snapshot
 
     async def run_cycle(self, *, now_ms: int) -> PaperAutoEntryCycleResponse:
+        """Run one decision cycle and persist its bounded, private audit record."""
+        response = await self._run_cycle(now_ms=now_ms)
+        self.last_audit_error = None
+        if self.audit_repository is not None:
+            try:
+                response.decision_audit_id = (
+                    await self.audit_repository.record_auto_entry_decision(response)
+                )
+            except Exception as exc:
+                # Audit persistence must not rewrite a completed paper execution outcome.
+                self.last_audit_error = type(exc).__name__
+                LOGGER.warning(
+                    "Paper-entry decision audit persistence failed (%s)",
+                    self.last_audit_error,
+                )
+        return response
+
+    async def _run_cycle(self, *, now_ms: int) -> PaperAutoEntryCycleResponse:
         if not self.enabled:
             return PaperAutoEntryCycleResponse(
                 state="disabled",
