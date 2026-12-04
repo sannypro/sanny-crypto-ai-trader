@@ -1,6 +1,6 @@
 """Transactional paper ledger persistence for SQLite and PostgreSQL."""
 
-from datetime import datetime
+from datetime import datetime, time as datetime_time
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 from uuid import uuid4
@@ -770,6 +770,183 @@ class SQLAlchemyPaperLedgerRepository:
                 .limit(limit)
             )).mappings().all()
         return [dict(row) for row in rows]
+
+    async def get_auto_entry_decision_analytics(
+        self,
+        *,
+        now_ms: int,
+        timezone_name: str = "Asia/Tokyo",
+        sample_limit: int = 500,
+        account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
+    ) -> dict:
+        """Return bounded, private decision aggregates and separately labelled ledger outcomes.
+
+        Counts and strategy/fill-reference totals are SQL aggregates over the full audit
+        history. Rejection-reason details are calculated from at most sample_limit recent
+        audits per period and explicitly marked incomplete when older rows are omitted.
+        Realized P&L is account-level: realized-exit rows currently have no source decision ID.
+        """
+        if not 1 <= sample_limit <= 500:
+            raise ValueError("Decision analytics sample limit must be between 1 and 500.")
+        try:
+            zone = ZoneInfo(timezone_name)
+        except Exception as exc:
+            raise ValueError("Decision analytics timezone is invalid.") from exc
+
+        now_local = datetime.fromtimestamp(now_ms / 1000, zone)
+        day_start = datetime.combine(
+            now_local.date(), datetime_time.min, tzinfo=zone
+        )
+        day_start_ms = int(day_start.timestamp() * 1000)
+        audit_table = paper_entry_decision_audits
+        order_id_expression = audit_table.c.execution_summary_json["paper_order_id"].as_string()
+        fill_id_expression = audit_table.c.execution_summary_json["paper_fill_id"].as_string()
+
+        async def aggregate_period(connection, *, since_ms: int | None) -> dict:
+            conditions = (
+                [audit_table.c.generated_at_ms >= since_ms]
+                if since_ms is not None else []
+            )
+            total_decisions = int((await connection.execute(
+                select(func.count()).select_from(audit_table).where(*conditions)
+            )).scalar_one())
+
+            state_rows = (await connection.execute(
+                select(audit_table.c.state, func.count().label("decision_count"))
+                .where(*conditions)
+                .group_by(audit_table.c.state)
+            )).all()
+            state_counts = {
+                str(row.state): int(row.decision_count) for row in state_rows
+            }
+            no_trade_count = state_counts.get("no_trade", 0)
+            filled_count = state_counts.get("filled", 0)
+
+            strategy_rows = (await connection.execute(
+                select(
+                    audit_table.c.selected_strategy,
+                    func.count().label("decision_count"),
+                )
+                .where(
+                    *conditions,
+                    audit_table.c.selected_strategy.is_not(None),
+                )
+                .group_by(audit_table.c.selected_strategy)
+                .order_by(audit_table.c.selected_strategy.asc())
+            )).all()
+            strategy_counts = {
+                str(row.selected_strategy): int(row.decision_count)
+                for row in strategy_rows
+            }
+
+            order_linked_count = int((await connection.execute(
+                select(func.count()).select_from(audit_table).where(
+                    *conditions, order_id_expression.is_not(None)
+                )
+            )).scalar_one())
+            fill_linked_count = int((await connection.execute(
+                select(func.count()).select_from(audit_table).where(
+                    *conditions, fill_id_expression.is_not(None)
+                )
+            )).scalar_one())
+
+            totals = (await connection.execute(
+                select(
+                    func.coalesce(func.sum(audit_table.c.scanner_eligible_pairs), 0),
+                    func.coalesce(func.sum(audit_table.c.pairs_evaluated), 0),
+                ).where(*conditions)
+            )).one()
+            eligible_pair_evaluations = int(totals[0] or 0)
+            evaluated_pair_total = int(totals[1] or 0)
+
+            sampled_rows = (await connection.execute(
+                select(
+                    audit_table.c.rejection_reasons_json,
+                    audit_table.c.generated_at_ms,
+                )
+                .where(*conditions)
+                .order_by(
+                    audit_table.c.generated_at_ms.desc(),
+                    audit_table.c.audit_id.desc(),
+                )
+                .limit(sample_limit)
+            )).mappings().all()
+            reason_counts: dict[str, int] = {}
+            for row in sampled_rows:
+                reasons = row["rejection_reasons_json"] or []
+                if not isinstance(reasons, list):
+                    continue
+                for reason in reasons:
+                    normalized = str(reason).strip()[:240]
+                    if normalized:
+                        reason_counts[normalized] = reason_counts.get(normalized, 0) + 1
+
+            sampled_decisions = len(sampled_rows)
+            reason_rows = [
+                {"reason": reason, "count": count}
+                for reason, count in sorted(
+                    reason_counts.items(),
+                    key=lambda item: (-item[1], item[0]),
+                )[:20]
+            ]
+            return {
+                "total_decisions": total_decisions,
+                "state_counts": state_counts,
+                "no_trade_count": no_trade_count,
+                "no_trade_rate_pct": (
+                    Decimal(no_trade_count) * Decimal("100") / Decimal(total_decisions)
+                    if total_decisions else Decimal("0")
+                ),
+                "filled_decisions_count": filled_count,
+                "order_linked_decisions_count": order_linked_count,
+                "fill_linked_decisions_count": fill_linked_count,
+                "unlinked_filled_decisions_count": max(0, filled_count - order_linked_count),
+                "fill_conversion_rate_pct": (
+                    Decimal(order_linked_count) * Decimal("100") / Decimal(total_decisions)
+                    if total_decisions else Decimal("0")
+                ),
+                "selected_strategy_counts": strategy_counts,
+                "scanner_eligible_pair_evaluations": eligible_pair_evaluations,
+                "evaluated_pair_total": evaluated_pair_total,
+                "rejection_reason_counts": reason_rows,
+                "rejection_reason_sample_limit": sample_limit,
+                "rejection_reason_sampled_decisions": sampled_decisions,
+                "rejection_reason_counts_complete": sampled_decisions == total_decisions,
+            }
+
+        async with self.engine.connect() as connection:
+            all_time = await aggregate_period(connection, since_ms=None)
+            today = await aggregate_period(connection, since_ms=day_start_ms)
+
+        ledger = await self.get_performance_ledger_summary(account_id=account_id)
+        return {
+            "generated_at_ms": int(now_ms),
+            "timezone": timezone_name,
+            "local_date": now_local.date().isoformat(),
+            "today_start_ms": day_start_ms,
+            "all_time": all_time,
+            "today": today,
+            "realized_ledger_outcomes": {
+                "attribution_scope": "account_level_only",
+                "individual_decision_attribution_available": False,
+                "realized_pnl_jpy": str(ledger["net_realized_pnl_jpy"]),
+                "realized_exit_count": ledger["realized_exit_count"],
+                "winning_exits": ledger["winning_exits"],
+                "losing_exits": ledger["losing_exits"],
+                "breakeven_exits": ledger["breakeven_exits"],
+                "gross_profit_jpy": str(ledger["gross_profit_jpy"]),
+                "gross_loss_jpy": str(ledger["gross_loss_jpy"]),
+                "profit_factor": (
+                    str(ledger["profit_factor"])
+                    if ledger["profit_factor"] is not None else None
+                ),
+                "note": (
+                    "Realized exits are account-level only. The current realized-exit "
+                    "ledger does not retain the originating decision/order ID, so these "
+                    "values are not attributed to individual decisions or strategies."
+                ),
+            },
+        }
 
     async def get_scheduler_job_status(self, *, job_name: str) -> dict | None:
         async with self.engine.connect() as connection:
