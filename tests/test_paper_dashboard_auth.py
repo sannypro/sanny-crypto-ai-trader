@@ -1,10 +1,12 @@
 from types import SimpleNamespace
 
+import pytest
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from sanny_crypto.api.paper import router
+from sanny_crypto.api.paper import _ensure_dashboard_credentials, router
 
 
 class FakePaperRepository:
@@ -75,3 +77,52 @@ def test_logout_clears_session_and_private_apis_require_login():
     assert client.get("/api/v1/paper/portfolio").status_code == 401
     assert client.get("/api/v1/paper/scheduler").status_code == 401
     assert client.get("/api/v1/paper/performance").status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_postgres_dashboard_credentials_are_private_and_initialized_once():
+    from types import SimpleNamespace
+
+    class FakeConnection:
+        dialect = SimpleNamespace(name="postgresql")
+
+        def __init__(self):
+            self.statements = []
+
+        async def execute(self, statement):
+            self.statements.append(str(statement))
+
+    class BeginContext:
+        def __init__(self, connection):
+            self.connection = connection
+
+        async def __aenter__(self):
+            return self.connection
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    class FakeEngine:
+        def __init__(self):
+            self.connection = FakeConnection()
+            self.begin_calls = 0
+
+        def begin(self):
+            self.begin_calls += 1
+            return BeginContext(self.connection)
+
+    engine = FakeEngine()
+    app = SimpleNamespace(state=SimpleNamespace(
+        paper_ledger_repository=SimpleNamespace(engine=engine)
+    ))
+    request = SimpleNamespace(app=app)
+
+    await _ensure_dashboard_credentials(request)
+    await _ensure_dashboard_credentials(request)
+
+    sql = "\\n".join(engine.connection.statements).lower()
+    assert "create table if not exists public.paper_dashboard_credentials" in sql
+    assert "enable row level security" in sql
+    assert "revoke all privileges on table public.paper_dashboard_credentials" in sql
+    assert "from anon, authenticated, public" in sql
+    assert engine.begin_calls == 1
