@@ -32,3 +32,5 @@ Phase 6.12.5 reporting added: run the paper-only cycle once to publish the first
 Phase 6.12.5.1 Gemini validation diagnostics deployed in main. Run normal paper-only verification cycle and report field-level validation failure safely. Preserve hourly cadence, persisted scheduler gate, risk checks and LIVE_TRADING_ENABLED=false. Requested: 2026-12-04
 
 Phase 6.12.5 Gemini hardening: parse JSON text directly, use 90-second HTTP timeout, disable nested SDK retries, preserve one bounded application retry. Run paper-only verification; preserve hourly entry gate and LIVE_TRADING_ENABLED=false. Requested: 2026-12-04
+
+Gemini Flash-Lite fallback added: on primary model provider or structured-output errors, try gemini-3.5-flash-lite; persist actual model/fallback flag in paper decision audit. Run CI and normal paper-only validation. Preserve the one-hour entry cadence and LIVE_TRADING_ENABLED=false. Requested: 2026-12-04
