@@ -20,3 +20,5 @@ Validated bulk candle persistence and per-job abandoned backfill recovery; run l
 Skip pair-specific missing candle history and continue to later eligible markets; validate stale BTC backfill recovery: 2026-12-04T04:29:15Z
 
 Continue resumable BTC JPY 15min candle backfill tasks after first 18-task batch: 2026-12-04T04:34:40Z
+
+All three pairs reached walk-forward history readiness; run hourly-due Gemini-first paper-entry evaluation: 2026-12-04T05:41:49Z
