@@ -52,3 +52,10 @@ Run #21's final reason was `GeminiInterpretationError:ServerError:http_503`, not
 2. Confirm whether Gemini returns a valid structured response or a clear bounded error.
 3. Reconcile the new run's Summary with Supabase audit and ledger totals.
 4. Continue observation across naturally due hourly decisions. Never force a fill or use a test trade in the live paper account.
+
+
+## Phase 6.12.6 addendum — Gemini Flash-Lite fallback and model audit
+
+The primary Gemini integration now has a separately configurable `GEMINI_FALLBACK_MODEL` (default `gemini-3.5-flash-lite`). If primary analysis/interpretation fails at the provider or structured-output layer, the interpreter attempts the fallback once after the existing bounded transient retry policy. Successful assessments record `model_used` and `fallback_used`; the private JSON audit stores only these safe fields in addition to the existing bounded assessment fields. The GitHub Actions Summary displays the most recent persisted model/fallback result, including when the hourly entry gate skips a new decision. Raw responses, prompts and credentials remain excluded.
+
+CI #280 passed 234 tests; CI #286 passed 235 tests. CI #289 is validating the latest read-from-audit Summary wiring. Paper Run #23 completed with cash JPY 100,000, zero orders/fills/open positions. It did not run a new Gemini decision because the persisted one-hour entry interval was not due, so live Flash-Lite use remains pending the next naturally due cycle. Do not force an entry or shorten the cadence.
