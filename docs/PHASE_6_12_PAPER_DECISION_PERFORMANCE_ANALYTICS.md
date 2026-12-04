@@ -2,7 +2,7 @@
 
 ## Status
 
-Phase 6.12.1 baseline verification, Phase 6.12.2 ledger-derived performance regression coverage, and Phase 6.12.3 private decision-to-fill attribution are complete. Phase 6.12 remains in progress: the next work adds bounded server-side decision analytics without exposing private audit data through the unauthenticated public API.
+Phase 6.12.1 baseline verification, Phase 6.12.2 ledger-derived performance regression coverage, Phase 6.12.3 private decision-to-fill attribution, and Phase 6.12.4 private decision analytics aggregation are complete. Phase 6.12 remains in progress for final verification and forward observation.
 
 ## Goals
 
@@ -33,16 +33,19 @@ Phase 6.12.1 baseline verification, Phase 6.12.2 ledger-derived performance regr
 - GitHub Actions CI run #241 passed Ruff and all 223 tests. See [Phase 6.12.3 verification](PHASE_6_12_3_DECISION_TO_FILL_ATTRIBUTION.md).
 - Audit persistence remains best-effort; failure does not reverse a completed paper fill.
 
-### 6.12.4 — Decision analytics aggregation
-- Add bounded, server-side aggregation for daily and all-time decision outcomes.
-- Include no-trade rate, rejection-reason counts, strategy selection counts, fill conversion, and realized outcomes.
-- Keep the raw audit table inaccessible to Supabase anon/authenticated roles and do not publish raw evidence via public routes.
+### 6.12.4 — Decision analytics aggregation (verified 2026-12-04)
+- Added a private repository aggregation for current Asia/Tokyo day and all-time decision outcomes.
+- Exact SQL aggregates include state counts, NO TRADE rate, selected strategies, eligible/evaluated pair totals, and paper order/fill link conversion.
+- Rejection-reason details are limited to the newest 500 audit rows per period and explicitly report when the sample is incomplete.
+- Realized P&L and exit statistics are included at account level only. The current realized-exit ledger has no source decision/order ID, so individual exit attribution is not guessed.
+- No public endpoint, schema migration, or audit-table privilege change was introduced.
+- GitHub Actions CI run #247 passed Ruff and all 226 tests. See [Phase 6.12.4 verification](PHASE_6_12_4_PRIVATE_DECISION_ANALYTICS.md).
 
 ### 6.12.5 — Verification and forward observation
-- Run Ruff and the full test suite.
-- Verify PostgreSQL RLS and grants after application startup.
+- Re-run Ruff and the full test suite after final documentation/integration changes.
+- Re-verify PostgreSQL RLS and grants after application startup.
 - Observe at least one naturally due hourly auto-entry cycle; never shorten cadence or force an order for a demo.
-- Compare analytics against raw ledger totals and document any data gaps.
+- Compare analytics against raw ledger totals and document any data gaps, especially the current lack of per-decision SELL-exit linkage.
 
 ## Safety invariants
 
