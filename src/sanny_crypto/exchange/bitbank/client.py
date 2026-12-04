@@ -2,10 +2,9 @@
 
 import asyncio
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -56,8 +55,20 @@ def normalize_candle_date(
     interval: CandleInterval,
     requested_date: str | None,
     timezone_name: str = "Asia/Tokyo",
+    *,
+    now_utc: datetime | None = None,
 ) -> str:
-    now = datetime.now(ZoneInfo(timezone_name))
+    """Return Bitbank's UTC-keyed candle date.
+
+    Bitbank groups intraday candle history by UTC calendar day. Keep
+    timezone_name in the signature for backwards compatibility with callers
+    that previously supplied the app's local timezone.
+    """
+    del timezone_name
+    now = now_utc or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        raise ValueError("now_utc must be timezone-aware.")
+    now = now.astimezone(timezone.utc)
     required_length = 8 if interval in _SHORT_CANDLE_INTERVALS else 4
     if requested_date is None:
         return now.strftime("%Y%m%d" if required_length == 8 else "%Y")
@@ -225,25 +236,67 @@ class BitbankPublicClient:
         self, pair: str, interval: CandleInterval, date: str | None = None,
     ) -> list[Candle]:
         pair = normalize_pair(pair)
-        date_part = normalize_candle_date(interval, date, timezone_name=self.settings.default_timezone)
-        data = await self._get(f"/{pair}/candlestick/{interval}/{date_part}")
-        series = data.get("candlestick", []) if isinstance(data, dict) else []
-        selected = next((item for item in series if item.get("type") == interval), None)
-        if selected is None:
-            raise BitbankAPIError(f"Bitbank response did not contain {interval} candles.")
+        today_utc = datetime.now(timezone.utc).date()
+        date_part = normalize_candle_date(
+            interval, date, timezone_name=self.settings.default_timezone
+        )
+        request_dates = [date_part]
+        current_date_text = today_utc.strftime("%Y%m%d")
+        # Recent refreshes need a rolling 4-hour window. Fetch the previous UTC
+        # day too, otherwise history appears to vanish at 00:00 UTC.
+        if date is None and interval in _SHORT_CANDLE_INTERVALS:
+            previous_utc_day = (today_utc - timedelta(days=1)).strftime("%Y%m%d")
+            request_dates = [previous_utc_day, current_date_text]
+
         candles: list[Candle] = []
-        try:
-            for row in selected.get("ohlcv", []):
-                if len(row) != 6:
-                    raise ValueError("OHLCV row must contain six values.")
-                candles.append(Candle(
-                    pair=pair, interval=interval,
-                    open=_decimal(row[0], "candle open"), high=_decimal(row[1], "candle high"),
-                    low=_decimal(row[2], "candle low"), close=_decimal(row[3], "candle close"),
-                    volume=_decimal(row[4], "candle volume"), timestamp=int(row[5]),
-                ))
-        except (TypeError, ValueError, IndexError) as exc:
-            if isinstance(exc, BitbankAPIError):
+        for request_date in request_dates:
+            try:
+                data = await self._get(
+                    f"/{pair}/candlestick/{interval}/{request_date}"
+                )
+            except BitbankAPIError as exc:
+                # Bitbank may return 404/code 10000 briefly at the start of a
+                # new UTC day before its first candle is published. Yesterday's
+                # closed bars are still useful; downstream freshness checks decide
+                # whether they are recent enough for any paper-trade decision.
+                if (
+                    date is None
+                    and request_date == current_date_text
+                    and exc.status_code == 404
+                    and str(exc.api_code) == "10000"
+                ):
+                    continue
                 raise
-            raise BitbankAPIError("Bitbank returned malformed candlestick data.") from exc
-        return candles
+
+            series = data.get("candlestick", []) if isinstance(data, dict) else []
+            selected = next(
+                (item for item in series if item.get("type") == interval), None
+            )
+            if selected is None:
+                if request_date == current_date_text and date is None:
+                    continue
+                raise BitbankAPIError(
+                    f"Bitbank response did not contain {interval} candles."
+                )
+            try:
+                for row in selected.get("ohlcv", []):
+                    if len(row) != 6:
+                        raise ValueError("OHLCV row must contain six values.")
+                    candles.append(Candle(
+                        pair=pair,
+                        interval=interval,
+                        open=_decimal(row[0], "candle open"),
+                        high=_decimal(row[1], "candle high"),
+                        low=_decimal(row[2], "candle low"),
+                        close=_decimal(row[3], "candle close"),
+                        volume=_decimal(row[4], "candle volume"),
+                        timestamp=int(row[5]),
+                    ))
+            except (TypeError, ValueError, IndexError) as exc:
+                if isinstance(exc, BitbankAPIError):
+                    raise
+                raise BitbankAPIError(
+                    "Bitbank returned malformed candlestick data."
+                ) from exc
+
+        return sorted(candles, key=lambda candle: candle.timestamp)

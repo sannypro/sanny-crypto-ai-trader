@@ -1,5 +1,6 @@
 import asyncio
 import time
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import httpx
@@ -92,6 +93,11 @@ async def test_candlestick_parser_and_date_validation():
     finally:
         await http_client.aclose()
     assert normalize_candle_date("4hour", "2026") == "2026"
+    # 01:29 in Tokyo is still 16:29 on the previous UTC date.
+    utc_now = datetime(2026, 12, 4, 16, 29, tzinfo=timezone.utc)
+    assert normalize_candle_date(
+        "1min", None, timezone_name="Asia/Tokyo", now_utc=utc_now
+    ) == "20261204"
     with pytest.raises(ValueError):
         normalize_candle_date("1min", "2026")
 
@@ -206,5 +212,37 @@ async def test_http_error_preserves_bounded_public_diagnostics():
         assert exc.value.status_code == 403
         assert exc.value.response_excerpt == "access denied by edge gateway"
         assert "HTTP 403" in str(exc.value)
+    finally:
+        await http_client.aclose()
+
+
+
+@pytest.mark.asyncio
+async def test_default_intraday_candles_merge_previous_and_current_utc_days():
+    requested_paths = []
+    today = datetime.now(timezone.utc).date()
+    previous_date = (today - timedelta(days=1)).strftime("%Y%m%d")
+    current_date = today.strftime("%Y%m%d")
+
+    async def handler(request):
+        requested_paths.append(request.url.path)
+        date_text = request.url.path.rsplit("/", 1)[-1]
+        timestamp = 1_700_000_000_000 if date_text == previous_date else 1_700_000_060_000
+        return httpx.Response(200, json={"success": 1, "data": {
+            "candlestick": [{
+                "type": "1min",
+                "ohlcv": [["1", "3", "0.5", "2", "7", timestamp]],
+            }],
+        }})
+
+    client, http_client = _client_with_handler(handler)
+    try:
+        candles = await client.get_candlesticks("btc_jpy", "1min")
+        assert requested_paths == [
+            f"/btc_jpy/candlestick/1min/{previous_date}",
+            f"/btc_jpy/candlestick/1min/{current_date}",
+        ]
+        assert len(candles) == 2
+        assert candles[0].timestamp < candles[1].timestamp
     finally:
         await http_client.aclose()
