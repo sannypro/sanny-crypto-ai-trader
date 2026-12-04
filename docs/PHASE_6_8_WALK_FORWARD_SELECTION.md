@@ -21,7 +21,7 @@ Each training-selected strategy must have:
 - maximum drawdown no greater than 6%;
 - a finite, measured profit factor of at least 1.05. An undefined profit factor (for example, no losing trades in the sample) fails closed rather than being assumed to be infinite.
 
-A ranking score subtracts 0.75 times training max drawdown from net return. The score is used only to pick between the two fixed candidates in the training window, never to rank future performance.
+A ranking score subtracts 0.75 times training max drawdown from net return. The score is used only to pick between the four fixed candidates in the training window, never to rank future performance.
 
 ## OOS and stress qualification
 
