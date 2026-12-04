@@ -158,6 +158,6 @@ See [Phase 6.11 — Private paper-entry decision audit](docs/PHASE_6_11_PAPER_DE
 
 ## Phase 6.12 — Paper decision and performance analytics
 
-Phase 6.12.1 established the read-only Supabase paper-account and private-audit baseline. Phase 6.12.2 added and verified performance reconciliation tests for partial sells, remaining open-position marks, realized losses, fees and profit-factor calculations. GitHub Actions CI run #238 passed Ruff and all 222 tests. See [Phase 6.12 roadmap](docs/PHASE_6_12_PAPER_DECISION_PERFORMANCE_ANALYTICS.md) and [Phase 6.12.2 verification](docs/PHASE_6_12_2_LEDGER_RECONCILIATION_TESTS.md).
+Phase 6.12.1 established the Supabase paper-account and private-audit baseline. Phase 6.12.2 added fee-aware ledger reconciliation tests for partial sells, realized losses, open positions, fees and profit factor. Phase 6.12.3 links each audited paper decision to its ledger order and simulated fill using private internal IDs, with no public audit endpoint or schema migration. GitHub Actions CI run #241 passed Ruff and all 223 tests. See the [Phase 6.12 roadmap](docs/PHASE_6_12_PAPER_DECISION_PERFORMANCE_ANALYTICS.md), [Phase 6.12.2 verification](docs/PHASE_6_12_2_LEDGER_RECONCILIATION_TESTS.md), and [Phase 6.12.3 attribution verification](docs/PHASE_6_12_3_DECISION_TO_FILL_ATTRIBUTION.md).
 
-The step changes tests and documentation only; the virtual paper balance, risk controls, hourly auto-entry cadence and live-trading-disabled configuration are unchanged.
+These changes do not alter virtual cash, order execution, risk controls, the hourly auto-entry cadence or the live-trading-disabled configuration.

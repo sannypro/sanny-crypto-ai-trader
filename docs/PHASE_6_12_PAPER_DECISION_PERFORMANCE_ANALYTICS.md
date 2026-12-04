@@ -2,7 +2,7 @@
 
 ## Status
 
-Phase 6.12.1 baseline verification and Phase 6.12.2 ledger-derived performance regression coverage are complete. Phase 6.11 added bounded private auto-entry decision audits. Phase 6.12 remains in progress: the remaining work adds private decision-to-fill attribution and bounded decision analytics without exposing private audit data through the unauthenticated public API.
+Phase 6.12.1 baseline verification, Phase 6.12.2 ledger-derived performance regression coverage, and Phase 6.12.3 private decision-to-fill attribution are complete. Phase 6.12 remains in progress: the next work adds bounded server-side decision analytics without exposing private audit data through the unauthenticated public API.
 
 ## Goals
 
@@ -26,10 +26,12 @@ Phase 6.12.1 baseline verification and Phase 6.12.2 ledger-derived performance r
 - Confirmed report labels distinguish SELL-fill statistics from completed round trips.
 - GitHub Actions CI run #238 passed Ruff and all 222 tests. See [Phase 6.12.2 verification](PHASE_6_12_2_LEDGER_RECONCILIATION_TESTS.md).
 
-### 6.12.3 — Private decision-to-fill attribution
-- Persist only stable internal references needed to associate an entry decision with its paper order.
-- Do not persist provider raw responses, prompts, API keys, or full market snapshots.
-- Ensure audit write failures never reverse a completed paper fill.
+### 6.12.3 — Private decision-to-fill attribution (verified 2026-12-04)
+- The private audit execution summary now records the ledger `paper_order_id` and its related `paper_fill_id` where an order exists.
+- No schema migration, new public endpoint, raw provider response, prompt, API key or market snapshot was introduced.
+- A regression test confirms that both identifiers match the actual order/fill records.
+- GitHub Actions CI run #241 passed Ruff and all 223 tests. See [Phase 6.12.3 verification](PHASE_6_12_3_DECISION_TO_FILL_ATTRIBUTION.md).
+- Audit persistence remains best-effort; failure does not reverse a completed paper fill.
 
 ### 6.12.4 — Decision analytics aggregation
 - Add bounded, server-side aggregation for daily and all-time decision outcomes.
