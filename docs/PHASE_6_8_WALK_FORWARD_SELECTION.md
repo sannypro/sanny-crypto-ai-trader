@@ -10,7 +10,7 @@ Do not pick a strategy because one historical backtest looks best. The selector 
 - Minimum history: 6,000 closed 1-minute training candles plus five non-overlapping 720-candle (12-hour) OOS windows: at least 9,600 closed 1m candles overall. The same observation window also requires at least 1,920 closed 5m candles and 640 closed 15m candles, with at least 9,585 minutes of common time overlap across all three frames. The 5m and 15m frames are loaded independently and deduplicated by candle timestamp/revision.
 - The training window expands after every OOS fold. Each fold's training strategy choice is made without using that fold's future test candles.
 - Higher-timeframe candles are included only if their close timestamp is at or before the respective train/test boundary.
-- Only two previously specified strategy families are tested. There is no parameter-grid search in this stage.
+- Four fixed strategy families are tested: trend_pullback, confirmed_breakout, mean_reversion and dip_buying. There is no parameter-grid search in this stage.
 - PBO and Deflated Sharpe Ratio are not reported as measured; the current strategy trial set and return-history design do not support a calibrated estimate.
 
 ## Training qualification
