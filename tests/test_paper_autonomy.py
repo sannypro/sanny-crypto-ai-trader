@@ -3,7 +3,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from sanny_crypto.intelligence.gemini import GeminiPrimaryMarketAnalysis
+from sanny_crypto.intelligence.gemini import (
+    GeminiInterpretationError,
+    GeminiPrimaryMarketAnalysis,
+)
 from sanny_crypto.paper.autonomy import PaperAutoEntryService
 from sanny_crypto.paper.models import PaperExecutionOutcome
 
@@ -414,3 +417,32 @@ async def test_unavailable_order_book_blocks_python_even_if_gemini_misses_the_ga
     assert result.python_validations == []
     assert calls == ["gemini"]
     assert execution.requests == []
+
+
+
+@pytest.mark.asyncio
+async def test_gemini_provider_status_is_reported_without_running_python_or_execution():
+    calls = []
+    service, gemini, selection, execution, market = make_service(calls=calls)
+
+    class FailingGemini:
+        is_configured = True
+
+        async def analyze_market(self, snapshot):
+            raise GeminiInterpretationError(
+                "Gemini primary market analysis failed.",
+                provider_error_type="ServerError",
+                http_status_code=503,
+            )
+
+    service.gemini_interpreter = FailingGemini()
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_trade"
+    assert result.rejection_reasons == [
+        "gemini_primary_analysis_failed:GeminiInterpretationError:ServerError:http_503"
+    ]
+    assert result.python_validations == []
+    assert selection.calls == []
+    assert execution.requests == []
+    assert calls == []
