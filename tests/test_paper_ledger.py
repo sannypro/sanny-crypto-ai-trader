@@ -468,3 +468,40 @@ async def test_decision_analytics_counts_primary_and_fallback_models_from_bounde
         assert today["gemini_fallback_used_decisions_count"] == 1
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_decision_analytics_keeps_fallback_rate_undefined_without_model_metadata():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        response = SimpleNamespace(
+            generated_at_ms=NOW + 1,
+            state="no_trade",
+            scanner_eligible_pairs=1,
+            pairs_evaluated=1,
+            selected_pair=None,
+            selected_strategy=None,
+            selection_status=None,
+            gemini_assessments=[],
+            python_validations=[],
+            rejection_reasons=["gemini_primary_analysis_failed"],
+            paper_execution=None,
+        )
+        await repository.record_auto_entry_decision(response)
+
+        analytics = await repository.get_auto_entry_decision_analytics(
+            now_ms=NOW + 2,
+            timezone_name="Asia/Tokyo",
+            sample_limit=10,
+        )
+        all_time = analytics["all_time"]
+
+        assert all_time["gemini_decisions_with_model_metadata"] == 0
+        assert all_time["gemini_fallback_used_decisions_count"] == 0
+        assert all_time["gemini_fallback_decision_rate_pct"] is None
+        assert all_time["gemini_model_usage_counts_complete"] is True
+    finally:
+        await repository.close()
