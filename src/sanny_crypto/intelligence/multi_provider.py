@@ -8,7 +8,7 @@ import json
 from typing import Any
 
 import httpx
-from pydantic import SecretStr, ValidationError
+from pydantic import SecretStr
 
 from sanny_crypto.intelligence.gemini import (
     GeminiInterpretationError,
