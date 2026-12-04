@@ -42,3 +42,5 @@ Phase 6.13.1 runtime validation: read bounded Gemini model usage analytics and l
 Phase 6.13.2: run one naturally due paper-forward cycle; verify model/fallback metadata, NO TRADE reason or paper fill, and reconcile the virtual ledger. Preserve the 3,600-second auto-entry gate and all safety checks. Paper mode only; LIVE_TRADING_ENABLED=false. Requested: 2026-12-04T14:54:28Z
 
 Phase 6.13.4 regression CI passed (259 tests, Ruff clean); run one paper-only cycle to validate the scheduled runner and persistent Supabase state. Do not bypass the 3,600-second auto-entry gate, force a fill, or change risk controls. Keep TRADING_MODE=paper and LIVE_TRADING_ENABLED=false.
+
+Full-universe market-data readiness validation after selector/backfill parity fix. Start one paper-only runner cycle to refresh all scanner-eligible Bitbank JPY pairs and continue bounded resumable candle backfill. Do not bypass persisted hourly entry cadence, do not force a trade, do not change paper balance or risk controls. Keep TRADING_MODE=paper and LIVE_TRADING_ENABLED=false. Requested: 2026-12-05T08:46:30+09:00
