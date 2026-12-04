@@ -145,3 +145,8 @@ The auto-entry cadence defaults to one hour and is stored in `paper_scheduler_jo
 `GET /api/v1/paper/performance` reports ledger-derived cash, equity, realized and unrealized P&L, return, fees, turnover, win rate, profit factor and open positions. Unrealized P&L requires fresh ticker marks for every open position; if any mark is missing, stale or future-dated, the endpoint fails closed rather than presenting a misleading equity figure. Realized exit statistics count SELL fills (including partial exits), not completed round trips. Profit factor is null when there are no realized losses.
 
 Autonomous paper entry is enabled by default only in paper mode and only while live trading is disabled. It does not imply that the deployment has completed; after deployment, verify `GET /api/v1/paper/scheduler` and `GET /api/v1/paper/performance`. No real-money order is submitted.
+
+
+### Scheduled runner readiness parity
+
+The GitHub Actions runner uses the exact same `SelectionDataReadiness` check as the selector when deciding whether a pair's historical backfill is complete. This includes the 9,600 / 1,920 / 640 closed-candle minimums, monotonic OHLC-valid frames, gap limits, 9,585-minute common overlap, and a fresh latest 1-minute close. Candle counts alone are never labelled as walk-forward-ready.
