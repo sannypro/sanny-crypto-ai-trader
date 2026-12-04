@@ -43,12 +43,12 @@ class _FakeModels:
         self.contents = contents
         self.config = config
         return SimpleNamespace(
-            parsed=GeminiMarketInterpretation(
+            text=GeminiMarketInterpretation(
                 summary="A persistent upward trend is present in the supplied metrics.",
                 observations=["ADX and directional indicators support the trend."],
                 risk_flags=["The analysis uses historical candles only."],
                 uncertainty="This does not predict future prices.",
-            )
+            ).model_dump_json()
         )
 
 
@@ -97,7 +97,7 @@ class _FakePrimaryModels:
         assert "PRIMARY market analyst" in contents
         assert "Raw market snapshot" in contents
         return SimpleNamespace(
-            parsed=GeminiPrimaryMarketAnalysis(
+            text=GeminiPrimaryMarketAnalysis(
                 market_bias="bullish",
                 trend_state="uptrend",
                 momentum_state="positive",
@@ -109,7 +109,7 @@ class _FakePrimaryModels:
                 risk_flags=[],
                 data_gaps=[],
                 abstain=False,
-            )
+            ).model_dump_json()
         )
 
 
@@ -276,9 +276,7 @@ async def test_gemini_primary_analysis_does_not_retry_rate_limit(monkeypatch):
 
 class _InvalidParsedPrimaryModels:
     async def generate_content(self, *, model, contents, config):
-        return SimpleNamespace(parsed={
-            "market_bias": "SENSITIVE_RESPONSE_VALUE_MUST_NOT_BE_LOGGED",
-        })
+        return SimpleNamespace(text='{"market_bias":"SENSITIVE_RESPONSE_VALUE_MUST_NOT_BE_LOGGED"}')
 
 
 @pytest.mark.asyncio
