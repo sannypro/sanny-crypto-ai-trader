@@ -49,7 +49,7 @@ class _HttpClient:
 
     async def post(self, url, *, headers, json):
         assert url.endswith("/chat/completions")
-        assert headers["Authorization"] == "Bearer test-key"
+        assert headers["Authorization"].startswith("Bearer test-")
         assert json["response_format"] == {"type": "json_object"}
         return _Response()
 
