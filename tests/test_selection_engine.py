@@ -81,11 +81,11 @@ class FakeBacktestEngine:
             train_return = Decimal("1") if strategy == "confirmed_breakout" else Decimal("0.2")
         else:
             if strategy == "trend_pullback":
-            train_return = Decimal("5")
-        elif strategy == "confirmed_breakout":
-            train_return = Decimal("2")
-        else:
-            train_return = Decimal("-0.5")
+                train_return = Decimal("5")
+            elif strategy == "confirmed_breakout":
+                train_return = Decimal("2")
+            else:
+                train_return = Decimal("-0.5")
         return backtest_response(
             pair, strategy, return_pct=train_return,
             drawdown=Decimal("1"), trades=15, profit_factor=Decimal("1.5"),
