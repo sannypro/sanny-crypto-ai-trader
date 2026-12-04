@@ -269,6 +269,9 @@ class PaperAutoEntryService:
                     provider_error_type = type(exc.__cause__).__name__
                 http_status_code = getattr(exc, "http_status_code", None)
                 validation_fields = getattr(exc, "validation_error_fields", [])
+                primary_provider_error_type = getattr(exc, "primary_provider_error_type", None)
+                primary_http_status_code = getattr(exc, "primary_http_status_code", None)
+                fallback_model = getattr(exc, "fallback_model", None)
                 failure_parts = [
                     "gemini_primary_analysis_failed",
                     type(exc).__name__,
@@ -281,6 +284,16 @@ class PaperAutoEntryService:
                     and 100 <= http_status_code <= 599
                 ):
                     failure_parts.append(f"http_{http_status_code}")
+                if primary_provider_error_type:
+                    failure_parts.append(f"primary_{str(primary_provider_error_type)[:60]}")
+                if (
+                    isinstance(primary_http_status_code, int)
+                    and not isinstance(primary_http_status_code, bool)
+                    and 100 <= primary_http_status_code <= 599
+                ):
+                    failure_parts.append(f"primary_http_{primary_http_status_code}")
+                if isinstance(fallback_model, str) and fallback_model:
+                    failure_parts.append(f"fallback_{fallback_model[:80]}")
                 # Field paths and Pydantic codes are safe diagnostics; never include rejected values.
                 for item in validation_fields[:3]:
                     if not isinstance(item, dict):
@@ -300,7 +313,15 @@ class PaperAutoEntryService:
                     rejection_reasons=[":".join(failure_parts)],
                 )
 
-            assessment = {"pair": pair, **gemini_result.model_dump(mode="json")}
+            assessment = {
+                "pair": pair,
+                **gemini_result.model_dump(mode="json"),
+                "model_used": getattr(self.gemini_interpreter, "last_model_used", None)
+                or getattr(self.gemini_interpreter, "model", None),
+                "fallback_used": bool(
+                    getattr(self.gemini_interpreter, "last_fallback_used", False)
+                ),
+            }
             gemini_assessments.append(assessment)
             if (
                 not self._gemini_allows_python_review(gemini_result)
