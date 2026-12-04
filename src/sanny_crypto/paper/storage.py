@@ -696,10 +696,26 @@ class SQLAlchemyPaperLedgerRepository:
         execution = response.paper_execution
         if execution is not None:
             risk = getattr(execution, "risk_evaluation", None)
+            order = getattr(execution, "order", None)
+            paper_order_id = (
+                str(order.order_id)[:64] if order is not None else None
+            )
+            paper_fill_id = None
+            if paper_order_id:
+                async with self.engine.connect() as connection:
+                    paper_fill_id = await connection.scalar(
+                        select(paper_fills.c.fill_id)
+                        .where(paper_fills.c.order_id == paper_order_id)
+                        .limit(1)
+                    )
             execution_summary = {
                 "state": str(execution.state)[:32],
                 "pair": str(execution.pair)[:40],
                 "strategy": str(execution.strategy)[:40],
+                "paper_order_id": paper_order_id,
+                "paper_fill_id": (
+                    str(paper_fill_id)[:64] if paper_fill_id is not None else None
+                ),
                 "rejection_reasons": [
                     str(value)[:200]
                     for value in execution.rejection_reasons[:40]
