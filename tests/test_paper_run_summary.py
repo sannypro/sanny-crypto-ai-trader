@@ -87,6 +87,15 @@ def test_render_paper_run_summary_includes_visible_safe_account_and_decision_met
         },
         "position_management": {"actions": []},
         "market_data_refresh": {"pairs_prepared": []},
+        "latest_decision_audit": [{
+            "generated_at_ms": 1_800_000_000_000,
+            "state": "no_trade",
+            "gemini_assessments_json": [{
+                "pair": "btc_jpy",
+                "model_used": "gemini-3.5-flash-lite",
+                "fallback_used": True,
+            }],
+        }],
     })
 
     assert "# Sanny Crypto AI Trader — Paper Run Report" in report
@@ -96,6 +105,8 @@ def test_render_paper_run_summary_includes_visible_safe_account_and_decision_met
     assert "bullish" in report
     assert "gemini-3.5-flash-lite" in report
     assert "Fallback" in report
+    assert "Latest persisted decision audit" in report
+    assert "Model used" in report
     assert "candidate_not_approved" in report
     assert "Realized exit statistics are account-level only" in report
     assert "LIVE_TRADING_ENABLED" not in report
