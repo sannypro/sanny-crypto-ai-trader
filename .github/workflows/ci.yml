@@ -1,3 +1,4 @@
+# CI for current diagnostics patch validation.
 name: CI
 on:
   push:
