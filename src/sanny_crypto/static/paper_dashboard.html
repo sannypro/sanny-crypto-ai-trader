@@ -1,45 +1,477 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sanny Crypto AI Trader · Activity</title>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080d19">
+<title>Sanny AI Trader · Paper Dashboard</title>
 <style>
-:root{color-scheme:dark;--bg:#0b1020;--panel:#131b2e;--line:#26334d;--muted:#91a0bb;--text:#edf3ff;--green:#40d6a0;--red:#ff7185;--amber:#f5c66b;--blue:#80aaff}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#172542 0,#0b1020 55%);color:var(--text);font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
-main{max-width:1240px;margin:auto;padding:24px 16px 60px}.top{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap}.brand{font-size:22px;font-weight:750;letter-spacing:-.5px}.sub,.muted{color:var(--muted)}.pill{border:1px solid #28634f;color:var(--green);padding:5px 10px;border-radius:99px;font-size:12px}
-.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}.toolbar input{flex:1;min-width:210px}.toolbar input,button{background:#101a2d;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:10px 12px}button{cursor:pointer}button.primary{background:#234b80;border-color:#3868a5}button:hover{filter:brightness(1.15)}
-.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.card,.panel{background:linear-gradient(145deg,#151f34,#101829);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}.metric{font-size:24px;font-weight:750;margin-top:5px;overflow-wrap:anywhere}.label{color:var(--muted);font-size:12px}.section{font-size:17px;font-weight:700;margin:24px 0 10px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.scroll{overflow:auto}.table{width:100%;border-collapse:collapse;min-width:650px}.table th,.table td{text-align:left;padding:10px;border-bottom:1px solid var(--line);vertical-align:top}.table th{color:var(--muted);font-weight:600;font-size:12px}.tag{display:inline-block;padding:3px 8px;border-radius:30px;background:#25324a;font-size:11px}.tag.good{color:var(--green);background:#12372f}.tag.bad{color:var(--red);background:#3c202d}.tag.warn{color:var(--amber);background:#3a3020}
-details{border:1px solid var(--line);border-radius:12px;margin:9px 0;background:#111a2b}summary{padding:13px;cursor:pointer;font-weight:650}details .body{padding:0 14px 14px}.kv{display:grid;grid-template-columns:170px 1fr;gap:6px 12px;padding:7px 0;border-bottom:1px solid #202b40}.kv b{color:var(--muted);font-weight:500}.json{white-space:pre-wrap;overflow-wrap:anywhere;background:#0a1120;padding:10px;border-radius:8px;color:#c6d5f2;font:12px ui-monospace,monospace}.empty{padding:24px;text-align:center;color:var(--muted)}.foot{margin-top:22px;color:var(--muted);font-size:12px}
-@media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:1fr}}@media(max-width:480px){main{padding:16px 10px 40px}.grid{gap:8px}.card{padding:12px}.metric{font-size:20px}.kv{grid-template-columns:1fr;gap:1px}}
-</style></head><body><main>
-<div class="top"><div><div class="brand">SANNY <span style="color:var(--blue)">AI TRADER</span></div><div class="sub">Paper trading · Decision intelligence console</div></div><span class="pill">● PAPER MODE · LIVE ORDERS OFF</span></div>
-<div class="toolbar"><input id="token" type="password" autocomplete="off" placeholder="Paste PAPER_DASHBOARD_TOKEN (kept in this tab only)"><button class="primary" id="connect">Connect</button><button id="refresh">Refresh</button><span id="status" class="muted" style="align-self:center">Not connected</span></div>
-<div class="grid">
-<div class="card"><div class="label">Virtual cash</div><div class="metric" id="cash">—</div><div class="label">JPY</div></div>
-<div class="card"><div class="label">Total P&amp;L</div><div class="metric" id="pnl">—</div><div class="label" id="return">Paper ledger</div></div>
-<div class="card"><div class="label">Open positions</div><div class="metric" id="positions">—</div><div class="label" id="positionNames">No position data</div></div>
-<div class="card"><div class="label">Decisions loaded</div><div class="metric" id="decisionCount">—</div><div class="label" id="updated">Awaiting data</div></div>
+:root{
+  color-scheme:dark;--bg:#080d19;--bg2:#0d1424;--panel:#111b2d;--panel2:#142137;
+  --line:#273750;--line2:#1e2b40;--text:#f3f7ff;--muted:#9aabc3;--dim:#6f819b;
+  --mint:#56e0b0;--mint2:#143d36;--red:#ff8292;--red2:#452532;--amber:#f4c56c;
+  --blue:#91b8ff;--blue2:#1e3457;--purple:#c0a5ff;--radius:18px
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:radial-gradient(900px 460px at 50% -190px,#21365a 0%,transparent 75%),var(--bg);color:var(--text);font:14px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,"Noto Sans Bengali","Hiragino Sans",sans-serif}
+button,input{font:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+a{color:var(--blue)}
+.shell{max-width:1380px;margin:0 auto;padding:24px 24px 64px}
+.header{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;padding:4px 0 22px;border-bottom:1px solid var(--line2)}
+.brand-wrap{display:flex;align-items:center;gap:13px}
+.brand-mark{width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,#183c43,#16284b);border:1px solid #32635f;display:grid;place-items:center;color:var(--mint);font-weight:900;font-size:18px;box-shadow:0 8px 28px #0004}
+.brand{font-size:19px;font-weight:850;letter-spacing:.3px}.brand span{color:var(--mint)}
+.brand-sub{font-size:12px;color:var(--muted);margin-top:2px}
+.header-right{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.mode-pill,.status-pill,.mini-pill{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:999px;padding:7px 11px;font-size:11px;font-weight:750;letter-spacing:.35px}
+.mode-pill{color:var(--mint);background:#10251f;border-color:#245443}
+.dot{width:7px;height:7px;background:currentColor;border-radius:50%;box-shadow:0 0 0 4px color-mix(in srgb,currentColor 13%,transparent)}
+.connection{color:var(--muted);background:#111b2c}
+.actions{display:flex;align-items:center;gap:8px}
+.btn{border:1px solid var(--line);background:#142139;color:var(--text);border-radius:11px;padding:9px 13px;font-weight:700;font-size:12px;transition:.15s ease}
+.btn:hover{transform:translateY(-1px);border-color:#506887;background:#1a2a45}
+.btn.primary{background:linear-gradient(135deg,#24645c,#1c4c5d);border-color:#367e72;color:#effff9}
+.btn.ghost{background:transparent}
+.intro{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin:25px 0 15px;flex-wrap:wrap}
+.eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:1.5px;color:var(--mint);font-weight:800}
+h1{font-size:clamp(24px,3vw,34px);line-height:1.18;margin:6px 0 6px;letter-spacing:-.8px}
+.intro p{margin:0;color:var(--muted);max-width:730px}
+.last-update{font-size:12px;color:var(--muted);white-space:nowrap}
+.auth{display:grid;grid-template-columns:minmax(230px,1fr) auto auto;gap:9px;align-items:center;padding:13px;border:1px solid var(--line);border-radius:15px;background:linear-gradient(110deg,#121f33,#10192a);margin:18px 0 18px}
+.auth input{width:100%;min-width:0;background:#0a1220;border:1px solid #2a3a53;color:var(--text);border-radius:10px;padding:11px 13px}
+.auth-note{grid-column:1/-1;color:var(--dim);font-size:11px;padding:0 2px}
+.auth-state{font-size:12px;color:var(--muted);min-width:90px;text-align:right}
+.hero-grid{display:grid;grid-template-columns:1.35fr 1fr;gap:13px;margin:16px 0}
+.hero-card,.panel,.metric-card{background:linear-gradient(145deg,#121e31,#0f192a);border:1px solid var(--line);border-radius:var(--radius);min-width:0;box-shadow:0 16px 40px #00000013}
+.hero-card{padding:19px 20px;position:relative;overflow:hidden}
+.hero-card:after{content:"";position:absolute;right:-65px;top:-100px;width:230px;height:230px;border-radius:50%;background:radial-gradient(circle,#2c8b7640 0%,transparent 70%);pointer-events:none}
+.hero-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.hero-title{font-size:13px;font-weight:750;color:#dfe9fa}
+.big-status{font-size:23px;font-weight:850;letter-spacing:-.5px;margin:12px 0 4px}
+.hero-copy{color:var(--muted);max-width:650px;font-size:13px}
+.status-pill.good{color:var(--mint);background:#102b25;border-color:#245b4a}
+.status-pill.warn{color:var(--amber);background:#32291b;border-color:#6a512c}
+.status-pill.bad{color:var(--red);background:#351e29;border-color:#673544}
+.status-pill.neutral{color:var(--blue);background:#172741;border-color:#344d74}
+.hero-meta{display:flex;gap:20px;flex-wrap:wrap;margin-top:17px;padding-top:14px;border-top:1px solid var(--line2)}
+.meta-item{display:flex;flex-direction:column;gap:2px}.meta-label{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.7px}.meta-value{font-size:13px;font-weight:750}
+.ai-flow{padding:19px}
+.ai-flow h2,.panel-title{font-size:14px;margin:0;font-weight:800}
+.ai-flow p{font-size:12px;color:var(--muted);margin:4px 0 15px}
+.flow-list{display:grid;gap:9px}
+.flow-step{display:grid;grid-template-columns:29px 1fr auto;gap:9px;align-items:center;padding:9px 10px;border:1px solid var(--line2);border-radius:12px;background:#0d1727}
+.flow-num{width:27px;height:27px;border-radius:9px;display:grid;place-items:center;background:#1b2e49;color:var(--blue);font-weight:850;font-size:11px}
+.flow-step.active{border-color:#367763;background:#11251f}
+.flow-step.active .flow-num{background:#1c5145;color:var(--mint)}
+.flow-step.disabled{opacity:.45}
+.flow-name{font-size:12px;font-weight:800}.flow-sub{font-size:10px;color:var(--muted)}
+.flow-state{font-size:10px;color:var(--dim);font-weight:750}
+.section-head{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin:26px 0 11px}
+.section-head h2{font-size:17px;margin:0;font-weight:850;letter-spacing:-.2px}
+.section-head p{font-size:11px;color:var(--muted);margin:3px 0 0}
+.metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
+.metric-card{padding:15px 16px;position:relative}
+.metric-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.metric-label{color:var(--muted);font-size:11px;font-weight:700}
+.metric-icon{width:29px;height:29px;border-radius:10px;background:#1a2b44;color:var(--blue);display:grid;place-items:center;font-size:14px}
+.metric-value{font-size:clamp(20px,2.1vw,27px);font-weight:850;letter-spacing:-.6px;margin:11px 0 2px;overflow-wrap:anywhere}
+.metric-foot{font-size:10px;color:var(--dim)}
+.positive{color:var(--mint)!important}.negative{color:var(--red)!important}.warning-text{color:var(--amber)!important}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.panel{padding:17px}
+.panel-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:13px}
+.panel-sub{color:var(--muted);font-size:11px;margin-top:3px}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:520px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line2);font-size:12px;vertical-align:middle}
+th{font-size:10px;color:var(--dim);font-weight:800;text-transform:uppercase;letter-spacing:.5px}
+td{color:#dce6f7}
+.tag{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:999px;font-size:10px;font-weight:800;background:#1b2a41;color:#c3d4ec;border:1px solid #2b3d58}
+.tag.good{color:var(--mint);background:#112c25;border-color:#285b4b}
+.tag.bad{color:var(--red);background:#351e29;border-color:#653444}
+.tag.warn{color:var(--amber);background:#302819;border-color:#65502b}
+.tag.blue{color:var(--blue);background:#192943;border-color:#354e74}
+.empty{padding:22px 12px;text-align:center;color:var(--muted);font-size:12px;border:1px dashed #31415a;border-radius:12px}
+.position-list{display:grid;gap:9px}
+.position{padding:12px;border-radius:13px;background:#0c1626;border:1px solid var(--line2)}
+.position-top{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.pair{font-weight:850;font-size:14px}
+.position-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.pos-stat{padding-top:8px;border-top:1px solid var(--line2)}
+.pos-stat small{display:block;color:var(--dim);font-size:10px}.pos-stat b{font-size:12px}
+.activity-list{display:grid;gap:10px}
+.decision{border:1px solid var(--line);border-radius:14px;background:#0d1727;overflow:hidden}
+.decision summary{list-style:none;cursor:pointer;padding:13px 14px;display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center}
+.decision summary::-webkit-details-marker{display:none}
+.decision summary:hover{background:#142239}
+.decision-main{min-width:0}.decision-title{font-weight:850;font-size:13px}.decision-caption{color:var(--muted);font-size:10px;margin-top:2px}
+.decision-content{padding:0 14px 15px;border-top:1px solid var(--line2)}
+.decision-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:13px 0}
+.info-box{padding:10px;border:1px solid var(--line2);border-radius:11px;background:#101d30;min-width:0}
+.info-box small{display:block;color:var(--dim);font-size:10px}.info-box b{display:block;margin-top:3px;font-size:12px;overflow-wrap:anywhere}
+.subheading{font-size:11px;color:#dbe6f6;font-weight:850;margin:14px 0 8px}
+.reason-list{display:grid;gap:7px}
+.reason{border-left:3px solid var(--amber);background:#201d19;border-radius:0 9px 9px 0;padding:8px 10px;font-size:11px;color:#ecdcb9}
+.reason.good{border-color:var(--mint);background:#10241f;color:#bcebdd}
+.ai-assessment{padding:12px;border:1px solid var(--line2);background:#101b2c;border-radius:12px;margin-top:8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.chip{font-size:10px;border:1px solid #2b3c55;background:#15253b;color:#cfdaeb;border-radius:8px;padding:4px 7px}
+.assessment-copy{font-size:11px;color:var(--muted);line-height:1.6}
+.validation-row{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line2);font-size:11px}
+.technical{margin-top:12px;border-top:1px solid var(--line2);padding-top:8px}
+.technical summary{font-size:10px;color:var(--dim);cursor:pointer;padding:6px 0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px solid #1d2a3f;padding:11px;border-radius:9px;color:#b9cbe5;font:10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:320px;overflow:auto}
+.explain-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.explain-item{padding:12px;border-radius:12px;background:#0e192a;border:1px solid var(--line2)}
+.explain-item b{font-size:12px;display:block;margin-bottom:4px}.explain-item span{font-size:11px;color:var(--muted)}
+.footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:24px 0 0;padding-top:15px;border-top:1px solid var(--line2);color:var(--dim);font-size:10px}
+.notice{padding:12px 14px;border-radius:12px;border:1px solid #66532e;background:#2a2418;color:#e7d5ac;font-size:11px;margin-top:12px}
+.error{color:var(--red);font-size:11px;margin-top:7px}
+@media(max-width:1000px){.hero-grid{grid-template-columns:1fr}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){.shell{padding:16px 13px 44px}.two-col{grid-template-columns:1fr}.header{padding-bottom:16px}.decision-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.explain-grid{grid-template-columns:1fr 1fr}.auth{grid-template-columns:1fr auto}.auth-state{grid-column:1/-1;text-align:left}.intro{margin-top:20px}}
+@media(max-width:480px){.shell{padding:13px 10px 36px}.brand{font-size:16px}.brand-mark{width:39px;height:39px}.header-right{width:100%;justify-content:space-between}.actions{margin-left:auto}.intro{align-items:flex-start}.last-update{white-space:normal}.hero-card,.ai-flow{padding:15px}.big-status{font-size:20px}.metric-grid{gap:8px}.metric-card{padding:12px}.metric-value{font-size:20px}.metric-label{font-size:10px}.metric-foot{font-size:9px}.metric-icon{width:25px;height:25px}.section-head{margin-top:22px}.panel{padding:13px}.decision summary{grid-template-columns:auto 1fr;gap:8px}.decision summary .decision-time{grid-column:2}.decision-grid{grid-template-columns:1fr 1fr}.position-grid{grid-template-columns:repeat(2,1fr)}.explain-grid{grid-template-columns:1fr}.hero-meta{gap:13px}.auth-note{line-height:1.45}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="header">
+    <div class="brand-wrap">
+      <div class="brand-mark">S</div>
+      <div><div class="brand">SANNY <span>AI TRADER</span></div><div class="brand-sub">Crypto paper trading · নিয়ন্ত্রিত ডেমো অ্যাকাউন্ট</div></div>
+    </div>
+    <div class="header-right">
+      <span class="mode-pill"><i class="dot"></i> PAPER MODE · LIVE ORDERS OFF</span>
+      <span class="status-pill neutral" id="connectionPill"><i class="dot"></i><span>সংযোগ হয়নি</span></span>
+      <div class="actions"><button class="btn ghost" id="refreshBtn">↻ রিফ্রেশ</button></div>
+    </div>
+  </header>
+
+  <section class="intro">
+    <div><div class="eyebrow">TRADING OVERVIEW</div><h1>তোমার Paper Trading Dashboard</h1><p>এক নজরে ব্যালান্স, লাভ-ক্ষতি, বটের অবস্থা এবং প্রতিটি সিদ্ধান্তের কারণ দেখো। এটি শুধু simulated trading—বাস্তব exchange order পাঠায় না।</p></div>
+    <div class="last-update" id="lastUpdated">সর্বশেষ আপডেট: অপেক্ষমাণ</div>
+  </section>
+
+  <section class="auth" aria-label="Dashboard connection">
+    <input id="dashboardToken" type="password" autocomplete="off" placeholder="PAPER_DASHBOARD_TOKEN এখানে paste করো">
+    <button class="btn primary" id="connectBtn">🔐 Connect</button>
+    <span class="auth-state" id="authState">Token প্রয়োজন</span>
+    <div class="auth-note">এই token শুধু private decision log দেখার জন্য। এটি Gemini বা OpenRouter API key নয়। Page refresh করলে token আবার দিতে হবে; browser-এ save করা হয় না।</div>
+  </section>
+
+  <section class="hero-grid">
+    <div class="hero-card">
+      <div class="hero-top"><div class="hero-title">🤖 BOT STATUS · স্বয়ংক্রিয় কার্যক্রম</div><span class="status-pill neutral" id="botStatus">তথ্য আসেনি</span></div>
+      <div class="big-status" id="botHeadline">Dashboard connect করো</div>
+      <div class="hero-copy" id="botDescription">Connect করলে bot scheduler, সর্বশেষ সিদ্ধান্ত এবং পরবর্তী নিয়মিত check-এর তথ্য এখানে দেখাবে।</div>
+      <div class="hero-meta">
+        <div class="meta-item"><span class="meta-label">Auto check</span><span class="meta-value" id="cycleInterval">—</span></div>
+        <div class="meta-item"><span class="meta-label">শেষ সিদ্ধান্ত</span><span class="meta-value" id="lastCycle">—</span></div>
+        <div class="meta-item"><span class="meta-label">চলমান position</span><span class="meta-value" id="heroPositions">—</span></div>
+      </div>
+    </div>
+    <div class="hero-card ai-flow">
+      <h2>AI fallback sequence</h2><p>একটি AI সাড়া না দিলে পরের provider চেষ্টা হবে। Groq আপাতত বন্ধ।</p>
+      <div class="flow-list">
+        <div class="flow-step" id="flowGemini"><div class="flow-num">1</div><div><div class="flow-name">Gemini 3.8 Flash</div><div class="flow-sub">Primary analyst</div></div><span class="flow-state">প্রথম</span></div>
+        <div class="flow-step"><div class="flow-num">2</div><div><div class="flow-name">Gemini Flash-Lite</div><div class="flow-sub">Same-provider fallback</div></div><span class="flow-state">দ্বিতীয়</span></div>
+        <div class="flow-step" id="flowOpenRouter"><div class="flow-num">3</div><div><div class="flow-name">OpenRouter Free</div><div class="flow-sub">External fallback</div></div><span class="flow-state">সক্রিয় হবে key থাকলে</span></div>
+        <div class="flow-step disabled"><div class="flow-num">4</div><div><div class="flow-name">Groq</div><div class="flow-sub">পরবর্তী ধাপে যোগ হবে</div></div><span class="flow-state">বন্ধ</span></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="section-head"><div><h2>অ্যাকাউন্টের সারাংশ</h2><p>Paper account-এর আসল ledger থেকে হিসাব করা</p></div><span class="mini-pill">JPY · Japanese Yen</span></div>
+  <section class="metric-grid">
+    <article class="metric-card"><div class="metric-top"><span class="metric-label">মোট অ্যাকাউন্ট ভ্যালু</span><span class="metric-icon">◈</span></div><div class="metric-value" id="equity">—</div><div class="metric-foot">Cash + খোলা position-এর market value</div></article>
+    <article class="metric-card"><div class="metric-top"><span class="metric-label">Available cash</span><span class="metric-icon">¥</span></div><div class="metric-value" id="cash">—</div><div class="metric-foot">নতুন paper entry-এর আগে থাকা cash</div></article>
+    <article class="metric-card"><div class="metric-top"><span class="metric-label">মোট লাভ / ক্ষতি</span><span class="metric-icon">↗</span></div><div class="metric-value" id="totalPnl">—</div><div class="metric-foot" id="totalReturn">শুরু থেকে মোট পরিবর্তন</div></article>
+    <article class="metric-card"><div class="metric-top"><span class="metric-label">আজকের লাভ / ক্ষতি</span><span class="metric-icon">◷</span></div><div class="metric-value" id="dailyPnl">—</div><div class="metric-foot" id="dailyReturn">আজকের হিসাব · Japan time</div></article>
+  </section>
+
+  <div class="section-head"><div><h2>Trading activity</h2><p>কতগুলো সিদ্ধান্ত হয়েছে এবং paper ledger-এ কী ঘটেছে</p></div></div>
+  <section class="metric-grid">
+    <article class="metric-card"><div class="metric-top"><span class="metric-label">Open positions</span><span class="metric-icon">▣</span></div><div class="metric-value" id="openCount">—</div><div class="metric-foot" id="openNames">এখন খোলা position</div></article>
+    <article class="metric-card"><div class="metric-top"><span class="metric-label">মোট paper fills</span><span class="metric-icon">⇄</span></div><div class="metric-value" id="fillCount">—</div><div class="metric-foot" id="orderCount">Simulated BUY / SELL</div></article>
+    <article class="metric-card"><div class="metric-top"><span class="metric-label">সম্পন্ন exit-এর win rate</span><span class="metric-icon">✓</span></div><div class="metric-value" id="winRate">—</div><div class="metric-foot" id="exitCount">SELL fill-এর হিসাব</div></article>
+    <article class="metric-card"><div class="metric-top"><span class="metric-label">AI fallback ব্যবহারের হার</span><span class="metric-icon">⚡</span></div><div class="metric-value" id="fallbackRate">—</div><div class="metric-foot" id="fallbackLabel">AI model usage audit</div></article>
+  </section>
+
+  <section class="two-col" style="margin-top:14px">
+    <div class="panel">
+      <div class="panel-head"><div><div class="panel-title">আজকের সিদ্ধান্ত</div><div class="panel-sub">Japan time অনুযায়ী</div></div><span class="tag blue" id="todayDate">—</span></div>
+      <div class="metric-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+        <div class="info-box"><small>আজ মোট check</small><b id="todayChecks">—</b></div>
+        <div class="info-box"><small>আজ paper entry fill</small><b id="todayFilled">—</b></div>
+        <div class="info-box"><small>No trade / blocked</small><b id="todayNoTrade">—</b></div>
+        <div class="info-box"><small>মোট pair evaluate</small><b id="todayEvaluated">—</b></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><div><div class="panel-title">লাভ-ক্ষতির breakdown</div><div class="panel-sub">Ledger-derived · fee অন্তর্ভুক্ত নয় যেখানে উল্লেখ নেই</div></div></div>
+      <div class="validation-row"><span>Realized P&amp;L · বন্ধ trade</span><b id="realizedPnl">—</b></div>
+      <div class="validation-row"><span>Unrealized P&amp;L · open position</span><b id="unrealizedPnl">—</b></div>
+      <div class="validation-row"><span>মোট trading fees</span><b id="fees">—</b></div>
+      <div class="validation-row"><span>Profit factor</span><b id="profitFactor">—</b></div>
+    </div>
+  </section>
+
+  <div class="section-head"><div><h2>Open positions</h2><p>যেসব coin এখনো paper account-এ রাখা আছে</p></div></div>
+  <section class="panel"><div id="positionsList" class="position-list"><div class="empty">এখনো কোনো position data নেই।</div></div></section>
+
+  <section class="two-col" style="margin-top:14px">
+    <div><div class="section-head"><div><h2>সর্বশেষ paper orders</h2><p>শুধু simulated filled orders</p></div></div><div class="panel"><div id="ordersList"><div class="empty">কোনো paper order নেই।</div></div></div></div>
+    <div><div class="section-head"><div><h2>Bot-এর সর্বশেষ অবস্থা</h2><p>Scheduler health এবং শেষ cycle</p></div></div><div class="panel" id="schedulerPanel"><div class="empty">Scheduler তথ্যের অপেক্ষায়।</div></div></div>
+  </section>
+
+  <div class="section-head"><div><h2>AI ও Python decision history</h2><p>প্রতিটি cycle-এ AI কী বলেছে এবং Python কেন অনুমোদন বা reject করেছে</p></div><span class="mini-pill" id="decisionTotal">0 decisions</span></div>
+  <section class="panel"><div id="activityList" class="activity-list"><div class="empty">Private decision log দেখতে dashboard token দিয়ে connect করো।</div></div></section>
+
+  <div class="section-head"><div><h2>এই dashboard কীভাবে বুঝবে?</h2><p>কিছু গুরুত্বপূর্ণ শব্দের সহজ মানে</p></div></div>
+  <section class="panel">
+    <div class="explain-grid">
+      <div class="explain-item"><b>মোট account value</b><span>হাতে থাকা cash + open coin-এর বর্তমান মূল্য।</span></div>
+      <div class="explain-item"><b>Realized P&amp;L</b><span>যে position-এর SELL fill হয়েছে, সেখান থেকে ledger-এ হিসাব করা লাভ/ক্ষতি।</span></div>
+      <div class="explain-item"><b>Unrealized P&amp;L</b><span>এখনো খোলা position বিক্রি না করেই বর্তমান market price দিয়ে আনুমানিক পরিবর্তন।</span></div>
+      <div class="explain-item"><b>No trade</b><span>বট market check করেছে, কিন্তু সব শর্ত মেলেনি—তাই কোনো order দেয়নি।</span></div>
+      <div class="explain-item"><b>AI assessment</b><span>AI-এর market context; এটি নিজে trade করার অনুমতি নয়।</span></div>
+      <div class="explain-item"><b>Python validation</b><span>Strategy, market data, news, risk এবং execution condition-এর আলাদা নিয়মভিত্তিক পরীক্ষা।</span></div>
+    </div>
+    <div class="notice">এটি Paper Trading। এখানে দেখা লাভ বা ক্ষতি simulated ফলাফল; বাস্তব লাভের নিশ্চয়তা নয়। Dashboard read-only—এখান থেকে কোনো BUY/SELL order পাঠানো যায় না।</div>
+  </section>
+
+  <footer class="footer"><span>Auto refresh: প্রতি ৩০ সেকেন্ড · Token শুধু এই tab-এর memory-তে থাকে</span><span>Never paste exchange or AI API keys into this dashboard</span></footer>
 </div>
-<div class="section">Decision overview</div><div class="grid">
-<div class="card"><div class="label">Filled entry decisions</div><div class="metric" id="filled">—</div></div>
-<div class="card"><div class="label">No-trade decisions</div><div class="metric" id="noTrade">—</div></div>
-<div class="card"><div class="label">Pairs evaluated</div><div class="metric" id="evaluated">—</div></div>
-<div class="card"><div class="label">Fallback usage rate</div><div class="metric" id="fallback">—</div></div>
-</div>
-<div class="section">Latest Gemini &amp; Python decision activity</div><div id="activity" class="panel"><div class="empty">Connect with your dashboard token to load private decision logs.</div></div>
-<div class="cols"><div><div class="section">Recent paper orders</div><div id="orders" class="panel empty">No data yet</div></div><div><div class="section">Open positions</div><div id="openPositions" class="panel empty">No data yet</div></div></div>
-<div class="section">How to read this dashboard</div><div class="panel muted">Gemini assessment = AI's structured view. Python validation = independent rule checks. Rejection reasons = gates that prevented entry. Execution summary = whether a simulated paper order/fill was recorded. A missing field means it was not captured in that audit; it is not inferred. P&amp;L is ledger-derived and does not imply future returns.</div>
-<div class="foot">Auto-refresh every 30 seconds while connected · Token is held in page memory only · Never paste Gemini API keys here</div>
-</main><script>
-let token='',timer=null;
-const $=id=>document.getElementById(id);
-const money=v=>v==null?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
-const safe=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const tag=s=>{let x=String(s||'unknown');let cls=/filled|buy|closed|success/i.test(x)?'good':/reject|blocked|error|no_trade/i.test(x)?'bad':'warn';return '<span class="tag '+cls+'">'+safe(x)+'</span>'};
-async function get(path,auth=false){const r=await fetch('/api/v1/paper/'+path,{headers:auth?{'X-Paper-Dashboard-Token':token}:{}});if(!r.ok)throw Error(path+' · HTTP '+r.status);return r.json()}
-function obj(v){return v&&typeof v==='object'?v:{}}
-function pretty(v){return '<pre class="json">'+safe(JSON.stringify(v??[],null,2))+'</pre>'}
-function renderDecisions(rows){$('decisionCount').textContent=rows.length; if(!rows.length){$('activity').innerHTML='<div class="empty">No decision audits stored yet.</div>';return}
-$('activity').innerHTML=rows.map((d,i)=>{const a=Array.isArray(d.gemini_assessments_json)?d.gemini_assessments_json:[];const p=Array.isArray(d.python_validations_json)?d.python_validations_json:[];const reasons=Array.isArray(d.rejection_reasons_json)?d.rejection_reasons_json:[];const ex=obj(d.execution_summary_json);const time=d.generated_at_ms?new Date(d.generated_at_ms).toLocaleString():'Time unavailable';return '<details '+(i===0?'open':'')+'><summary>'+tag(d.state)+' '+safe(d.selected_pair||'Pair not selected')+' · '+safe(time)+' <span class="muted">· '+safe(d.pairs_evaluated||0)+' pairs evaluated</span></summary><div class="body"><div class="kv"><b>Audit ID</b><span>'+safe(d.audit_id)+'</span></div><div class="kv"><b>Selected strategy</b><span>'+safe(d.selected_strategy||'None')+'</span></div><div class="kv"><b>Selection status</b><span>'+safe(d.selection_status||'Not recorded')+'</span></div><div class="kv"><b>Scanner eligible pairs</b><span>'+safe(d.scanner_eligible_pairs)+'</span></div><div class="kv"><b>Gemini assessments</b><span>'+a.length+'</span></div><div class="kv"><b>Python validations</b><span>'+p.length+'</span></div><h4>Why no trade / rejection reasons</h4>'+(reasons.length?'<ul>'+reasons.map(x=>'<li>'+safe(x)+'</li>').join('')+'</ul>':'<div class="muted">No rejection reason recorded in this audit.</div>')+'<h4>Gemini structured assessments</h4>'+pretty(a)+'<h4>Independent Python validations</h4>'+pretty(p)+'<h4>Paper execution outcome</h4>'+pretty(ex)+'</div></details>'}).join('')}
-async function refresh(){if(!token)return;try{$('status').textContent='Refreshing…';const [act,perf,port]=await Promise.all([get('activity?limit=100',true),get('performance'),get('portfolio?limit=20')]);const analytics=obj(act.analytics);const all=obj(analytics.all_time||analytics.all_time_sample||analytics);const states=obj(all.state_counts||analytics.state_counts);$('cash').textContent=money(perf.cash_balance_jpy);$('pnl').textContent=money(perf.total_pnl_jpy);$('pnl').style.color=Number(perf.total_pnl_jpy)>=0?'var(--green)':'var(--red)';$('return').textContent=money(perf.total_return_pct)+'% return · realized '+money(perf.realized_pnl_jpy)+' / unrealized '+money(perf.unrealized_pnl_jpy);$('positions').textContent=perf.open_positions??port.open_positions?.length??'—';$('positionNames').textContent=(perf.active_positions||[]).join(', ')||'No open positions';$('filled').textContent=states.filled??'—';$('noTrade').textContent=states.no_trade??'—';$('evaluated').textContent=all.evaluated_pair_total??'—';$('fallback').textContent=all.gemini_fallback_decision_rate_pct==null?'N/A':money(all.gemini_fallback_decision_rate_pct)+'%';$('updated').textContent='Updated '+new Date().toLocaleTimeString();renderDecisions(act.decisions||[]);const orders=port.recent_orders||[];$('orders').className='panel';$('orders').innerHTML=orders.length?'<div class="scroll"><table class="table"><thead><tr><th>Time</th><th>Pair</th><th>Side</th><th>Qty</th><th>Price</th><th>Fee</th></tr></thead><tbody>'+orders.map(o=>'<tr><td>'+safe(new Date(o.created_at_ms).toLocaleString())+'</td><td>'+safe(o.pair)+'</td><td>'+tag(o.side)+'</td><td>'+safe(o.filled_quantity)+'</td><td>'+money(o.average_fill_price)+'</td><td>'+money(o.fee_paid_jpy)+'</td></tr>').join('')+'</tbody></table></div>':'<div class="empty">No paper orders have been filled.</div>';$('openPositions').className='panel';$('openPositions').innerHTML=(port.open_positions||[]).length?(port.open_positions||[]).map(p=>'<div class="kv"><b>'+safe(p.pair)+'</b><span>Qty '+safe(p.quantity)+' · Avg entry ¥'+money(p.average_entry_price)+' · Stop '+money(p.stop_price_jpy)+' · Target '+money(p.target_price_jpy)+'</span></div>').join(''):'<div class="empty">No open positions.</div>';$('status').textContent='Connected · paper mode';}catch(e){$('status').textContent='Error: '+e.message}}
-$('connect').onclick=()=>{token=$('token').value.trim();if(!token){$('status').textContent='Enter dashboard token';return}refresh();if(timer)clearInterval(timer);timer=setInterval(refresh,30000)};
-$('refresh').onclick=refresh;
-</script></body></html>
+<script>
+let token = "";
+let timer = null;
+let connected = false;
+let refreshing = false;
+const $ = id => document.getElementById(id);
+const fmt = value => value == null || value === "" ? "—" : Number(value).toLocaleString("en-US",{maximumFractionDigits:2});
+const yen = value => value == null || value === "" ? "—" : "¥" + fmt(value);
+const pct = value => value == null ? "—" : fmt(value) + "%";
+const dateTime = value => value == null ? "—" : new Date(Number(value)).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"short",day:"2-digit",hour:"2-digit",minute:"2-digit"});
+const safe = value => String(value ?? "—").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const obj = value => value && typeof value === "object" && !Array.isArray(value) ? value : {};
+const arr = value => Array.isArray(value) ? value : [];
+const setText = (id,value) => { $(id).textContent = value == null ? "—" : String(value); };
+const colorValue = (id,value) => { const el=$(id); el.textContent=value==null?"—":value; el.classList.remove("positive","negative","warning-text"); const n=Number(value); if(Number.isFinite(n))el.classList.add(n>0?"positive":n<0?"negative":""); };
+const stateText = state => ({filled:"Paper fill সম্পন্ন",no_trade:"শর্ত মেলেনি · No trade",blocked:"Risk / safety gate-এ blocked",no_eligible_candidates:"যোগ্য pair পাওয়া যায়নি",disabled:"Bot বন্ধ",already_processed:"আগেই process হয়েছে"}[state] || state || "অজানা");
+const stateClass = state => state==="filled"?"good":state==="no_trade"||state==="blocked"?"warn":state==="disabled"?"bad":"neutral";
+const trendText = value => ({uptrend:"Uptrend",downtrend:"Downtrend",range:"Range",mixed:"Mixed",unclear:"Unclear",bullish:"Bullish",bearish:"Bearish",neutral:"Neutral",positive:"Positive",negative:"Negative",moderate:"Moderate",low:"Low",high:"High",extreme:"Extreme",unknown:"Unknown"}[value] || value || "তথ্য নেই");
+const providerText = model => {
+  if(!model)return "Provider name পাওয়া যায়নি";
+  const s=String(model);
+  if(s.startsWith("openrouter:"))return "OpenRouter · "+s.slice(11);
+  if(s.startsWith("groq:"))return "Groq · "+s.slice(5);
+  if(s.startsWith("gemini-"))return "Gemini · "+s;
+  return s;
+};
+function explainReason(raw){
+  const s=String(raw||"");
+  if(s.includes("gemini_market_context_not_suitable_for_long_spot"))return "AI-এর market analysis অনুযায়ী এখন long/BUY entry-এর উপযুক্ত পরিবেশ পাওয়া যায়নি।";
+  if(s.includes("gemini_primary_analysis_failed"))return "Gemini এবং/অথবা configured fallback provider থেকে valid analysis পাওয়া যায়নি। নিরাপত্তার জন্য trade বন্ধ রাখা হয়েছে।";
+  if(s.includes("market_snapshot_unavailable")||s.includes("insufficient_closed_candles"))return "এই coin-এর প্রয়োজনীয় পুরোনো candle data যথেষ্ট নেই।";
+  if(s.includes("market_snapshot_build_failed"))return "Market snapshot তৈরি করতে সমস্যা হয়েছে।";
+  if(s.includes("python_strategy_analysis_failed"))return "Python strategy analysis চালানো যায়নি।";
+  if(s.includes("python_strategy_validation_failed"))return "AI review-এর পর Python-এর strategy rules পাস করেনি।";
+  if(s.includes("scanner_returned_no_eligible"))return "Market scanner কোনো যোগ্য JPY spot pair খুঁজে পায়নি।";
+  if(s.includes("ticker_missing"))return "এই pair-এর fresh ticker পাওয়া যায়নি।";
+  if(s.includes("news")||s.includes("regulatory")||s.includes("security_incident"))return "News safety filter ঝুঁকি শনাক্ত করেছে বা news condition clear নয়।";
+  if(s.includes("risk")||s.includes("exposure")||s.includes("cooldown")||s.includes("max_"))return "Portfolio risk limit বা safety rule order আটকে দিয়েছে।";
+  if(s.includes("microstructure")||s.includes("order_book")||s.includes("slippage"))return "Order book, liquidity বা সম্ভাব্য slippage-এর শর্ত পূরণ হয়নি।";
+  return "একটি data, strategy বা safety check trade অনুমোদন করেনি।";
+}
+async function request(path,auth=false){
+  const headers={};
+  if(auth)headers["X-Paper-Dashboard-Token"]=token;
+  const response=await fetch("/api/v1/paper/"+path,{headers,cache:"no-store"});
+  let body={};try{body=await response.json()}catch{}
+  if(!response.ok)throw new Error(body.detail||("HTTP "+response.status));
+  return body;
+}
+function setConnection(label,kind){
+  const el=$("connectionPill");
+  el.className="status-pill "+(kind||"neutral");
+  el.innerHTML='<i class="dot"></i><span>'+safe(label)+'</span>';
+}
+function renderBot(scheduler,performance){
+  if(!scheduler){
+    setText("botStatus","Scheduler পাওয়া যায়নি");
+    setText("botHeadline","Bot status unavailable");
+    setText("botDescription","Scheduler API থেকে তথ্য পাওয়া যায়নি।");
+    return;
+  }
+  const active=!!scheduler.enabled && !!scheduler.running && !!scheduler.auto_entry_enabled;
+  const state=scheduler.last_auto_entry_state;
+  const label=active?"Auto paper bot চালু":scheduler.enabled?"Scheduler enabled · checking":"Scheduler বন্ধ";
+  $("botStatus").className="status-pill "+(active?"good":scheduler.enabled?"warn":"bad");
+  setText("botStatus",active?"চালু":scheduler.enabled?"আংশিক চালু":"বন্ধ");
+  setText("botHeadline",label);
+  const description=state==="filled"?"সর্বশেষ cycle-এ paper order fill হয়েছে।":
+    state==="no_trade"?"সর্বশেষ cycle হয়েছে, তবে entry-এর শর্ত মেলেনি।":
+    state==="blocked"?"সর্বশেষ cycle risk/safety gate-এ আটকে গেছে।":
+    scheduler.last_auto_entry_error?"সর্বশেষ auto-entry cycle-এ error হয়েছে।":
+    "Scheduler position monitor চালাচ্ছে; নতুন entry check নির্ধারিত interval অনুযায়ী হবে।";
+  setText("botDescription",description);
+  setText("cycleInterval",scheduler.auto_entry_enabled?Math.round((scheduler.auto_entry_interval_seconds||3600)/60)+" মিনিটে একবার":"বন্ধ");
+  setText("lastCycle",dateTime(scheduler.last_auto_entry_completed_at_ms));
+  setText("heroPositions",performance?performance.open_positions:"—");
+  const model=scheduler.last_auto_entry_result?.gemini_assessments?.[0]?.model_used;
+  if(model){
+    const isOpen=String(model).startsWith("openrouter:");
+    $("flowOpenRouter").classList.toggle("active",isOpen);
+    $("flowGemini").classList.toggle("active",!isOpen);
+  }
+  const lines=[
+    ["Position scheduler",scheduler.enabled?"সক্রিয়":"বন্ধ"],
+    ["Scheduler process",scheduler.running?"চলছে":"চলছে না"],
+    ["Auto entry",scheduler.auto_entry_enabled?"সক্রিয়":"বন্ধ"],
+    ["Entry check interval",scheduler.auto_entry_interval_seconds?Math.round(scheduler.auto_entry_interval_seconds/60)+" মিনিট":"—"],
+    ["শেষ auto-entry cycle",stateText(state)],
+    ["শেষ cycle সম্পন্ন",dateTime(scheduler.last_auto_entry_completed_at_ms)],
+    ["Position monitor runs",scheduler.runs_completed??0],
+    ["Lease status",scheduler.shared_lease_owner?"Worker lease held":"Free"]
+  ];
+  $("schedulerPanel").innerHTML=lines.map(([k,v])=>'<div class="validation-row"><span>'+safe(k)+'</span><b>'+safe(v)+'</b></div>').join("")+
+    (scheduler.last_auto_entry_error?'<div class="error">শেষ error: '+safe(scheduler.last_auto_entry_error)+'</div>':"")+
+    (scheduler.last_error?'<div class="error">Scheduler error: '+safe(scheduler.last_error)+'</div>':"");
+}
+function renderPerformance(perf,portfolio){
+  if(!perf){
+    colorValue("totalPnl",null);setText("equity","—");setText("dailyPnl","—");
+    setText("realizedPnl","—");setText("unrealizedPnl","—");
+    setText("fees","—");setText("profitFactor","—");
+    $("totalReturn").textContent="Performance API unavailable";
+    return;
+  }
+  setText("equity",yen(perf.equity_jpy));
+  setText("cash",yen(perf.cash_balance_jpy ?? portfolio?.account?.cash_balance_jpy));
+  colorValue("totalPnl",yen(perf.total_pnl_jpy));
+  setText("totalReturn",pct(perf.total_return_pct)+" · শুরু থেকে");
+  colorValue("dailyPnl",yen(perf.daily_pnl_jpy));
+  setText("dailyReturn",pct(perf.daily_return_pct)+" · আজ");
+  colorValue("realizedPnl",yen(perf.realized_pnl_jpy));
+  colorValue("unrealizedPnl",yen(perf.unrealized_pnl_jpy));
+  setText("fees",yen(perf.total_fees_jpy));
+  setText("profitFactor",perf.profit_factor==null?"—":fmt(perf.profit_factor));
+  setText("openCount",perf.open_positions??portfolio?.open_positions?.length??0);
+  setText("openNames",arr(perf.active_positions).join(", ")||"এখন কোনো open position নেই");
+  setText("fillCount",perf.total_fills??0);
+  setText("orderCount",(perf.total_orders??0)+" orders · BUY "+(perf.buy_orders??0)+" / SELL "+(perf.sell_orders??0));
+  setText("winRate",pct(perf.win_rate_pct));
+  setText("exitCount",(perf.realized_exit_count??0)+" exits · Win "+(perf.winning_exits??0)+" / Loss "+(perf.losing_exits??0));
+  setText("heroPositions",perf.open_positions??0);
+}
+function renderToday(analytics){
+  const today=obj(analytics?.today);
+  setText("todayDate",analytics?.local_date||"আজ");
+  setText("todayChecks",today.total_decisions??0);
+  setText("todayFilled",today.filled_decisions_count??0);
+  setText("todayNoTrade",(today.no_trade_count??0)+(today.state_counts?.blocked??0));
+  setText("todayEvaluated",today.evaluated_pair_total??0);
+}
+function renderPositions(portfolio){
+  const positions=arr(portfolio?.open_positions);
+  if(!positions.length){$("positionsList").innerHTML='<div class="empty">এখন কোনো coin open নেই। পরবর্তী valid entry হলে এখানে দেখা যাবে।</div>';return}
+  $("positionsList").innerHTML=positions.map(p=>'<article class="position"><div class="position-top"><div class="pair">'+safe(p.pair)+'</div><span class="tag '+(p.controls_active?"good":"warn")+'">'+(p.controls_active?"Exit controls active":"Controls যাচাই")+'</span></div><div class="position-grid">'+
+  '<div class="pos-stat"><small>Quantity</small><b>'+safe(p.quantity)+'</b></div>'+
+  '<div class="pos-stat"><small>Average entry</small><b>'+yen(p.average_entry_price)+'</b></div>'+
+  '<div class="pos-stat"><small>Cost basis</small><b>'+yen(p.cost_basis_jpy)+'</b></div>'+
+  '<div class="pos-stat"><small>Stop level</small><b>'+yen(p.stop_price_jpy)+'</b></div>'+
+  '<div class="pos-stat"><small>Target level</small><b>'+yen(p.target_price_jpy)+'</b></div>'+
+  '<div class="pos-stat"><small>High watermark</small><b>'+yen(p.high_watermark_price_jpy)+'</b></div></div></article>').join("");
+}
+function renderOrders(portfolio){
+  const orders=arr(portfolio?.recent_orders);
+  if(!orders.length){$("ordersList").innerHTML='<div class="empty">এখনো কোনো paper order fill হয়নি।</div>';return}
+  $("ordersList").innerHTML='<div class="table-wrap"><table><thead><tr><th>সময়</th><th>Pair</th><th>Side</th><th>Filled qty</th><th>Avg price</th></tr></thead><tbody>'+
+  orders.slice(0,8).map(o=>'<tr><td>'+safe(dateTime(o.created_at_ms))+'</td><td><b>'+safe(o.pair)+'</b></td><td><span class="tag '+(o.side==="buy"?"good":"blue")+'">'+safe(o.side?.toUpperCase())+'</span></td><td>'+safe(o.filled_quantity)+'</td><td>'+yen(o.average_fill_price)+'</td></tr>').join("")+
+  '</tbody></table></div>';
+}
+function renderDecisions(rows){
+  rows=arr(rows);setText("decisionTotal",rows.length+" decisions");
+  if(!rows.length){$("activityList").innerHTML='<div class="empty">এখনো কোনো decision audit save হয়নি। নতুন cycle হলে এখানে দেখা যাবে।</div>';return}
+  $("activityList").innerHTML=rows.slice(0,30).map((d,i)=>{
+    const ai=arr(d.gemini_assessments_json);
+    const py=arr(d.python_validations_json);
+    const reasons=arr(d.rejection_reasons_json);
+    const state=d.state||"unknown";
+    const pair=d.selected_pair||ai[0]?.pair||"Pair not selected";
+    const summary=state==="filled"?"Paper fill রেকর্ড হয়েছে":state==="no_trade"?"Entry হয়নি · market/rules gate":state==="blocked"?"Risk বা execution gate-এ blocked":"Cycle status";
+    const reasonsHtml=reasons.length?'<div class="reason-list">'+reasons.map(r=>'<div class="reason">'+safe(explainReason(r))+'</div>').join("")+'</div>':'<div class="reason good">এই audit-এ কোনো rejection reason লেখা নেই।</div>';
+    const aiHtml=ai.length?ai.map(a=>{
+      const chips=[["Bias",trendText(a.market_bias)],["Trend",trendText(a.trend_state)],["Momentum",trendText(a.momentum_state)],["Volatility",trendText(a.volatility_risk)],["Liquidity",trendText(a.liquidity_risk)],["News risk",trendText(a.news_risk)]];
+      return '<div class="ai-assessment"><div class="position-top"><b>'+safe(a.pair||pair)+'</b><span class="tag blue">'+safe(a.fallback_used?"Fallback model":"Primary model")+'</span></div><div class="chips">'+chips.map(([k,v])=>'<span class="chip">'+safe(k)+": "+safe(v)+'</span>').join("")+'</div><div class="assessment-copy">'+safe(a.thesis||"AI thesis সংরক্ষিত হয়নি.")+'</div><div class="assessment-copy">Model: '+safe(providerText(a.model_used))+' · '+(a.abstain?"AI abstain করেছে":"AI abstain করেনি")+'</div>'+
+      (arr(a.risk_flags).length?'<div class="assessment-copy">Risk: '+safe(arr(a.risk_flags).join(" · "))+'</div>':"")+
+      (arr(a.data_gaps).length?'<div class="assessment-copy warning-text">Data gaps: '+safe(arr(a.data_gaps).join(", "))+'</div>':"")+'</div>';
+    }).join(""):'<div class="empty">এই cycle-এ valid AI assessment পাওয়া যায়নি। Fallback ব্যর্থ হলে analysis এখানে অনুপস্থিত থাকতে পারে।</div>';
+    const pyHtml=py.length?py.map(p=>'<div class="validation-row"><span><b>'+safe(p.pair||"Python check")+'</b><br><span class="assessment-copy">News guard: '+safe(p.news_guard_state||"—")+' · Strategies: '+safe(arr(p.passing_strategies).join(", ")||"কোনো strategy pass করেনি")+'</span></span><span class="tag '+(p.state==="passed"?"good":"warn")+'">'+safe(p.state==="passed"?"Passed":"Rejected")+'</span></div>'+
+      (arr(p.rejection_reasons).length?'<div class="assessment-copy">কারণ: '+safe(arr(p.rejection_reasons).join(" · "))+'</div>':"")).join(""):'<div class="empty">এই cycle-এ Python validation stage পর্যন্ত যাওয়া হয়নি।</div>';
+    const technical={audit_id:d.audit_id,selection_status:d.selection_status,scanner_eligible_pairs:d.scanner_eligible_pairs,execution_summary:obj(d.execution_summary_json),raw_rejection_codes:reasons};
+    return '<details class="decision" '+(i===0?"open":"")+'><summary><span class="tag '+stateClass(state)+'">'+safe(stateText(state))+'</span><div class="decision-main"><div class="decision-title">'+safe(pair)+' · '+safe(summary)+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(d.pairs_evaluated??0)+' pair evaluated</div></div><span class="decision-time tag blue">'+safe(d.selected_strategy||"Strategy not selected")+'</span></summary><div class="decision-content"><div class="decision-grid"><div class="info-box"><small>Scanner-এ eligible pair</small><b>'+safe(d.scanner_eligible_pairs??0)+'</b></div><div class="info-box"><small>AI assessment</small><b>'+ai.length+'</b></div><div class="info-box"><small>Python validation</small><b>'+py.length+'</b></div></div><div class="subheading">কেন trade হলো না?</div>'+reasonsHtml+'<div class="subheading">AI market assessment</div>'+aiHtml+'<div class="subheading">Python-এর independent check</div>'+pyHtml+'<details class="technical"><summary>Technical details (developer view)</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
+  }).join("");
+}
+async function refreshDashboard(){
+  if(!connected||refreshing)return;
+  refreshing=true;
+  $("refreshBtn").textContent="↻ Loading";
+  setConnection("আপডেট হচ্ছে","neutral");
+  const [activity,performance,portfolio,scheduler]=await Promise.allSettled([
+    request("activity?limit=100",true),request("performance"),request("portfolio?limit=20"),request("scheduler")
+  ]);
+  const act=activity.status==="fulfilled"?activity.value:null;
+  const perf=performance.status==="fulfilled"?performance.value:null;
+  const port=portfolio.status==="fulfilled"?portfolio.value:null;
+  const sched=scheduler.status==="fulfilled"?scheduler.value:null;
+  renderPerformance(perf,port);
+  renderBot(sched,perf);
+  renderToday(obj(act?.analytics));
+  renderPositions(port);
+  renderOrders(port);
+  renderDecisions(act?.decisions||[]);
+  if(activity.status==="rejected"){
+    $("activityList").innerHTML='<div class="error">Private decision log load হয়নি: '+safe(activity.reason.message)+'</div>';
+  }
+  if(performance.status==="rejected"){
+    $("totalReturn").textContent="Fresh market mark/performance unavailable";
+    $("equity").textContent=port?yen(port.account?.cash_balance_jpy):"Unavailable";
+    $("dailyReturn").textContent="Performance refresh ব্যর্থ";
+  }
+  if(portfolio.status==="rejected"){
+    $("positionsList").innerHTML='<div class="error">Portfolio load হয়নি: '+safe(portfolio.reason.message)+'</div>';
+    $("ordersList").innerHTML='<div class="error">Paper order history load হয়নি।</div>';
+  }
+  if(scheduler.status==="rejected"){
+    $("schedulerPanel").innerHTML='<div class="error">Scheduler তথ্য পাওয়া যায়নি: '+safe(scheduler.reason.message)+'</div>';
+  }
+  const failed=[activity,performance,portfolio,scheduler].filter(x=>x.status==="rejected").length;
+  setConnection(failed===0?"Connected · সব তথ্য ঠিক আছে":failed+"টি অংশ load হয়নি",failed===0?"good":"warn");
+  setText("lastUpdated","সর্বশেষ আপডেট: "+new Date().toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo"}));
+  $("refreshBtn").textContent="↻ রিফ্রেশ";
+  refreshing=false;
+}
+async function connect(){
+  const candidate=$("dashboardToken").value.trim();
+  if(!candidate){setText("authState","Token লিখতে হবে");setConnection("Token প্রয়োজন","warn");return}
+  token=candidate;$("connectBtn").disabled=true;$("connectBtn").textContent="Connecting…";
+  try{
+    await request("activity?limit=1",true);
+    connected=true;setText("authState","Private log connected");setConnection("Connected","good");
+    await refreshDashboard();
+    if(timer)clearInterval(timer);timer=setInterval(refreshDashboard,30000);
+  }catch(error){
+    connected=false;token="";setText("authState","Token ভুল বা service unavailable");
+    setConnection("Connect হয়নি","bad");
+    $("activityList").innerHTML='<div class="error">'+safe(error.message)+'</div>';
+  }finally{$("connectBtn").disabled=false;$("connectBtn").textContent="🔐 Connect"}
+}
+$("connectBtn").addEventListener("click",connect);
+$("refreshBtn").addEventListener("click",refreshDashboard);
+$("dashboardToken").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
+</script>
+</body>
+</html>
