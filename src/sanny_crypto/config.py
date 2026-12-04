@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     risk_kill_switch_enabled: bool = False
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
+    gemini_fallback_model: str | None = "gemini-3.5-flash-lite"
 
     @model_validator(mode="after")
     def prevent_unapproved_live_mode(self) -> "Settings":
