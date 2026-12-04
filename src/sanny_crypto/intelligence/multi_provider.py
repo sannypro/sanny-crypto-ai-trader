@@ -158,7 +158,7 @@ class MultiProviderMarketInterpreter:
                         snapshot=market_snapshot,
                     )
                 except Exception as exc:
-                    status = getattr(exc, "status_code", None)
+                    status = self._http_status(exc)
                     self.last_provider_errors.append({
                         "provider": "groq",
                         "model": model,
