@@ -1,9 +1,12 @@
 """Read-only paper account and virtual-ledger inspection endpoints."""
 
-import time
+import hashlib
+import hmac
 import secrets
+import time
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field
 
 from sanny_crypto.exchange.bitbank.catalog import BitbankCatalogError
 from sanny_crypto.exchange.bitbank.client import BitbankAPIError
@@ -19,6 +22,78 @@ from sanny_crypto.paper.models import (
 
 router = APIRouter(prefix="/paper", tags=["paper-trading"])
 
+DASHBOARD_SESSION_COOKIE = "paper_dashboard_session"
+DASHBOARD_SESSION_SECONDS = 7 * 24 * 60 * 60
+
+
+class DashboardLoginRequest(BaseModel):
+    """Password submitted to create a short-lived dashboard browser session."""
+
+    password: str = Field(min_length=1, max_length=1024)
+
+
+def _dashboard_password(request: Request) -> str:
+    configured = request.app.state.settings.paper_dashboard_token
+    return configured.get_secret_value() if configured else ""
+
+
+def _dashboard_session_signature(password: str, expires_at: int) -> str:
+    message = f"paper-dashboard:{expires_at}".encode("utf-8")
+    return hmac.new(password.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def _has_dashboard_session(request: Request, password: str) -> bool:
+    cookie = request.cookies.get(DASHBOARD_SESSION_COOKIE, "")
+    try:
+        expires_text, supplied_signature = cookie.split(".", 1)
+        expires_at = int(expires_text)
+    except (ValueError, TypeError):
+        return False
+    now = int(time.time())
+    if expires_at <= now or expires_at > now + DASHBOARD_SESSION_SECONDS + 60:
+        return False
+    expected = _dashboard_session_signature(password, expires_at)
+    return secrets.compare_digest(supplied_signature, expected)
+
+
+@router.post("/auth/login")
+async def login_dashboard(
+    request: Request,
+    payload: DashboardLoginRequest,
+    response: Response,
+) -> dict[str, bool]:
+    """Verify the dashboard password and set a seven-day signed HttpOnly cookie."""
+    configured_password = _dashboard_password(request)
+    if not configured_password:
+        raise HTTPException(status_code=503, detail="Dashboard password is not configured.")
+    if not secrets.compare_digest(payload.password, configured_password):
+        raise HTTPException(status_code=401, detail="Incorrect dashboard password.")
+    expires_at = int(time.time()) + DASHBOARD_SESSION_SECONDS
+    signature = _dashboard_session_signature(configured_password, expires_at)
+    response.set_cookie(
+        key=DASHBOARD_SESSION_COOKIE,
+        value=f"{expires_at}.{signature}",
+        max_age=DASHBOARD_SESSION_SECONDS,
+        path="/",
+        secure=request.url.scheme == "https",
+        httponly=True,
+        samesite="strict",
+    )
+    return {"authenticated": True}
+
+
+@router.post("/auth/logout")
+async def logout_dashboard(response: Response) -> dict[str, bool]:
+    """Clear the dashboard browser session."""
+    response.delete_cookie(
+        key=DASHBOARD_SESSION_COOKIE,
+        path="/",
+        httponly=True,
+        secure=True,
+        samesite="strict",
+    )
+    return {"authenticated": False}
+
 
 @router.get("/activity")
 async def get_paper_activity(
@@ -31,12 +106,16 @@ async def get_paper_activity(
     execution summaries are exposed. Raw prompts, provider payloads and credentials
     are never returned.
     """
-    configured_token = request.app.state.settings.paper_dashboard_token
-    supplied_token = request.headers.get("x-paper-dashboard-token", "")
-    if configured_token is None or not configured_token.get_secret_value():
-        raise HTTPException(status_code=503, detail="Paper dashboard access is not configured.")
-    if not secrets.compare_digest(supplied_token, configured_token.get_secret_value()):
-        raise HTTPException(status_code=401, detail="Invalid dashboard access token.")
+    configured_password = _dashboard_password(request)
+    if not configured_password:
+        raise HTTPException(status_code=503, detail="Dashboard password is not configured.")
+    # Keep the old header temporarily for compatibility with existing private clients.
+    legacy_token = request.headers.get("x-paper-dashboard-token", "")
+    authenticated = _has_dashboard_session(request, configured_password) or (
+        bool(legacy_token) and secrets.compare_digest(legacy_token, configured_password)
+    )
+    if not authenticated:
+        raise HTTPException(status_code=401, detail="Dashboard login required.")
     repository = request.app.state.paper_ledger_repository
     try:
         decisions = await repository.list_recent_auto_entry_decisions(limit=limit)
