@@ -125,9 +125,10 @@ class FakeGemini:
 
 
 class FakeStrategyResearchService:
-    def __init__(self, *, approved=True, calls=None):
+    def __init__(self, *, approved=True, calls=None, strategy="trend_pullback"):
         self.approved = approved
         self.calls = calls if calls is not None else []
+        self.strategy = strategy
         self.news_repository = FakeNewsRepository()
 
     async def research(self, pair, *, limit, now_ms):
@@ -136,7 +137,7 @@ class FakeStrategyResearchService:
             news_guard=SimpleNamespace(state="clear"),
             candidates=[
                 SimpleNamespace(
-                    strategy="trend_pullback",
+                    strategy=self.strategy,
                     state="research_candidate" if self.approved else "rejected",
                     rejection_reasons=[] if self.approved else ["1min_ema_alignment_not_bullish"],
                 )
@@ -145,10 +146,14 @@ class FakeStrategyResearchService:
 
 
 class FakeSelectionService:
-    def __init__(self, *, approved=True, calls=None, selected_pair="btc_jpy"):
+    def __init__(
+        self, *, approved=True, calls=None, selected_pair="btc_jpy",
+        selected_strategy="trend_pullback",
+    ):
         self.approved = approved
         self.calls = calls if calls is not None else []
         self.selected_pair = selected_pair
+        self.selected_strategy = selected_strategy
 
     async def select(self, pairs, **kwargs):
         self.calls.append("walkforward")
@@ -165,12 +170,12 @@ class FakeSelectionService:
             status="selected",
             no_trade_recommendation=False,
             selected_pair=self.selected_pair,
-            selected_strategy="trend_pullback",
+            selected_strategy=self.selected_strategy,
             candidates=[
                 SimpleNamespace(
                     pair=self.selected_pair,
                     state="passed",
-                    selected_strategy="trend_pullback",
+                    selected_strategy=self.selected_strategy,
                 )
             ],
             pairs_evaluated=len(pairs),
@@ -204,6 +209,7 @@ def make_service(
     calls=None,
     gemini_data_gaps=None,
     selected_pair="btc_jpy",
+    selected_strategy="trend_pullback",
 ):
     scanner = SimpleNamespace(
         scan=lambda *args, **kwargs: SimpleNamespace(
@@ -212,11 +218,14 @@ def make_service(
         )
     )
     selection = FakeSelectionService(
-        approved=walkforward_approved, calls=calls, selected_pair=selected_pair
+        approved=walkforward_approved, calls=calls, selected_pair=selected_pair,
+        selected_strategy=selected_strategy,
     )
     execution = FakePaperExecutionService(state=execution_state, calls=calls)
     gemini = FakeGemini(bias=gemini_bias, calls=calls, data_gaps=gemini_data_gaps)
-    strategy_research = FakeStrategyResearchService(approved=python_approved, calls=calls)
+    strategy_research = FakeStrategyResearchService(
+        approved=python_approved, calls=calls, strategy=selected_strategy
+    )
     market = FakeMarket()
     service = PaperAutoEntryService(
         catalog_client=FakeCatalog(),
@@ -297,18 +306,19 @@ async def test_missing_history_skips_one_pair_and_continues_to_next_candidate():
 
 
 @pytest.mark.asyncio
-async def test_gemini_bearish_context_blocks_before_python_analysis():
+async def test_gemini_bearish_context_allows_python_to_research_dip_buying():
     calls = []
     service, gemini, selection, execution, market = make_service(
-        gemini_bias="bearish", calls=calls
+        gemini_bias="bearish", selected_strategy="dip_buying", calls=calls
     )
     result = await service.run_cycle(now_ms=NOW)
 
-    assert result.state == "no_trade"
+    assert result.state == "filled"
     assert result.gemini_assessments[0]["market_bias"] == "bearish"
-    assert result.python_validations == []
-    assert calls == ["gemini"]
-    assert execution.requests == []
+    assert result.python_validations[0]["passing_strategies"] == ["dip_buying"]
+    assert result.selected_strategy == "dip_buying"
+    assert calls == ["gemini", "python", "walkforward", "execution"]
+    assert execution.requests[0][0].strategy == "dip_buying"
 
 
 @pytest.mark.asyncio
@@ -504,3 +514,93 @@ async def test_stale_one_minute_candles_block_before_ai_and_python_calls():
     assert selection.calls == []
     assert execution.requests == []
     assert any("stale_1min_candle" in reason for reason in result.rejection_reasons)
+
+
+@pytest.mark.asyncio
+async def test_auto_entry_researches_all_eligible_jpy_pairs_before_walk_forward_selection():
+    calls = []
+    service, gemini, selection, execution, market = make_service(calls=calls)
+    pairs = ["btc_jpy", "xrp_jpy", "eth_jpy", "ada_jpy"]
+    service.max_pairs = 200
+
+    async def get_pairs():
+        return [
+            SimpleNamespace(
+                name=pair,
+                taker_fee_rate_quote=Decimal("0.0012"),
+                unit_amount=Decimal("0.0001"),
+            )
+            for pair in pairs
+        ]
+
+    async def get_statuses():
+        return [
+            SimpleNamespace(
+                pair=pair,
+                status="NORMAL",
+                min_amount=Decimal("0.0001"),
+            )
+            for pair in pairs
+        ]
+
+    async def get_tickers(quote_currency=None):
+        return [
+            SimpleNamespace(
+                pair=pair,
+                sell=Decimal("102"),
+                buy=Decimal("100"),
+                high=Decimal("105"),
+                low=Decimal("95"),
+                open=Decimal("98"),
+                last=Decimal("101"),
+                vol=Decimal("1000"),
+                timestamp=NOW,
+            )
+            for pair in pairs
+        ]
+
+    service.catalog_client.get_pairs = get_pairs
+    service.catalog_client.get_statuses = get_statuses
+    service.market_client.get_tickers = get_tickers
+    service.scanner_engine.scan = lambda *args, **kwargs: SimpleNamespace(
+        candidates=[
+            SimpleNamespace(pair=pair, state="eligible")
+            for pair in pairs
+        ],
+        eligible_count=len(pairs),
+        universe_count=len(pairs),
+    )
+
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "filled"
+    assert result.scanner_eligible_pairs == len(pairs)
+    assert result.pairs_evaluated == len(pairs)
+    assert {item["pair"] for item in result.gemini_assessments} == set(pairs)
+    assert {item["pair"] for item in result.python_validations} == set(pairs)
+    assert len(gemini.calls) == len(pairs)
+    assert market.depth_calls == len(pairs)
+    assert calls.count("gemini") == len(pairs)
+    assert calls.count("python") == len(pairs)
+    assert calls[-2:] == ["walkforward", "execution"]
+
+
+@pytest.mark.asyncio
+async def test_auto_entry_fails_closed_when_scanner_does_not_return_full_catalogue():
+    service, gemini, selection, execution, market = make_service()
+    service.scanner_engine.scan = lambda *args, **kwargs: SimpleNamespace(
+        candidates=[SimpleNamespace(pair="btc_jpy", state="eligible")],
+        eligible_count=1,
+        universe_count=2,
+    )
+
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_trade"
+    assert result.pairs_evaluated == 0
+    assert result.rejection_reasons == [
+        "scanner_universe_truncated_all_pairs_not_researched"
+    ]
+    assert gemini.calls == []
+    assert selection.calls == []
+    assert execution.requests == []

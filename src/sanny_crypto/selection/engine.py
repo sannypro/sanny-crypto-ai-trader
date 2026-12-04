@@ -10,12 +10,12 @@ from sanny_crypto.selection.models import (
     WalkForwardFold,
     WalkForwardSelectionResponse,
 )
-from sanny_crypto.strategy.models import StrategyName
+from sanny_crypto.strategy.models import STRATEGY_LIBRARY, StrategyName
 
 ZERO = Decimal("0")
 ONE = Decimal("1")
 HUNDRED = Decimal("100")
-STRATEGIES: tuple[StrategyName, ...] = ("trend_pullback", "confirmed_breakout")
+STRATEGIES: tuple[StrategyName, ...] = STRATEGY_LIBRARY
 STRESS_SCENARIO_NAME = "flash_crash_stop_gap"
 
 

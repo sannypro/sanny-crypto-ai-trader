@@ -117,3 +117,114 @@ def test_consecutive_loss_limit_does_not_reset_at_midnight_japan_time():
     )
     assert len(trades) == 1
     assert trades[0].exit_reason == "stop_loss"
+
+
+def test_dip_buying_can_generate_a_setup_in_a_bearish_regime():
+    from types import SimpleNamespace
+
+    from sanny_crypto.analysis.models import IndicatorPoint
+
+    engine = ShortTermBacktestEngine()
+    pair = "btc_jpy"
+    end_ms = 100_000_000_000 + 899 * 60_000
+    one = []
+    for index in range(900):
+        timestamp = 100_000_000_000 + index * 60_000
+        close = Decimal("102") if index == 898 else Decimal("100")
+        open_price = Decimal("101") if index == 898 else Decimal("100")
+        low = Decimal("99") if index == 898 else Decimal("99.5")
+        high = Decimal("103") if index == 898 else Decimal("101")
+        one.append(candle(pair, "1min", timestamp, open_price, high, low, close))
+    five = [
+        candle(pair, "5min", end_ms - 180 * 300_000 + i * 300_000, 100, 101, 99, 100)
+        for i in range(180)
+    ]
+    fifteen = [
+        candle(pair, "15min", end_ms - 180 * 900_000 + i * 900_000, 100, 101, 99, 100)
+        for i in range(180)
+    ]
+
+    def point(index):
+        rsi = Decimal("35") if index == 898 else Decimal("28")
+        return IndicatorPoint(
+            timestamp=one[index].timestamp,
+            close=one[index].close,
+            ema_9=Decimal("100"),
+            ema_21=Decimal("100"),
+            rsi_14=rsi,
+            bollinger_lower=Decimal("100"),
+            atr_14=Decimal("1"),
+        )
+
+    engine.indicators.calculate = lambda rows: [point(i) for i in range(len(rows))]
+
+    def intelligence(rows):
+        interval = rows[-1].interval
+        return SimpleNamespace(
+            market_regime="bearish" if interval in {"5min", "15min"} else "transitional",
+            volatility_regime="normal",
+            volume_ratio=Decimal("1.2"),
+            breakout=SimpleNamespace(status="none"),
+        )
+
+    engine.intelligence.analyze = intelligence
+    setups = engine._signal_setups(
+        "dip_buying", {"1min": one, "5min": five, "15min": fifteen}
+    )
+    assert 898 in setups
+
+
+def test_mean_reversion_requires_a_sideways_regime_and_reversal_confirmation():
+    from types import SimpleNamespace
+
+    from sanny_crypto.analysis.models import IndicatorPoint
+
+    engine = ShortTermBacktestEngine()
+    pair = "btc_jpy"
+    end_ms = 100_000_000_000 + 899 * 60_000
+    one = []
+    for index in range(900):
+        timestamp = 100_000_000_000 + index * 60_000
+        close = Decimal("102") if index == 898 else Decimal("100")
+        open_price = Decimal("101") if index == 898 else Decimal("100")
+        low = Decimal("99") if index == 898 else Decimal("99.5")
+        high = Decimal("103") if index == 898 else Decimal("101")
+        one.append(candle(pair, "1min", timestamp, open_price, high, low, close))
+    five = [
+        candle(pair, "5min", end_ms - 180 * 300_000 + i * 300_000, 100, 101, 99, 100)
+        for i in range(180)
+    ]
+    fifteen = [
+        candle(pair, "15min", end_ms - 180 * 900_000 + i * 900_000, 100, 101, 99, 100)
+        for i in range(180)
+    ]
+
+    def point(index):
+        rsi = Decimal("42") if index == 898 else Decimal("38")
+        return IndicatorPoint(
+            timestamp=one[index].timestamp,
+            close=one[index].close,
+            rsi_14=rsi,
+            bollinger_lower=Decimal("100"),
+            atr_14=Decimal("1"),
+        )
+
+    engine.indicators.calculate = lambda rows: [point(i) for i in range(len(rows))]
+
+    def intelligence(rows):
+        interval = rows[-1].interval
+        regime = "sideways" if interval == "5min" else (
+            "transitional" if interval == "15min" else "sideways"
+        )
+        return SimpleNamespace(
+            market_regime=regime,
+            volatility_regime="normal",
+            volume_ratio=Decimal("1.0"),
+            breakout=SimpleNamespace(status="none"),
+        )
+
+    engine.intelligence.analyze = intelligence
+    setups = engine._signal_setups(
+        "mean_reversion", {"1min": one, "5min": five, "15min": fifteen}
+    )
+    assert 898 in setups

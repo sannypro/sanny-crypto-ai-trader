@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     paper_position_scheduler_lease_seconds: int = Field(default=180, ge=30, le=1800)
     paper_auto_entry_enabled: bool = True
     paper_auto_entry_interval_seconds: int = Field(default=3600, ge=600, le=86400)
-    paper_auto_entry_max_pairs: int = Field(default=3, ge=1, le=3)
+    paper_auto_entry_max_pairs: int = Field(default=200, ge=1, le=200)
     paper_auto_entry_candle_limit: int = Field(default=12000, ge=9600, le=12000)
     live_trading_enabled: bool = False
     exchange_id: str = "bitbank"

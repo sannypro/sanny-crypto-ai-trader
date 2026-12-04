@@ -2,7 +2,7 @@
 
 ## Scope
 
-Research only. Two long-only spot hypotheses are evaluated from closed 1-minute, 5-minute and 15-minute candles: trend pullback and confirmed breakout. There is no short selling, leverage, broker integration, order creation or live execution.
+Research only. Four long-only spot hypotheses are evaluated from closed 1-minute, 5-minute and 15-minute candles: trend pullback, confirmed breakout, range mean reversion and confirmed dip buying. There is no short selling, leverage, broker integration, order creation or live execution.
 
 ## Time alignment and data quality
 
@@ -25,6 +25,20 @@ The service retrieves stored normalized candle events, chooses the newest receiv
 - 1m breakout must be confirmed by a closed candle, relative volume and ADX using the Phase 5 engine.
 - 5m and 15m regimes must both be bullish.
 - High volatility and non-clear news guard reject the setup.
+
+### Range mean reversion
+
+- 5m and 15m regimes must be sideways/transitional, with at least one sideways regime; strong bearish regimes are not treated as a range.
+- 1m RSI must be 25–45 and rising; price must reject a recent lower Bollinger Band touch with a positive candle.
+- 1m relative volume must be at least 0.8 and volatility must not be high.
+- Non-clear news guard rejects the setup.
+
+### Confirmed dip buying
+
+- Can be researched in bullish, bearish or transitional regimes; a bearish label alone does not veto research.
+- A lower-Bollinger excursion must occur within the latest three closed 1m candles, then RSI must recover and price must reclaim EMA(9) and the prior candle high with a positive close.
+- Relative volume must be at least 1.0 in non-high volatility, or 1.5 with RSI 20–32 in high volatility.
+- Non-clear news guard rejects the setup. High volatility therefore raises confirmation requirements rather than making a dip automatically buyable.
 
 These filters are testable hypotheses, not proven profitable strategies. Parameters are fixed research defaults initially and must be selected/validated using walk-forward tests, not optimized on the final holdout set.
 
