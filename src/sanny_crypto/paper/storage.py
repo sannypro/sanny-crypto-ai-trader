@@ -862,6 +862,7 @@ class SQLAlchemyPaperLedgerRepository:
             sampled_rows = (await connection.execute(
                 select(
                     audit_table.c.rejection_reasons_json,
+                    audit_table.c.gemini_assessments_json,
                     audit_table.c.generated_at_ms,
                 )
                 .where(*conditions)
@@ -872,14 +873,40 @@ class SQLAlchemyPaperLedgerRepository:
                 .limit(sample_limit)
             )).mappings().all()
             reason_counts: dict[str, int] = {}
+            gemini_model_assessment_counts: dict[str, int] = {}
+            gemini_decisions_with_model_metadata = 0
+            gemini_primary_model_decisions_count = 0
+            gemini_fallback_used_decisions_count = 0
             for row in sampled_rows:
                 reasons = row["rejection_reasons_json"] or []
-                if not isinstance(reasons, list):
+                if isinstance(reasons, list):
+                    for reason in reasons:
+                        normalized = str(reason).strip()[:240]
+                        if normalized:
+                            reason_counts[normalized] = reason_counts.get(normalized, 0) + 1
+
+                assessments = row["gemini_assessments_json"] or []
+                if not isinstance(assessments, list):
                     continue
-                for reason in reasons:
-                    normalized = str(reason).strip()[:240]
-                    if normalized:
-                        reason_counts[normalized] = reason_counts.get(normalized, 0) + 1
+                metadata_items = []
+                for item in assessments[:3]:
+                    if not isinstance(item, dict):
+                        continue
+                    model_name = item.get("model_used")
+                    fallback_used = item.get("fallback_used")
+                    if not isinstance(model_name, str) or not model_name.strip():
+                        continue
+                    normalized_model = model_name.strip()[:100]
+                    gemini_model_assessment_counts[normalized_model] = (
+                        gemini_model_assessment_counts.get(normalized_model, 0) + 1
+                    )
+                    metadata_items.append(fallback_used)
+                if metadata_items:
+                    gemini_decisions_with_model_metadata += 1
+                    if any(value is False for value in metadata_items):
+                        gemini_primary_model_decisions_count += 1
+                    if any(value is True for value in metadata_items):
+                        gemini_fallback_used_decisions_count += 1
 
             sampled_decisions = len(sampled_rows)
             reason_rows = [
@@ -912,6 +939,18 @@ class SQLAlchemyPaperLedgerRepository:
                 "rejection_reason_sample_limit": sample_limit,
                 "rejection_reason_sampled_decisions": sampled_decisions,
                 "rejection_reason_counts_complete": sampled_decisions == total_decisions,
+                "gemini_model_assessment_counts": dict(sorted(gemini_model_assessment_counts.items())),
+                "gemini_decisions_with_model_metadata": gemini_decisions_with_model_metadata,
+                "gemini_primary_model_decisions_count": gemini_primary_model_decisions_count,
+                "gemini_fallback_used_decisions_count": gemini_fallback_used_decisions_count,
+                "gemini_fallback_decision_rate_pct": (
+                    Decimal(gemini_fallback_used_decisions_count) * Decimal("100")
+                    / Decimal(gemini_decisions_with_model_metadata)
+                    if gemini_decisions_with_model_metadata else Decimal("0")
+                ),
+                "gemini_model_usage_sample_limit": sample_limit,
+                "gemini_model_usage_sampled_decisions": sampled_decisions,
+                "gemini_model_usage_counts_complete": sampled_decisions == total_decisions,
             }
 
         async with self.engine.connect() as connection:
