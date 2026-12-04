@@ -202,3 +202,122 @@ async def test_performance_report_with_zero_trades_is_exactly_flat(tmp_path):
         assert report.active_positions == []
     finally:
         await repository.close()
+
+
+
+@pytest.mark.asyncio
+async def test_performance_report_reconciles_partial_sell_and_remaining_position(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'performance-partial.db'}"
+    )
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW - 1,
+        )
+        await repository.record_fill(
+            pair="btc_jpy",
+            side="buy",
+            quantity=Decimal("0.001"),
+            price=Decimal("10000000"),
+            fee_jpy=Decimal("10"),
+            idempotency_key="perf-partial-buy",
+            now_ms=NOW,
+        )
+        await repository.record_fill(
+            pair="btc_jpy",
+            side="sell",
+            quantity=Decimal("0.0006"),
+            price=Decimal("10500000"),
+            fee_jpy=Decimal("6.3"),
+            idempotency_key="perf-partial-sell",
+            now_ms=NOW + 1,
+        )
+
+        service = PaperPerformanceService(
+            paper_ledger_repository=repository,
+            market_client=FakeMarket(timestamp=NOW + 2, last="10500000"),
+        )
+        report = await service.get_report(now_ms=NOW + 2)
+
+        assert report.cash_balance_jpy == Decimal("96283.7")
+        assert report.marked_position_value_jpy == Decimal("4200")
+        assert report.unrealized_pnl_jpy == Decimal("196")
+        assert report.realized_pnl_jpy == Decimal("287.7")
+        assert report.equity_jpy == Decimal("100483.7")
+        assert report.total_pnl_jpy == Decimal("483.7")
+        assert report.total_fees_jpy == Decimal("16.3")
+        assert report.buy_turnover_jpy == Decimal("10000")
+        assert report.sell_turnover_jpy == Decimal("6300")
+        assert report.total_orders == 2
+        assert report.total_fills == 2
+        assert report.realized_exit_count == 1
+        assert report.winning_exits == 1
+        assert report.losing_exits == 0
+        assert report.win_rate_pct == Decimal("100")
+        assert report.open_positions == 1
+        assert report.active_positions == ["btc_jpy"]
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_performance_report_reconciles_realized_loss_and_zero_profit_factor(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'performance-loss.db'}"
+    )
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW - 1,
+        )
+        await repository.get_risk_snapshot(mark_prices_jpy={}, now_ms=NOW - 1)
+        await repository.record_fill(
+            pair="btc_jpy",
+            side="buy",
+            quantity=Decimal("0.001"),
+            price=Decimal("10000000"),
+            fee_jpy=Decimal("10"),
+            idempotency_key="perf-loss-buy",
+            now_ms=NOW,
+        )
+        await repository.record_fill(
+            pair="btc_jpy",
+            side="sell",
+            quantity=Decimal("0.001"),
+            price=Decimal("9500000"),
+            fee_jpy=Decimal("9.5"),
+            idempotency_key="perf-loss-sell",
+            now_ms=NOW + 1,
+        )
+
+        service = PaperPerformanceService(
+            paper_ledger_repository=repository,
+            market_client=FakeMarket(),
+        )
+        report = await service.get_report(now_ms=NOW + 2)
+
+        assert report.cash_balance_jpy == Decimal("99480.5")
+        assert report.equity_jpy == Decimal("99480.5")
+        assert report.realized_pnl_jpy == Decimal("-519.5")
+        assert report.total_pnl_jpy == Decimal("-519.5")
+        assert report.total_return_pct == Decimal("-0.5195")
+        assert report.total_fees_jpy == Decimal("19.5")
+        assert report.buy_turnover_jpy == Decimal("10000")
+        assert report.sell_turnover_jpy == Decimal("9500")
+        assert report.total_orders == 2
+        assert report.total_fills == 2
+        assert report.realized_exit_count == 1
+        assert report.winning_exits == 0
+        assert report.losing_exits == 1
+        assert report.breakeven_exits == 0
+        assert report.win_rate_pct == Decimal("0")
+        assert report.gross_profit_jpy == Decimal("0")
+        assert report.gross_loss_jpy == Decimal("519.5")
+        assert report.profit_factor == Decimal("0")
+        assert report.average_losing_exit_jpy == Decimal("-519.5")
+        assert report.open_positions == 0
+    finally:
+        await repository.close()
