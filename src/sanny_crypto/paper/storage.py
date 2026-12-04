@@ -662,6 +662,7 @@ class SQLAlchemyPaperLedgerRepository:
             allowed = (
                 "pair", "market_bias", "trend_state", "momentum_state",
                 "volatility_risk", "liquidity_risk", "news_risk", "abstain",
+                "model_used", "fallback_used",
             )
             safe_item = {key: item[key] for key in allowed if key in item}
             if "thesis" in item:
