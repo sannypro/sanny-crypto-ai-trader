@@ -229,7 +229,9 @@ async def lifespan(application: FastAPI):
         "Startup preflight: database_backend=%s trading_mode=%s live_trading_enabled=%s "
         "gemini_api_key_configured=%s paper_dashboard_token_configured=%s "
         "paper_auto_entry_enabled=%s paper_position_scheduler_enabled=%s "
-        "market_data_stream_enabled=%s market_data_candle_refresh_enabled=%s",
+        "auto_entry_interval_seconds=%s position_scheduler_interval_seconds=%s "
+        "position_scheduler_autostart=%s market_data_stream_enabled=%s "
+        "market_data_candle_refresh_enabled=%s",
         repository.engine.dialect.name,
         settings.trading_mode,
         settings.live_trading_enabled,
@@ -237,6 +239,9 @@ async def lifespan(application: FastAPI):
         dashboard_token_configured,
         paper_auto_entry_enabled,
         paper_scheduler_enabled,
+        settings.paper_auto_entry_interval_seconds,
+        settings.paper_position_scheduler_interval_seconds,
+        settings.paper_position_scheduler_autostart,
         settings.market_data_stream_enabled,
         settings.market_data_candle_refresh_enabled,
     )
