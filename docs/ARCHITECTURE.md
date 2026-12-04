@@ -82,6 +82,12 @@
 - Phase 3: normalized market event ingestion, data-quality gates, trade-driven OHLCV aggregation, SQL event persistence, and market-data read APIs.
 - Phase 4: Decimal-based SMA, EMA, RSI, MACD, Bollinger Bands, ATR, rolling VWAP, pivot support/resistance, and read-only analysis API.
 
+## Current paper-trading implementation
+
+The production paper system uses Bitbank JPY spot public market data, a four-family long-only research library (`trend_pullback`, `confirmed_breakout`, `mean_reversion`, `dip_buying`), Gemini-first structured context with configured Lite/Groq/OpenRouter failover, deterministic Python strategy checks, expanding-window walk-forward selection, fee/spread/slippage-aware paper execution and a persistent JPY virtual ledger. Autonomous entry compares every scanner-eligible pair up to 200 and fails closed if the scanner universe is truncated or exceeds capacity. The virtual starting balance is ¥100,000.
+
+The Render service runs position management every 15 seconds while awake. GitHub Actions runs a best-effort one-shot paper cycle every five minutes at UTC minutes 2, 7, 12, …; it also manages positions once per run. The autonomous entry analysis remains limited to once per hour using a persisted Supabase scheduler record. Render Free may sleep and GitHub schedule delivery may be delayed or skipped, so this is paper validation infrastructure, not a real-time execution guarantee.
+
 ## Explicitly not implemented
 
-No order submission/cancellation, account balances, API-key signing, trading strategy, prediction model, or live-trading execution exists in the current codebase. Indicator and support/resistance outputs are descriptive analysis, not trading instructions. Depth-diff order-book reconstruction is deferred until snapshot and sequence-handling can be rigorously tested.
+No private Bitbank API adapter, live account-balance reconciliation, API-key signing, exchange order submission/cancellation, or live-trading execution exists in the current codebase. Historical strategy research is implemented, but no model or strategy has demonstrated live profitability. Indicator and support/resistance outputs are descriptive analysis, not trading instructions. Depth-diff order-book reconstruction is deferred until snapshot and sequence-handling can be rigorously tested.
