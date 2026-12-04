@@ -38,7 +38,7 @@ from sanny_crypto.paper.models import (
 )
 
 DEFAULT_PAPER_ACCOUNT_ID = "default"
-STALE_SCHEDULER_JOB_TIMEOUT_MS = 30 * 60 * 1000
+STALE_SCHEDULER_JOB_TIMEOUT_MS = 60 * 60 * 1000
 AMOUNT = Numeric(38, 18)
 
 metadata = MetaData()
