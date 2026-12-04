@@ -26,3 +26,5 @@ All three pairs reached walk-forward history readiness; run hourly-due Gemini-fi
 Phase 6.10.1 merged; validate current paper runner without bypassing hourly entry cadence: 2026-12-04T06:09:30Z
 Private paper-entry decision audit added; validate schema initialization and paper runtime safely: 2026-12-04T06:26:00Z
 Re-validate durable audit table privilege revocation on startup: 2026-12-04T06:32:00Z
+
+Phase 6.12.5 reporting added: run the paper-only cycle once to publish the first readable GitHub Actions Summary. Keep persistent hourly auto-entry gate, all risk controls and LIVE_TRADING_ENABLED=false unchanged. Requested: 2026-12-04T07:44:00Z
