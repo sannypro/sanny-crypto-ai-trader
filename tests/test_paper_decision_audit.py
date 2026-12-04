@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 
 from sanny_crypto.paper.autonomy import PaperAutoEntryService
-from sanny_crypto.paper.models import PaperAutoEntryCycleResponse
+from sanny_crypto.paper.models import PaperAutoEntryCycleResponse, PaperExecutionOutcome
 from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
 
 
@@ -112,5 +112,60 @@ async def test_decision_audit_limit_is_validated():
     try:
         with pytest.raises(ValueError, match="between 1 and 500"):
             await repository.list_recent_auto_entry_decisions(limit=0)
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_decision_audit_persists_stable_paper_order_and_fill_references():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        order, created = await repository.record_fill(
+            pair="btc_jpy",
+            side="buy",
+            quantity=Decimal("0.001"),
+            price=Decimal("10000000"),
+            fee_jpy=Decimal("12"),
+            idempotency_key="audit-attribution-buy",
+            now_ms=NOW + 1,
+        )
+        assert created is True
+        portfolio = await repository.get_portfolio_snapshot(limit=10)
+        assert len(portfolio.recent_fills) == 1
+        fill = portfolio.recent_fills[0]
+
+        response = PaperAutoEntryCycleResponse(
+            state="filled",
+            generated_at_ms=NOW + 1,
+            scanner_eligible_pairs=1,
+            pairs_evaluated=1,
+            selected_pair="btc_jpy",
+            selected_strategy="trend_pullback",
+            selection_status="selected",
+            paper_execution=PaperExecutionOutcome(
+                state="filled",
+                pair="btc_jpy",
+                strategy="trend_pullback",
+                generated_at_ms=NOW + 1,
+                order=order,
+            ),
+        )
+
+        audit_id = await repository.record_auto_entry_decision(response)
+        rows = await repository.list_recent_auto_entry_decisions(limit=10)
+
+        assert len(rows) == 1
+        row = rows[0]
+        assert row["audit_id"] == audit_id
+        assert row["state"] == "filled"
+        assert row["execution_summary_json"]["paper_order_id"] == order.order_id
+        assert row["execution_summary_json"]["paper_fill_id"] == fill.fill_id
+        assert row["execution_summary_json"]["pair"] == "btc_jpy"
+        assert row["execution_summary_json"]["strategy"] == "trend_pullback"
     finally:
         await repository.close()
