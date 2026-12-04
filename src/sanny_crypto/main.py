@@ -101,6 +101,7 @@ async def lifespan(application: FastAPI):
     application.state.gemini_market_interpreter = MultiProviderMarketInterpreter(
         gemini_interpreter=gemini_interpreter,
         groq_api_key=settings.groq_api_key,
+        groq_fallback_enabled=settings.groq_fallback_enabled,
         openrouter_api_key=settings.openrouter_api_key,
         groq_gpt_oss_model=settings.groq_gpt_oss_model,
         groq_qwen_model=settings.groq_qwen_model,
