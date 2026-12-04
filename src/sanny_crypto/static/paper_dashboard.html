@@ -496,7 +496,7 @@ function reasonCodeText(code){
 function cycleReasonText(raw){
   const s=String(raw||"");
   const cap=s.match(/eligible_universe_exceeds_research_capacity:(\d+):(\d+)/);
-  if(cap)return "এই cycle-এ "+cap[1]+"টি coin scanner-এ eligible ছিল, কিন্তু সেই সময় research limit ছিল "+cap[2]টি। Bot আংশিক coin তুলনা করে trade না করে cycle থামিয়েছে। এটি ওই পুরোনো cycle-এর সীমা; বর্তমান config আলাদা হতে পারে।";
+  if(cap)return "এই cycle-এ "+cap[1]+"টি coin scanner-এ eligible ছিল, কিন্তু সেই সময় research limit ছিল "+cap[2]+"টি। Bot আংশিক coin তুলনা করে trade না করে cycle থামিয়েছে। এটি ওই পুরোনো cycle-এর সীমা; বর্তমান config আলাদা হতে পারে।";
   if(s.includes("scanner_universe_truncated_all_pairs_not_researched"))return reasonCodeText(s);
   if(s.includes("gemini_primary_analysis_failed"))return "AI provider থেকে valid response পাওয়া যায়নি। Fallback-সহ configured AI চেষ্টা ব্যর্থ হওয়ায় safety rule অনুযায়ী Python বা order execution চালানো হয়নি।";
   if(s.includes("gemini_primary_analyst_not_configured"))return reasonCodeText(s);
