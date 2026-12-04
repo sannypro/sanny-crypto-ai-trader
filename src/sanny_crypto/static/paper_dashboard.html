@@ -40,7 +40,8 @@ a{color:var(--blue)}
 h1{font-size:clamp(24px,3vw,34px);line-height:1.18;margin:6px 0 6px;letter-spacing:-.8px}
 .intro p{margin:0;color:var(--muted);max-width:730px}
 .last-update{font-size:12px;color:var(--muted);white-space:nowrap}
-.auth{display:grid;grid-template-columns:minmax(230px,1fr) auto auto;gap:9px;align-items:center;padding:13px;border:1px solid var(--line);border-radius:15px;background:linear-gradient(110deg,#121f33,#10192a);margin:18px 0 18px}
+.auth{display:grid;grid-template-columns:minmax(230px,1fr) auto auto auto;gap:9px;align-items:center;padding:13px;border:1px solid var(--line);border-radius:15px;background:linear-gradient(110deg,#121f33,#10192a);margin:18px 0 18px}
+.auth [hidden]{display:none!important}
 .auth input{width:100%;min-width:0;background:#0a1220;border:1px solid #2a3a53;color:var(--text);border-radius:10px;padding:11px 13px}
 .auth-note{grid-column:1/-1;color:var(--dim);font-size:11px;padding:0 2px}
 .auth-state{font-size:12px;color:var(--muted);min-width:90px;text-align:right}
@@ -154,11 +155,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     <div class="last-update" id="lastUpdated">সর্বশেষ আপডেট: অপেক্ষমাণ</div>
   </section>
 
-  <section class="auth" aria-label="Dashboard connection">
-    <input id="dashboardToken" type="password" autocomplete="off" placeholder="PAPER_DASHBOARD_TOKEN এখানে paste করো">
-    <button class="btn primary" id="connectBtn">🔐 Connect</button>
-    <span class="auth-state" id="authState">Token প্রয়োজন</span>
-    <div class="auth-note">এই token শুধু private decision log দেখার জন্য। এটি Gemini বা OpenRouter API key নয়। Page refresh করলে token আবার দিতে হবে; browser-এ save করা হয় না।</div>
+  <section class="auth" aria-label="Dashboard password login">
+    <input id="dashboardPassword" type="password" autocomplete="current-password" placeholder="Dashboard password লিখো">
+    <button class="btn primary" id="connectBtn">🔐 Login</button>
+    <button class="btn ghost" id="logoutBtn" hidden>Logout</button>
+    <span class="auth-state" id="authState">লগইন প্রয়োজন</span>
+    <div class="auth-note" id="authNote">একবার password দিয়ে Login করলেই হবে। Secure browser session ৭ দিন পর্যন্ত মনে রাখবে; password কোথাও save করা হয় না।</div>
   </section>
 
   <section class="hero-grid">
@@ -227,7 +229,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
   </section>
 
   <div class="section-head"><div><h2>AI ও Python decision history</h2><p>প্রতিটি cycle-এ AI কী বলেছে এবং Python কেন অনুমোদন বা reject করেছে</p></div><span class="mini-pill" id="decisionTotal">0 decisions</span></div>
-  <section class="panel"><div id="activityList" class="activity-list"><div class="empty">Private decision log দেখতে dashboard token দিয়ে connect করো।</div></div></section>
+  <section class="panel"><div id="activityList" class="activity-list"><div class="empty">Private decision log দেখতে dashboard password দিয়ে login করো।</div></div></section>
 
   <div class="section-head"><div><h2>এই dashboard কীভাবে বুঝবে?</h2><p>কিছু গুরুত্বপূর্ণ শব্দের সহজ মানে</p></div></div>
   <section class="panel">
@@ -242,10 +244,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     <div class="notice">এটি Paper Trading। এখানে দেখা লাভ বা ক্ষতি simulated ফলাফল; বাস্তব লাভের নিশ্চয়তা নয়। Dashboard read-only—এখান থেকে কোনো BUY/SELL order পাঠানো যায় না।</div>
   </section>
 
-  <footer class="footer"><span>Auto refresh: প্রতি ৩০ সেকেন্ড · Token শুধু এই tab-এর memory-তে থাকে</span><span>Never paste exchange or AI API keys into this dashboard</span></footer>
+  <footer class="footer"><span>Auto refresh: প্রতি ৩০ সেকেন্ড · Login session: সর্বোচ্চ ৭ দিন</span><span>Never paste exchange or AI API keys into this dashboard</span></footer>
 </div>
 <script>
-let token = "";
 let timer = null;
 let connected = false;
 let refreshing = false;
@@ -285,13 +286,28 @@ function explainReason(raw){
   if(s.includes("microstructure")||s.includes("order_book")||s.includes("slippage"))return "Order book, liquidity বা সম্ভাব্য slippage-এর শর্ত পূরণ হয়নি।";
   return "একটি data, strategy বা safety check trade অনুমোদন করেনি।";
 }
-async function request(path,auth=false){
-  const headers={};
-  if(auth)headers["X-Paper-Dashboard-Token"]=token;
-  const response=await fetch("/api/v1/paper/"+path,{headers,cache:"no-store"});
+async function request(path,options={}){
+  const headers={...(options.headers||{})};
+  if(options.body!==undefined)headers["Content-Type"]="application/json";
+  const response=await fetch("/api/v1/paper/"+path,{
+    ...options,headers,credentials:"same-origin",cache:"no-store"
+  });
   let body={};try{body=await response.json()}catch{}
-  if(!response.ok)throw new Error(body.detail||("HTTP "+response.status));
+  if(!response.ok){
+    const error=new Error(body.detail||("HTTP "+response.status));
+    error.status=response.status;
+    throw error;
+  }
   return body;
+}
+function setAuthUI(loggedIn){
+  $("dashboardPassword").hidden=loggedIn;
+  $("connectBtn").hidden=loggedIn;
+  $("logoutBtn").hidden=!loggedIn;
+  setText("authState",loggedIn?"লগইন সক্রিয় · ৭ দিন":"লগইন প্রয়োজন");
+  $("authNote").textContent=loggedIn
+    ?"এই browser-এ secure login session সক্রিয়। Password আবার লিখতে হবে না। Logout করলে session সঙ্গে সঙ্গে শেষ হবে।"
+    :"একবার password দিয়ে Login করলেই হবে। Secure browser session ৭ দিন পর্যন্ত মনে রাখবে; password কোথাও save করা হয় না।";
 }
 function setConnection(label,kind){
   const el=$("connectionPill");
@@ -427,7 +443,7 @@ async function refreshDashboard(){
   $("refreshBtn").textContent="↻ Loading";
   setConnection("আপডেট হচ্ছে","neutral");
   const [activity,performance,portfolio,scheduler]=await Promise.allSettled([
-    request("activity?limit=100",true),request("performance"),request("portfolio?limit=20"),request("scheduler")
+    request("activity?limit=100"),request("performance"),request("portfolio?limit=20"),request("scheduler")
   ]);
   const act=activity.status==="fulfilled"?activity.value:null;
   const perf=performance.status==="fulfilled"?performance.value:null;
@@ -441,6 +457,12 @@ async function refreshDashboard(){
   renderDecisions(act?.decisions||[]);
   if(activity.status==="rejected"){
     $("activityList").innerHTML='<div class="error">Private decision log load হয়নি: '+safe(activity.reason.message)+'</div>';
+    if(activity.reason.status===401){
+      connected=false;
+      if(timer)clearInterval(timer);
+      timer=null;
+      setAuthUI(false);
+    }
   }
   if(performance.status==="rejected"){
     $("totalReturn").textContent="Fresh market mark/performance unavailable";
@@ -461,23 +483,50 @@ async function refreshDashboard(){
   refreshing=false;
 }
 async function connect(){
-  const candidate=$("dashboardToken").value.trim();
-  if(!candidate){setText("authState","Token লিখতে হবে");setConnection("Token প্রয়োজন","warn");return}
-  token=candidate;$("connectBtn").disabled=true;$("connectBtn").textContent="Connecting…";
+  const password=$("dashboardPassword").value;
+  if(!password){setText("authState","Password লিখতে হবে");setConnection("Password প্রয়োজন","warn");return}
+  $("connectBtn").disabled=true;$("connectBtn").textContent="Login হচ্ছে…";
   try{
-    await request("activity?limit=1",true);
-    connected=true;setText("authState","Private log connected");setConnection("Connected","good");
+    await request("auth/login",{method:"POST",body:JSON.stringify({password})});
+    $("dashboardPassword").value="";
+    connected=true;setAuthUI(true);setConnection("Login সফল","good");
     await refreshDashboard();
-    if(timer)clearInterval(timer);timer=setInterval(refreshDashboard,30000);
+    if(timer)clearInterval(timer);
+    timer=setInterval(refreshDashboard,30000);
   }catch(error){
-    connected=false;token="";setText("authState","Token ভুল বা service unavailable");
-    setConnection("Connect হয়নি","bad");
+    connected=false;setText("authState",error.status===401?"Password ভুল":"Service পাওয়া যাচ্ছে না");
+    setConnection("Login হয়নি","bad");
     $("activityList").innerHTML='<div class="error">'+safe(error.message)+'</div>';
-  }finally{$("connectBtn").disabled=false;$("connectBtn").textContent="🔐 Connect"}
+  }finally{
+    $("connectBtn").disabled=false;$("connectBtn").textContent="🔐 Login";
+  }
+}
+async function logout(){
+  try{await request("auth/logout",{method:"POST"})}catch(error){console.warn("Dashboard logout request failed",error)}
+  connected=false;
+  if(timer)clearInterval(timer);
+  timer=null;
+  setAuthUI(false);
+  setConnection("Logout সম্পন্ন","neutral");
+  $("activityList").innerHTML='<div class="empty">Private decision log দেখতে dashboard password দিয়ে login করো।</div>';
+}
+async function restoreSession(){
+  try{
+    await request("activity?limit=1");
+    connected=true;setAuthUI(true);setConnection("Login সক্রিয়","good");
+    await refreshDashboard();
+    if(timer)clearInterval(timer);
+    timer=setInterval(refreshDashboard,30000);
+  }catch(error){
+    connected=false;setAuthUI(false);
+    setConnection(error.status===401?"Login প্রয়োজন":"Dashboard unavailable",error.status===401?"neutral":"warn");
+  }
 }
 $("connectBtn").addEventListener("click",connect);
+$("logoutBtn").addEventListener("click",logout);
 $("refreshBtn").addEventListener("click",refreshDashboard);
-$("dashboardToken").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
+$("dashboardPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
+restoreSession();
 </script>
 </body>
 </html>
