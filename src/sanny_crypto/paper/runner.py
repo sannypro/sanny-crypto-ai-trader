@@ -14,6 +14,7 @@ from sqlalchemy.engine import make_url
 from sanny_crypto.market_data.backfill import HistoricalCandleBackfill
 
 BACKFILL_RETRY_INTERVAL_MS = 6 * 60 * 60 * 1000
+BACKFILL_STALE_TIMEOUT_MS = 30 * 60 * 1000
 BACKFILL_LOOKBACK_DAYS = 9
 MINIMUM_FRAME_COUNTS = {"1min": 9_600, "5min": 1_800, "15min": 600}
 
@@ -150,6 +151,7 @@ async def _refresh_market_data(application, *, now_ms: int) -> dict:
                 job_name=job_name,
                 now_ms=now_ms,
                 interval_ms=BACKFILL_RETRY_INTERVAL_MS,
+                stale_timeout_ms=BACKFILL_STALE_TIMEOUT_MS,
             )
             if not due:
                 backfill_result = {"state": "retry_throttled"}
