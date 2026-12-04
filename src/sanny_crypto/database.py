@@ -43,6 +43,19 @@ async def initialize_metadata(connection: AsyncConnection, metadata: MetaData) -
         qualified_name = (
             f"{preparer.quote_schema(schema)}.{preparer.quote(table.name)}"
         )
-        await connection.execute(
-            text(f"ALTER TABLE {qualified_name} ENABLE ROW LEVEL SECURITY")
+        rls_enabled = await connection.scalar(
+            text(
+                """
+                SELECT c.relrowsecurity
+                FROM pg_class AS c
+                JOIN pg_namespace AS n ON n.oid = c.relnamespace
+                WHERE n.nspname = :schema_name
+                  AND c.relname = :table_name
+                """
+            ),
+            {"schema_name": schema, "table_name": table.name},
         )
+        if not rls_enabled:
+            await connection.execute(
+                text(f"ALTER TABLE {qualified_name} ENABLE ROW LEVEL SECURITY")
+            )
