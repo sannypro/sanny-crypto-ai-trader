@@ -240,6 +240,22 @@ class PaperAutoEntryService:
             try:
                 gemini_result = await self.gemini_interpreter.analyze_market(snapshot)
             except Exception as exc:
+                provider_error_type = getattr(exc, "provider_error_type", None)
+                if not provider_error_type and exc.__cause__ is not None:
+                    provider_error_type = type(exc.__cause__).__name__
+                http_status_code = getattr(exc, "http_status_code", None)
+                failure_parts = [
+                    "gemini_primary_analysis_failed",
+                    type(exc).__name__,
+                ]
+                if provider_error_type:
+                    failure_parts.append(str(provider_error_type)[:80])
+                if (
+                    isinstance(http_status_code, int)
+                    and not isinstance(http_status_code, bool)
+                    and 100 <= http_status_code <= 599
+                ):
+                    failure_parts.append(f"http_{http_status_code}")
                 return PaperAutoEntryCycleResponse(
                     state="no_trade",
                     generated_at_ms=now_ms,
@@ -248,9 +264,7 @@ class PaperAutoEntryService:
                     analysis_order="gemini_then_python",
                     gemini_assessments=gemini_assessments,
                     python_validations=python_validations,
-                    rejection_reasons=[
-                        f"gemini_primary_analysis_failed:{type(exc).__name__}"
-                    ],
+                    rejection_reasons=[":".join(failure_parts)],
                 )
 
             assessment = {"pair": pair, **gemini_result.model_dump(mode="json")}

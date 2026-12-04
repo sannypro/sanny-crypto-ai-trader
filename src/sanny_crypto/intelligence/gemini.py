@@ -13,7 +13,49 @@ class GeminiNotConfiguredError(RuntimeError):
 
 
 class GeminiInterpretationError(RuntimeError):
-    """Raised when the provider fails or returns invalid structured output."""
+    """Raised when the provider fails or returns invalid structured output.
+
+    Only non-sensitive diagnostics are retained: provider exception type and,
+    when available, an HTTP status code. API response bodies and credentials
+    are deliberately excluded.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider_error_type: str | None = None,
+        http_status_code: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.provider_error_type = provider_error_type
+        self.http_status_code = http_status_code
+
+
+def _provider_error_metadata(exc: Exception) -> tuple[str, int | None]:
+    """Extract a safe error type and HTTP status without retaining provider payloads."""
+    status_code = None
+    for attribute in ("code", "status_code"):
+        value = getattr(exc, attribute, None)
+        if isinstance(value, bool) or value is None:
+            continue
+        try:
+            candidate = int(value)
+        except (TypeError, ValueError):
+            continue
+        if 100 <= candidate <= 599:
+            status_code = candidate
+            break
+    return type(exc).__name__, status_code
+
+
+def _wrap_provider_error(message: str, exc: Exception) -> GeminiInterpretationError:
+    provider_error_type, http_status_code = _provider_error_metadata(exc)
+    return GeminiInterpretationError(
+        message,
+        provider_error_type=provider_error_type,
+        http_status_code=http_status_code,
+    )
 
 
 class GeminiMarketInterpretation(BaseModel):
@@ -122,8 +164,9 @@ class GeminiMarketInterpreter:
         except GeminiNotConfiguredError:
             raise
         except Exception as exc:
-            raise GeminiInterpretationError(
-                "Gemini interpretation failed or returned invalid structured output."
+            raise _wrap_provider_error(
+                "Gemini interpretation failed or returned invalid structured output.",
+                exc,
             ) from exc
 
 
@@ -199,6 +242,7 @@ class GeminiMarketInterpreter:
         except GeminiInterpretationError:
             raise
         except Exception as exc:
-            raise GeminiInterpretationError(
-                "Gemini primary market analysis failed or returned invalid structured output."
+            raise _wrap_provider_error(
+                "Gemini primary market analysis failed or returned invalid structured output.",
+                exc,
             ) from exc

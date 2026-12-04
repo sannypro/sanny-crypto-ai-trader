@@ -5,6 +5,7 @@ from pydantic import SecretStr
 
 from sanny_crypto.intelligence.engine import MarketIntelligenceEngine
 from sanny_crypto.intelligence.gemini import (
+    GeminiInterpretationError,
     GeminiMarketInterpretation,
     GeminiPrimaryMarketAnalysis,
     GeminiMarketInterpreter,
@@ -146,5 +147,36 @@ async def test_gemini_primary_market_analysis_returns_structured_thesis_and_clos
 
     assert result.market_bias == "bullish"
     assert result.abstain is False
+    assert client.aio.closed is True
+    assert client.closed is True
+
+
+
+class _FakeProviderUnavailable(RuntimeError):
+    code = 503
+
+
+class _FailingPrimaryModels:
+    async def generate_content(self, *, model, contents, config):
+        raise _FakeProviderUnavailable("service unavailable; do not persist this message")
+
+
+@pytest.mark.asyncio
+async def test_gemini_primary_failure_retains_only_safe_provider_diagnostics():
+    client = _FakePrimaryClient()
+    client.aio.models = _FailingPrimaryModels()
+    interpreter = GeminiMarketInterpreter(
+        SecretStr("not-a-real-key"),
+        model="gemini-3.8-flash",
+        client_factory=lambda key: client,
+    )
+
+    with pytest.raises(GeminiInterpretationError) as caught:
+        await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    error = caught.value
+    assert error.provider_error_type == "_FakeProviderUnavailable"
+    assert error.http_status_code == 503
+    assert "service unavailable" not in str(error)
     assert client.aio.closed is True
     assert client.closed is True
