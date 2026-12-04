@@ -33,3 +33,8 @@ Make the Gemini-first paper decision path resilient to provider outages and stru
 5. Preserve `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, the JPY 100,000 virtual baseline, and the existing 3,600-second entry interval.
 
 A green unit-test run verifies the failover contract, not Google's live model availability or strategy profitability.
+
+
+## Phase 6.13.1 follow-on
+
+The private decision analytics now also report bounded primary-versus-fallback model usage from the same recent audit sample. CI #302 passed Ruff and all 237 tests. Details: [Phase 6.13.1 — Bounded Gemini model-usage analytics](PHASE_6_13_1_GEMINI_MODEL_USAGE_ANALYTICS.md). Live provider fallback use remains pending a naturally due hourly entry decision.
