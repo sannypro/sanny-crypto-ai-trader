@@ -23,25 +23,32 @@ This confirms reporting works. It does not show a profitable trade or a complete
 
 ## Gemini validation diagnostic improvement
 
-The first post-reporting paper cycle exposed a generic Gemini structured-output validation failure. The code now extracts only bounded Pydantic field paths and error-type codes from validation exceptions. These safe fields are appended to the NO TRADE reason, with no rejected input values, validation messages, raw response text, prompt, API key or credentials.
+Paper Run #20 exposed a Gemini structured-output `ValidationError`. Paper Run #21 then exposed a separate provider-side `ServerError` with HTTP 503 after the bounded retry. This confirms the recent failures are not a single root cause: one was response validation; the next was a transient Gemini service failure.
 
-The official Google Gen AI Python SDK documentation confirms Pydantic models are supported as `response_schema`; that does not establish the cause of this particular runtime validation failure. The precise failing field is pending the next paper-only runner cycle, which will emit the expanded diagnostic.
+The integration now:
+- Parses the response's JSON text directly with Pydantic instead of touching the SDK's `.parsed` accessor, so SDK-side parsed-property behavior cannot mask the actual validation path.
+- Retains only bounded Pydantic field paths and error-type codes on validation failures; rejected values, validation messages and raw response text are never persisted.
+- Applies a 90-second HTTP request timeout to both Gemini analysis paths.
+- Disables nested SDK retries for those clients; the application's existing one-retry policy remains the only explicit retry for transient 408/5xx failures. HTTP 429 is still not retried.
+
+Run #21's final reason was `GeminiInterpretationError:ServerError:http_503`, not a validation error. This points to Gemini service availability for that run; it does not prove the model/schema configuration is invalid. The next paper-only cycle will verify the timeout and parsing changes against the real provider.
 
 ## Verification
 
-- CI run #259 completed successfully.
+- CI run #269 completed successfully.
 - Ruff: all checks passed.
-- Pytest: 231 passed.
+- Pytest: 232 passed.
+- Paper Run #21 completed with `NO TRADE` because Gemini returned HTTP 503 after the bounded retry.
 - Supabase read-only verification after Paper Run #20:
   - RLS enabled on `paper_entry_decision_audits`.
   - SELECT denied to `anon`, `authenticated` and `PUBLIC`.
   - Initial and current paper cash: JPY 100,000.
   - Orders: 0; fills: 0; open positions: 0.
-  - One private decision audit exists, with state `no_trade`.
+  - Two private decision audits exist: one records the earlier validation failure, and one records the HTTP 503 failure.
 
 ## Still pending
 
-1. Run one more normal paper cycle after this diagnostic patch, preserving the one-hour entry gate and all risk checks.
-2. Inspect the new field-level NO TRADE reason and correct the actual schema/response issue only after identifying it.
+1. Run one normal paper cycle with the direct-JSON parsing and 90-second timeout patch.
+2. Confirm whether Gemini returns a valid structured response or a clear bounded error.
 3. Reconcile the new run's Summary with Supabase audit and ledger totals.
 4. Continue observation across naturally due hourly decisions. Never force a fill or use a test trade in the live paper account.
