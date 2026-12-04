@@ -5,8 +5,8 @@ import json
 import os
 import re
 import time
-from urllib.parse import quote
 from datetime import datetime, timedelta
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.engine import make_url
@@ -54,7 +54,7 @@ def database_target_diagnostics(database_url: str, expected_project_ref: str) ->
         "password_present": url.password is not None and url.password != "",
         "password_length": len(decoded_password),
         "password_contains_reserved_chars": any(
-            char in ":/?#[]@!        "password_present": url.password is not None and url.password != "",'()*+,;=% " for char in decoded_password
+            char in ":/?#[]@!$&'()*+,;=% " for char in decoded_password
         ),
         "password_reserved_chars_percent_encoded": (
             raw_password.lower() == canonical_encoded_password.lower()
