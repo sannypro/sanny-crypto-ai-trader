@@ -84,6 +84,9 @@ def _wrap_provider_error(message: str, exc: Exception) -> GeminiInterpretationEr
     )
 
 
+# Bound each Gemini HTTP request so a stalled socket cannot hold a paper cycle indefinitely.
+GEMINI_REQUEST_TIMEOUT_MS = 90_000
+
 _RETRYABLE_GEMINI_HTTP_STATUS_CODES = frozenset({408, 500, 502, 503, 504})
 
 
@@ -151,14 +154,17 @@ class GeminiMarketInterpreter:
             raise GeminiNotConfiguredError("GEMINI_API_KEY is not configured.")
 
         try:
+            from google.genai import types
+
             if self.client_factory is None:
                 from google import genai
 
-                client = genai.Client(api_key=secret)
+                client = genai.Client(
+                    api_key=secret,
+                    http_options=types.HttpOptions(timeout=GEMINI_REQUEST_TIMEOUT_MS),
+                )
             else:
                 client = self.client_factory(secret)
-
-            from google.genai import types
 
             prompt = (
                 "You are a cautious market-data explainer. Explain only the supplied "
@@ -223,8 +229,6 @@ class GeminiMarketInterpreter:
             if len(snapshot_json) > 60_000:
                 raise ValueError("Market snapshot exceeds the configured input bound.")
 
-            from google.genai import types
-
             prompt = (
                 "You are the PRIMARY market analyst in a two-stage crypto spot research system. "
                 "Analyze the supplied raw market snapshot before a separate Python rules engine "
@@ -248,7 +252,10 @@ class GeminiMarketInterpreter:
                     if self.client_factory is None:
                         from google import genai
 
-                        client = genai.Client(api_key=secret)
+                        client = genai.Client(
+                            api_key=secret,
+                            http_options=types.HttpOptions(timeout=GEMINI_REQUEST_TIMEOUT_MS),
+                        )
                     else:
                         client = self.client_factory(secret)
 
