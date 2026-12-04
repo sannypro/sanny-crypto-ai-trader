@@ -174,6 +174,7 @@ class PaperExecutionOutcome(BaseModel):
 class PaperAutoEntryCycleResponse(BaseModel):
     state: Literal["disabled", "no_eligible_candidates", "no_trade", "blocked", "filled", "already_processed"]
     generated_at_ms: int
+    decision_audit_id: str | None = None
     scanner_eligible_pairs: int = 0
     pairs_evaluated: int = 0
     selected_pair: str | None = None
