@@ -39,3 +39,14 @@ Gemini output cannot place an order or override Python, walk-forward, microstruc
 ## Validation and deployment
 
 This branch is research implementation only. Passing CI verifies deterministic code/tests, not profitability. Before production adoption, compare each family using Bitbank historical data and untouched walk-forward folds, then conduct paper-forward observation and review false-positive behavior. No change to production/main is implied by this branch.
+
+
+## Phase 6.15 follow-on — complete Bitbank JPY universe review
+
+The autonomous entry path now considers every scanner-eligible Bitbank JPY spot pair, rather than slicing the ranked list to the first three. The configured research capacity is up to 200 pairs. The scanner's returned candidate set must cover the full JPY catalogue; if the catalogue is truncated or the eligible count exceeds configured capacity, the cycle fails closed and creates no entry rather than buying from a partial comparison.
+
+Each eligible pair receives the same sequential Gemini context review and deterministic Python strategy review. Every Python-approved pair is then passed to the cross-pair walk-forward selector. Only the single selected pair/strategy can reach the existing fresh-data, news, order-book, fee/slippage and portfolio-risk rechecks. If nothing qualifies, the correct result remains no trade.
+
+Open-position monitoring is a separate, faster process already present in this codebase: while the Render worker is running, the leased scheduler calls the paper position manager every 15 seconds. It marks each open position from the current Bitbank ticker, updates the high-watermark/trailing stop, and simulates a reduce-only paper SELL when the persisted stop, trailing stop or take-profit condition is reached. It does not run a new Gemini request for every 15-second mark; new-market research remains on its separate entry-decision cadence. Missing/stale ticker or unusable order-book data blocks a simulated exit and is recorded as such rather than fabricating a fill.
+
+This improves universe coverage and keeps held assets under frequent rule-based monitoring; it cannot guarantee exits before a loss. Fast gaps, API delays, exchange restrictions, stale data, spread and slippage can still cause a simulated exit below entry or block the exit. Everything remains paper-only and the branch is not a production deployment.
