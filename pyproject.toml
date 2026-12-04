@@ -29,6 +29,10 @@ dev = [
   "ruff>=0.6,<1.0",
 ]
 
+# Poetry's installer needs the explicit src-layout package mapping.
+[tool.poetry]
+packages = [{ include = "sanny_crypto", from = "src" }]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
