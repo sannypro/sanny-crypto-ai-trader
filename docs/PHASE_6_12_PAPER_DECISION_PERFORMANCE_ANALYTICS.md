@@ -2,7 +2,7 @@
 
 ## Status
 
-Phase 6.12.1 baseline verification, Phase 6.12.2 ledger-derived performance regression coverage, Phase 6.12.3 private decision-to-fill attribution, and Phase 6.12.4 private decision analytics aggregation are complete. Phase 6.12 remains in progress for final verification and forward observation.
+Phase 6.12.1 baseline verification, Phase 6.12.2 ledger-derived performance regression coverage, Phase 6.12.3 private decision-to-fill attribution, and Phase 6.12.4 private decision analytics aggregation are complete. Phases 6.12.5–6.12.6 reporting and Gemini fallback implementation are deployed with CI coverage; live fallback verification, PostgreSQL reconciliation and naturally due hourly forward observation remain pending.
 
 ## Goals
 
@@ -61,3 +61,19 @@ Phase 6.12.1 baseline verification, Phase 6.12.2 ledger-derived performance regr
 ## Exit criteria
 
 Phase 6.12 is complete only when analytics reconcile to the paper ledger, decision attribution is bounded and private, all automated tests pass, PostgreSQL access controls are verified, and the report explicitly distinguishes realized from unrealized performance. Profitability is not an exit criterion; it must be demonstrated by a sufficiently long, out-of-sample paper-forward record.
+
+
+### 6.12.6 — Gemini Flash-Lite failover and auditable model selection (implementation in progress)
+- Added a configurable `GEMINI_FALLBACK_MODEL` defaulting to `gemini-3.5-flash-lite` for primary provider or structured-output failures.
+- Persisted bounded `model_used` and `fallback_used` metadata in the existing private JSON audit; unapproved response fields are still discarded.
+- Extended the run Summary to show the last persisted model/fallback state even when the scheduler's one-hour entry gate skips a new decision.
+- CI #280 passed Ruff and 234 tests; CI #286 passed Ruff and 235 tests. CI #289 is verifying the latest Summary read path.
+- Paper Run #23 confirms the hourly gate was preserved and the paper ledger remained at JPY 100,000 with no orders/fills/open positions. A naturally due decision is still required to verify real API fallback behavior.
+
+## Next stage after 6.12 exit criteria
+
+### Phase 6.13 — Controlled paper-forward evidence and model reliability review
+- Collect naturally due hourly paper decisions without forcing orders or changing the cadence.
+- Reconcile primary/fallback model outcomes, error classes, decision audits, NO TRADE reasons and ledger totals.
+- Review strategy and model reliability only over a sufficiently large out-of-sample paper-forward sample; a single fallback success or trade is not evidence of profitability.
+- Keep model commentary descriptive and retain all deterministic Python, walk-forward, news, microstructure and portfolio-risk gates.
