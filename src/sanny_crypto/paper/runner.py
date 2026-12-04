@@ -111,6 +111,9 @@ async def _refresh_market_data(application, *, now_ms: int) -> dict:
     results = []
     for candidate in eligible:
         pair = candidate.pair.lower()
+        print(json.dumps({
+            "event": "market_data_candidate_started", "pair": pair,
+        }), flush=True)
         interval_results = {}
         for interval in ("1min", "5min", "15min"):
             try:
@@ -217,7 +220,7 @@ async def run_paper_cycle() -> int:
     print(json.dumps({
         "event": "database_connection_target_diagnostic",
         "target": database_target_diagnostics(settings.database_url, expected_ref),
-    }, ensure_ascii=False))
+    }, ensure_ascii=False), flush=True)
 
     async with app.router.lifespan_context(app):
         settings = app.state.settings
@@ -225,17 +228,26 @@ async def run_paper_cycle() -> int:
 
         now_ms = int(time.time() * 1000)
         news_summary = {"state": "error"}
+        print(json.dumps({"event": "news_refresh_started"}), flush=True)
         try:
             news = await app.state.news_intelligence_service.refresh()
             news_summary = news.model_dump(mode="json")
         except Exception as exc:
             news_summary = {"state": "error", "error_type": type(exc).__name__}
+        print(json.dumps({
+            "event": "news_refresh_completed", "summary": news_summary,
+        }, ensure_ascii=False), flush=True)
 
+        print(json.dumps({"event": "market_data_refresh_started"}), flush=True)
         market_summary = await _refresh_market_data(app, now_ms=now_ms)
+        print(json.dumps({
+            "event": "market_data_refresh_completed", "summary": market_summary,
+        }, ensure_ascii=False), flush=True)
         scheduler = app.state.paper_position_scheduler
         if not scheduler.enabled:
             raise RuntimeError("Paper scheduler is disabled by configuration.")
 
+        print(json.dumps({"event": "paper_scheduler_run_started"}), flush=True)
         ran = await scheduler.run_once(now_ms=int(time.time() * 1000))
         status = await scheduler.status()
         output = {
