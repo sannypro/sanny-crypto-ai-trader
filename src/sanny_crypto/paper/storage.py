@@ -38,6 +38,7 @@ from sanny_crypto.paper.models import (
 )
 
 DEFAULT_PAPER_ACCOUNT_ID = "default"
+STALE_SCHEDULER_JOB_TIMEOUT_MS = 30 * 60 * 1000
 AMOUNT = Numeric(38, 18)
 
 metadata = MetaData()
@@ -562,7 +563,19 @@ class SQLAlchemyPaperLedgerRepository:
                 ).with_for_update()
             )).mappings().one()
             last_started = int(row["last_started_at_ms"] or 0)
-            if now_ms < last_started or now_ms - last_started < interval_ms:
+            last_completed = row["last_completed_at_ms"]
+            was_started_after_last_completion = (
+                last_completed is None or int(last_completed) < last_started
+            )
+            abandoned = (
+                row["last_state"] == "running"
+                and was_started_after_last_completion
+                and now_ms >= last_started
+                and now_ms - last_started >= STALE_SCHEDULER_JOB_TIMEOUT_MS
+            )
+            if now_ms < last_started or (
+                now_ms - last_started < interval_ms and not abandoned
+            ):
                 return False
             result = await connection.execute(
                 update(paper_scheduler_jobs).where(
@@ -571,7 +584,10 @@ class SQLAlchemyPaperLedgerRepository:
                 ).values(
                     last_started_at_ms=now_ms,
                     last_state="running",
-                    last_error=None,
+                    last_error=(
+                        "reclaimed abandoned running job after stale timeout"
+                        if abandoned else None
+                    ),
                 )
             )
         return result.rowcount == 1
