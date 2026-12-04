@@ -29,8 +29,8 @@ class PaperAutoEntryService:
         enabled: bool = True,
         audit_repository=None,
     ) -> None:
-        if not 1 <= max_pairs <= 3:
-            raise ValueError("Autonomous selector may evaluate between one and three pairs.")
+        if not 1 <= max_pairs <= 200:
+            raise ValueError("Autonomous selector research capacity must be between one and 200 pairs.")
         if not 9600 <= candle_limit <= 12000:
             raise ValueError("Autonomous selector candle limit must be between 9,600 and 12,000.")
         if entry_interval_seconds < 600:
@@ -229,7 +229,29 @@ class PaperAutoEntryService:
         eligible = [
             item for item in scan.candidates
             if item.state == "eligible"
-        ][:self.max_pairs]
+        ]
+        # Do not silently trade from a partial universe. The scanner currently returns
+        # at most 200 rows; if the exchange catalogue is larger, expand the scanner
+        # limit before enabling entries for that larger catalogue.
+        scanned_universe_count = getattr(scan, "universe_count", len(scan.candidates))
+        if scanned_universe_count > len(scan.candidates):
+            return PaperAutoEntryCycleResponse(
+                state="no_trade",
+                generated_at_ms=now_ms,
+                scanner_eligible_pairs=scan.eligible_count,
+                rejection_reasons=["scanner_universe_truncated_all_pairs_not_researched"],
+            )
+        # Likewise, never choose from a partial eligible list when deployment capacity
+        # is configured below the number of eligible pairs.
+        if len(eligible) > self.max_pairs:
+            return PaperAutoEntryCycleResponse(
+                state="no_trade",
+                generated_at_ms=now_ms,
+                scanner_eligible_pairs=scan.eligible_count,
+                rejection_reasons=[
+                    f"eligible_universe_exceeds_research_capacity:{len(eligible)}:{self.max_pairs}"
+                ],
+            )
         if not eligible:
             return PaperAutoEntryCycleResponse(
                 state="no_eligible_candidates",
