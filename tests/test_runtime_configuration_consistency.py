@@ -1,0 +1,28 @@
+from pathlib import Path
+
+from sanny_crypto.config import Settings
+
+
+ROOT = Path(__file__).parents[1]
+
+
+def test_default_and_paper_runner_research_capacity_stay_aligned():
+    settings = Settings(_env_file=None)
+    workflow = (ROOT / ".github" / "workflows" / "crypto-paper-scheduler.yml").read_text(
+        encoding="utf-8"
+    )
+    env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
+
+    assert settings.paper_auto_entry_max_pairs == 200
+    assert 'PAPER_AUTO_ENTRY_MAX_PAIRS: "200"' in workflow
+    assert "PAPER_AUTO_ENTRY_MAX_PAIRS=200" in env_example
+    assert 'PAPER_AUTO_ENTRY_MAX_PAIRS: "3"' not in workflow
+
+
+def test_scheduler_status_running_means_loop_or_management_pass_is_active():
+    scheduler = (ROOT / "src" / "sanny_crypto" / "paper" / "scheduler.py").read_text(
+        encoding="utf-8"
+    )
+    assert "self._running = True" in scheduler
+    assert "self._pass_active = True" in scheduler
+    assert "running=self._running or self._pass_active" in scheduler
