@@ -58,3 +58,22 @@ def test_database_diagnostics_flag_wrong_direct_host():
         "zseotgdiktzgidbuncjt",
     )
     assert result["host_matches_expected_project"] is False
+
+
+def test_database_diagnostics_check_reserved_password_encoding_without_outputting_password():
+    result = database_target_diagnostics(
+        "postgresql://postgres.zseotgdiktzgidbuncjt:p%40ss%3Fword@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres",
+        "zseotgdiktzgidbuncjt",
+    )
+    assert result["password_contains_reserved_chars"] is True
+    assert result["password_reserved_chars_percent_encoded"] is True
+    assert "p@ss?word" not in str(result)
+
+
+def test_database_diagnostics_detect_unencoded_reserved_password_character():
+    result = database_target_diagnostics(
+        "postgresql://postgres.zseotgdiktzgidbuncjt:plainword@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres",
+        "zseotgdiktzgidbuncjt",
+    )
+    assert result["password_contains_reserved_chars"] is False
+    assert result["password_reserved_chars_percent_encoded"] is True
