@@ -72,8 +72,8 @@ def test_database_diagnostics_check_reserved_password_encoding_without_outputtin
 
 def test_database_diagnostics_detect_unencoded_reserved_password_character():
     result = database_target_diagnostics(
-        "postgresql://postgres.zseotgdiktzgidbuncjt:plainword@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres",
+        "postgresql://postgres.zseotgdiktzgidbuncjt:p$ssword@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres",
         "zseotgdiktzgidbuncjt",
     )
-    assert result["password_contains_reserved_chars"] is False
-    assert result["password_reserved_chars_percent_encoded"] is True
+    assert result["password_contains_reserved_chars"] is True
+    assert result["password_reserved_chars_percent_encoded"] is False
