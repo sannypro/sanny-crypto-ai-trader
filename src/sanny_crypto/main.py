@@ -32,6 +32,7 @@ from sanny_crypto.exchange.bitbank.client import BitbankPublicClient
 from sanny_crypto.intelligence.gemini import GeminiMarketInterpreter
 from sanny_crypto.intelligence.service import MarketIntelligenceService
 from sanny_crypto.market_data.processor import MarketDataProcessor
+from sanny_crypto.market_data.candle_refresh import run_candle_refresh_worker
 from sanny_crypto.market_data.storage import SQLAlchemyMarketEventRepository
 from sanny_crypto.market_data.stream_worker import BitbankStreamIngestor
 from sanny_crypto.microstructure.engine import OrderBookMicrostructureEngine
@@ -228,7 +229,7 @@ async def lifespan(application: FastAPI):
         "Startup preflight: database_backend=%s trading_mode=%s live_trading_enabled=%s "
         "gemini_api_key_configured=%s paper_dashboard_token_configured=%s "
         "paper_auto_entry_enabled=%s paper_position_scheduler_enabled=%s "
-        "market_data_stream_enabled=%s",
+        "market_data_stream_enabled=%s market_data_candle_refresh_enabled=%s",
         repository.engine.dialect.name,
         settings.trading_mode,
         settings.live_trading_enabled,
@@ -237,6 +238,7 @@ async def lifespan(application: FastAPI):
         paper_auto_entry_enabled,
         paper_scheduler_enabled,
         settings.market_data_stream_enabled,
+        settings.market_data_candle_refresh_enabled,
     )
     application.state.paper_position_scheduler = PaperPositionScheduler(
         paper_ledger_repository=paper_repository,
@@ -264,9 +266,29 @@ async def lifespan(application: FastAPI):
         stream_task = asyncio.create_task(worker.run(pairs), name="bitbank-public-market-stream")
     else:
         application.state.bitbank_stream_worker = None
+    candle_refresh_stop_event = asyncio.Event()
+    candle_refresh_task = None
+    if settings.market_data_candle_refresh_enabled:
+        refresh_pairs = [
+            pair.strip() for pair in settings.market_data_pairs.split(",") if pair.strip()
+        ]
+        candle_refresh_task = asyncio.create_task(
+            run_candle_refresh_worker(
+                client,
+                processor,
+                refresh_pairs,
+                stop_event=candle_refresh_stop_event,
+                interval_seconds=settings.market_data_candle_refresh_interval_seconds,
+                lookback_seconds=settings.market_data_candle_refresh_lookback_seconds,
+            ),
+            name="bitbank-recent-candle-refresh",
+        )
     try:
         yield
     finally:
+        if candle_refresh_task is not None:
+            candle_refresh_stop_event.set()
+            await candle_refresh_task
         if scheduler_task is not None:
             scheduler_stop_event.set()
             await scheduler_task
