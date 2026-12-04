@@ -216,6 +216,28 @@ class PaperAutoEntryService:
                 continue
             try:
                 snapshot = await self._build_market_snapshot(pair, ticker, now_ms=now_ms)
+            except LookupError as exc:
+                # Missing closed history is specific to this pair. Skip it and
+                # continue evaluating other scanner-eligible markets.
+                rejections.append(
+                    f"market_snapshot_unavailable:{pair}:{str(exc)[:160]}"
+                )
+                continue
+            except Exception as exc:
+                return PaperAutoEntryCycleResponse(
+                    state="no_trade",
+                    generated_at_ms=now_ms,
+                    scanner_eligible_pairs=scan.eligible_count,
+                    pairs_evaluated=len(gemini_assessments),
+                    analysis_order="gemini_then_python",
+                    gemini_assessments=gemini_assessments,
+                    python_validations=python_validations,
+                    rejection_reasons=[
+                        f"market_snapshot_build_failed:{pair}:{type(exc).__name__}"
+                    ],
+                )
+
+            try:
                 gemini_result = await self.gemini_interpreter.analyze_market(snapshot)
             except Exception as exc:
                 return PaperAutoEntryCycleResponse(
