@@ -1,5 +1,6 @@
 """Rate-limited, bounded Bitbank historical-candle backfill."""
 import asyncio
+import json
 from datetime import date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -122,6 +123,16 @@ class HistoricalCandleBackfill:
                         error_type=type(exc).__name__,
                         message=str(exc)[:240],
                     ))
+            print(json.dumps({
+                "event": "historical_backfill_day_completed",
+                "pair": normalized_pair,
+                "date": date_text,
+                "requests_attempted": requests_attempted,
+                "candles_received": candles_received,
+                "accepted": totals.accepted,
+                "duplicates": totals.duplicates,
+                "failures": len(failures),
+            }), flush=True)
 
         quality_rejections = totals.stale + totals.out_of_order + totals.future_timestamp
         if (
