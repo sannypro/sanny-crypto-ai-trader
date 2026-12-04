@@ -7,7 +7,7 @@ Run the existing Gemini-first autonomous paper-entry and position-management ser
 ## Runtime and safety
 
 - Workflow: `.github/workflows/crypto-paper-scheduler.yml`.
-- Runs every 15 minutes (UTC) and supports manual `workflow_dispatch`.
+- Runs on a `*/5` minute UTC schedule (best-effort) and supports manual `workflow_dispatch`.
 - Position management runs once per workflow execution. GitHub schedule delivery can be delayed; this is not a real-time or continuous stop-monitoring service.
 - Autonomous paper entry remains limited to once per hour by the persisted scheduler job record.
 - `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`; the runner rejects non-PostgreSQL storage and live mode.
@@ -39,4 +39,4 @@ Historical backfill uses public market data only and is repeatable because candl
 
 The workflow prints a sanitized JSON summary containing news refresh, candle refresh/backfill, history readiness, position management, Gemini-first auto-entry results and scheduler status. It never prints environment variable values.
 
-GitHub Actions is a best-effort scheduled runner, not an always-on worker: a 15-minute cron may be delayed. It is suitable for paper validation only. Do not use it as the sole execution or exit manager for live funds.
+GitHub Actions is a best-effort scheduled runner, not an always-on worker: the five-minute cron may be delayed or skipped by GitHub Actions scheduling. It is suitable for paper validation only. Do not use it as the sole execution or exit manager for live funds.
