@@ -58,6 +58,21 @@ class MultiProviderMarketInterpreter:
         # Preserve the existing Gemini explanation API for non-scheduler callers.
         return getattr(self.gemini_interpreter, name)
 
+    @property
+    def is_configured(self) -> bool:
+        return bool(
+            self.gemini_interpreter.is_configured
+            or _secret(self.groq_api_key)
+            or _secret(self.openrouter_api_key)
+        )
+
+    @staticmethod
+    def _http_status(exc: Exception) -> int | None:
+        status = self._http_status(exc)
+        if status is None:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+        return status if isinstance(status, int) and not isinstance(status, bool) else None
+
     async def _openai_compatible_analysis(
         self,
         *,
