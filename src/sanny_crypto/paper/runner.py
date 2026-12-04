@@ -11,21 +11,22 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.engine import make_url
 
+from sanny_crypto.selection.coverage import REQUIRED_COUNTS, SelectionDataReadiness
+
 
 BACKFILL_TASK_RETRY_INTERVAL_MS = 15 * 60 * 1000
 BACKFILL_TASK_STALE_TIMEOUT_MS = 5 * 60 * 1000
 BACKFILL_LOOKBACK_DAYS = 9
 BACKFILL_TASKS_PER_CYCLE = 18
 BACKFILL_INTERVALS = ("1min", "5min", "15min")
-MINIMUM_FRAME_COUNTS = {"1min": 9_600, "5min": 1_800, "15min": 600}
+MINIMUM_FRAME_COUNTS = dict(REQUIRED_COUNTS)
 
 
-def has_walk_forward_history(frames: dict) -> bool:
-    """Require enough closed history for the walk-forward selector."""
-    return all(
-        len(frames.get(interval, [])) >= minimum
-        for interval, minimum in MINIMUM_FRAME_COUNTS.items()
-    )
+def has_walk_forward_history(pair: str, frames: dict, *, now_ms: int) -> bool:
+    """Use the selector's complete readiness gate, not candle counts alone."""
+    return SelectionDataReadiness().evaluate(
+        pair, frames, now_ms=now_ms
+    ).eligible_for_walk_forward
 
 
 def build_backfill_tasks(pairs: list[str], *, today, lookback_days: int = BACKFILL_LOOKBACK_DAYS):
@@ -325,7 +326,7 @@ async def _refresh_market_data(application, *, now_ms: int) -> dict:
             limit=settings.paper_auto_entry_candle_limit,
             now_ms=now_ms,
         )
-        if not has_walk_forward_history(frames):
+        if not has_walk_forward_history(pair, frames, now_ms=now_ms):
             backfill_pairs.append(pair)
 
     tasks = build_backfill_tasks(backfill_pairs, today=today)
@@ -341,31 +342,35 @@ async def _refresh_market_data(application, *, now_ms: int) -> dict:
     results = []
     for candidate in eligible:
         pair = candidate.pair.lower()
+        readiness_checked_at_ms = int(time.time() * 1000)
         frames = await application.state.backtest_service.load_frames(
             pair,
             limit=settings.paper_auto_entry_candle_limit,
-            now_ms=int(time.time() * 1000),
+            now_ms=readiness_checked_at_ms,
         )
         history = {
             interval: len(frames.get(interval, []))
             for interval in BACKFILL_INTERVALS
         }
+        walk_forward_ready = has_walk_forward_history(
+            pair, frames, now_ms=readiness_checked_at_ms
+        )
         pair_backfill = backfill_summary["per_pair"].get(pair)
         if pair_backfill is None:
-            backfill_result = {"state": "not_required"}
+            backfill_result = {
+                "state": "not_required" if walk_forward_ready else "in_progress"
+            }
         else:
             backfill_result = {
-                "state": (
-                    "ready" if has_walk_forward_history(frames)
-                    else "in_progress"
-                ),
+                "state": "ready" if walk_forward_ready else "in_progress",
                 **pair_backfill,
             }
         results.append({
             "pair": pair,
             "current_day_candles": current_day_results[pair],
             "closed_history_counts": history,
-            "walk_forward_history_ready": has_walk_forward_history(frames),
+            "walk_forward_history_ready": walk_forward_ready,
+            "walk_forward_readiness_checked_at_ms": readiness_checked_at_ms,
             "historical_backfill": backfill_result,
         })
 
