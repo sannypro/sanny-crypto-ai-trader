@@ -2,7 +2,7 @@
 
 ## Status
 
-Planning baseline committed before implementation. Phase 6.11 added bounded private auto-entry decision audits. The next phase turns the existing private evidence and paper ledger into a repeatable evaluation process without exposing private audit data through the unauthenticated public API.
+Phase 6.12.1 baseline verification and Phase 6.12.2 ledger-derived performance regression coverage are complete. Phase 6.11 added bounded private auto-entry decision audits. Phase 6.12 remains in progress: the remaining work adds private decision-to-fill attribution and bounded decision analytics without exposing private audit data through the unauthenticated public API.
 
 ## Goals
 
@@ -20,10 +20,11 @@ Planning baseline committed before implementation. Phase 6.11 added bounded priv
 - Capture a baseline of account cash, positions, orders, fills, decision audits, and scheduler state.
 - Confirm that missing audit rows before the next due cycle are expected.
 
-### 6.12.2 — Ledger-derived performance consistency
-- Review existing /paper/performance calculations against ledger entries and realized exits.
-- Add regression tests for fee-inclusive P&L, partial exits, open-position marks, zero trades, and unavailable/stale marks.
-- Ensure report labels distinguish SELL-fill statistics from completed round trips.
+### 6.12.2 — Ledger-derived performance consistency (verified 2026-12-04)
+- Reviewed existing /paper/performance calculations against ledger entries and realized exits.
+- Added regression tests for fee-inclusive P&L, partial exits, realized losses, open-position marks, zero trades, and unavailable/stale marks.
+- Confirmed report labels distinguish SELL-fill statistics from completed round trips.
+- GitHub Actions CI run #238 passed Ruff and all 222 tests. See [Phase 6.12.2 verification](PHASE_6_12_2_LEDGER_RECONCILIATION_TESTS.md).
 
 ### 6.12.3 — Private decision-to-fill attribution
 - Persist only stable internal references needed to associate an entry decision with its paper order.
