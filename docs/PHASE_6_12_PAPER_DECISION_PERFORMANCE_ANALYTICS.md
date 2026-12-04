@@ -67,7 +67,7 @@ Phase 6.12 is complete only when analytics reconcile to the paper ledger, decisi
 - Added a configurable `GEMINI_FALLBACK_MODEL` defaulting to `gemini-3.5-flash-lite` for primary provider or structured-output failures.
 - Persisted bounded `model_used` and `fallback_used` metadata in the existing private JSON audit; unapproved response fields are still discarded.
 - Extended the run Summary to show the last persisted model/fallback state even when the scheduler's one-hour entry gate skips a new decision.
-- CI #280 passed Ruff and 234 tests; CI #286 passed Ruff and 235 tests. CI #289 is verifying the latest Summary read path.
+- CI #280 passed Ruff and 234 tests; CI #286 passed Ruff and 235 tests. CI #289 passed Ruff and 235 tests for the Summary read path; CI #293 also passed Ruff and 235 tests after documentation updates.
 - Paper Run #23 confirms the hourly gate was preserved and the paper ledger remained at JPY 100,000 with no orders/fills/open positions. A naturally due decision is still required to verify real API fallback behavior.
 
 ## Next stage after 6.12 exit criteria
