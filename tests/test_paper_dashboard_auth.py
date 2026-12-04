@@ -84,3 +84,12 @@ def test_dashboard_login_fails_closed_when_password_is_not_configured():
         json={"password": "any-password"},
     )
     assert login.status_code == 503
+
+
+def test_all_paper_account_read_apis_require_dashboard_login():
+    client = make_client()
+
+    assert client.get("/api/v1/paper/activity").status_code == 401
+    assert client.get("/api/v1/paper/portfolio").status_code == 401
+    assert client.get("/api/v1/paper/scheduler").status_code == 401
+    assert client.get("/api/v1/paper/performance").status_code == 401
