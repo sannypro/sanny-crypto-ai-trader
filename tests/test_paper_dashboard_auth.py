@@ -2,12 +2,15 @@ from types import SimpleNamespace
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from sanny_crypto.api.paper import router
 
 
 class FakePaperRepository:
+    def __init__(self):
+        self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+
     async def list_recent_auto_entry_decisions(self, *, limit):
         return []
 
@@ -15,80 +18,59 @@ class FakePaperRepository:
         return {"local_date": "2026-12-05", "today": {"total_decisions": 0}}
 
 
-def make_client(password="a-long-test-dashboard-password"):
+def make_client():
     app = FastAPI()
-    app.state.settings = SimpleNamespace(
-        paper_dashboard_token=SecretStr(password) if password else None,
-        default_timezone="Asia/Tokyo",
-    )
-    app.state.paper_ledger_repository = FakePaperRepository()
+    repository = FakePaperRepository()
+    app.state.settings = SimpleNamespace(default_timezone="Asia/Tokyo")
+    app.state.paper_ledger_repository = repository
     app.include_router(router, prefix="/api/v1")
     return TestClient(app, base_url="https://testserver")
 
 
-def test_dashboard_login_sets_secure_http_only_session_and_activity_accepts_it():
+def create_password(client, password="a-long-test-dashboard-password"):
+    return client.post("/api/v1/paper/auth/setup", json={"password": password})
+
+
+def test_first_time_setup_creates_password_and_secure_session():
     client = make_client()
-
-    login = client.post(
-        "/api/v1/paper/auth/login",
-        json={"password": "a-long-test-dashboard-password"},
-    )
-
-    assert login.status_code == 200
-    assert login.json() == {"authenticated": True}
-    set_cookie = login.headers["set-cookie"].lower()
-    assert "paper_dashboard_session=" in set_cookie
-    assert "httponly" in set_cookie
-    assert "secure" in set_cookie
-    assert "samesite=strict" in set_cookie
-    assert "max-age=604800" in set_cookie
-
-    # The cookie survives a normal page/API refresh without resubmitting the password.
-    activity = client.get("/api/v1/paper/activity?limit=1")
-    assert activity.status_code == 200
-    assert activity.json()["decisions"] == []
-
-
-def test_dashboard_rejects_wrong_password_and_requires_login():
-    client = make_client()
-
-    login = client.post(
-        "/api/v1/paper/auth/login",
-        json={"password": "incorrect-password"},
-    )
-    assert login.status_code == 401
-
-    activity = client.get("/api/v1/paper/activity?limit=1")
-    assert activity.status_code == 401
-
-
-def test_dashboard_logout_clears_session_cookie():
-    client = make_client()
-    client.post(
-        "/api/v1/paper/auth/login",
-        json={"password": "a-long-test-dashboard-password"},
-    )
+    assert client.get("/api/v1/paper/auth/status").json() == {"setup_required": True}
+    setup = create_password(client)
+    assert setup.status_code == 200
+    assert setup.json() == {"authenticated": True, "password_created": True}
+    cookie = setup.headers["set-cookie"].lower()
+    assert "paper_dashboard_session=" in cookie
+    assert "httponly" in cookie and "secure" in cookie and "samesite=strict" in cookie
+    assert client.get("/api/v1/paper/auth/status").json() == {"setup_required": False}
     assert client.get("/api/v1/paper/activity?limit=1").status_code == 200
 
-    logout = client.post("/api/v1/paper/auth/logout")
-    assert logout.status_code == 200
-    assert logout.json() == {"authenticated": False}
-    assert client.get("/api/v1/paper/activity?limit=1").status_code == 401
 
-
-def test_dashboard_login_fails_closed_when_password_is_not_configured():
-    client = make_client(password="")
-
-    login = client.post(
-        "/api/v1/paper/auth/login",
-        json={"password": "any-password"},
-    )
-    assert login.status_code == 503
-
-
-def test_all_paper_account_read_apis_require_dashboard_login():
+def test_password_setup_is_one_time_and_password_must_be_long_enough():
     client = make_client()
+    assert client.post("/api/v1/paper/auth/setup", json={"password": "short"}).status_code == 422
+    assert create_password(client).status_code == 200
+    second = create_password(client, "another-long-test-password")
+    assert second.status_code == 409
 
+
+def test_login_accepts_user_created_password_and_rejects_wrong_password():
+    client = make_client()
+    create_password(client)
+    client.post("/api/v1/paper/auth/logout")
+    wrong = client.post("/api/v1/paper/auth/login", json={"password": "incorrect-password"})
+    assert wrong.status_code == 401
+    correct = client.post(
+        "/api/v1/paper/auth/login",
+        json={"password": "a-long-test-dashboard-password"},
+    )
+    assert correct.status_code == 200
+    assert client.get("/api/v1/paper/activity?limit=1").status_code == 200
+
+
+def test_logout_clears_session_and_private_apis_require_login():
+    client = make_client()
+    create_password(client)
+    assert client.get("/api/v1/paper/activity").status_code == 200
+    client.post("/api/v1/paper/auth/logout")
     assert client.get("/api/v1/paper/activity").status_code == 401
     assert client.get("/api/v1/paper/portfolio").status_code == 401
     assert client.get("/api/v1/paper/scheduler").status_code == 401
