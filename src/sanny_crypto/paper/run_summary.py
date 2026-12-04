@@ -71,6 +71,10 @@ def render_paper_run_summary(snapshot: dict, *, timezone_name: str = "Asia/Tokyo
     portfolio = snapshot.get("paper_portfolio") or {}
     account = portfolio.get("account") or {}
     auto_entry = snapshot.get("auto_entry") or {}
+    latest_audits = snapshot.get("latest_decision_audit") or []
+    latest_audit = latest_audits[0] if latest_audits else {}
+    latest_gemini_items = latest_audit.get("gemini_assessments_json") or []
+    latest_gemini = latest_gemini_items[0] if latest_gemini_items else {}
     market = snapshot.get("market_data_refresh") or {}
     position_management = snapshot.get("position_management") or {}
 
@@ -165,6 +169,22 @@ def render_paper_run_summary(snapshot: dict, *, timezone_name: str = "Asia/Tokyo
             f"Note: rejection reasons cover only {all_time.get('rejection_reason_sampled_decisions', 0)} "
             f"of {all_time.get('total_decisions', 0)} all-time decisions (bounded sample).",
         ])
+
+    lines.extend([
+        "",
+        "## Latest persisted decision audit",
+        "",
+        _table(
+            ["Metric", "Value"],
+            [
+                ["Decision time", _timestamp(latest_audit.get("generated_at_ms"), timezone_name)],
+                ["Decision state", latest_audit.get("state")],
+                ["Pair", latest_gemini.get("pair")],
+                ["Model used", latest_gemini.get("model_used")],
+                ["Fallback used", latest_gemini.get("fallback_used")],
+            ],
+        ),
+    ])
 
     lines.extend(["", "### Gemini first-stage market view", ""])
     gemini_rows = []
