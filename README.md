@@ -174,6 +174,13 @@ The next milestone is controlled paper-forward evidence: verify fallback on a na
 
 The paper report now includes bounded recent counts of Gemini model assessments, decisions with primary-model output, decisions that used the configured fallback, and the fallback decision rate. These metrics are derived from the private decision-audit sample (maximum 500 rows per period) and expose a completeness flag. When no successful model metadata exists, fallback rate is undefined rather than reported as 0%. They are descriptive operational metrics only; they do not forecast returns or bypass trading gates.
 
+## Recent closed-candle refresh
+
+Set `MARKET_DATA_CANDLE_REFRESH_ENABLED=true` to periodically fetch the current day's public Bitbank candles for configured JPY pairs (1m, 5m and 15m). Each pass ingests only fully closed candles in the configured lookback window (default four hours), with bounded request spacing and stable event-ID deduplication. This fills short market-data gaps; it does not fabricate candles or create orders. Keep the setting enabled alongside the public transaction stream for paper-forward data readiness.
+
+Configuration: `MARKET_DATA_CANDLE_REFRESH_INTERVAL_SECONDS=60` and `MARKET_DATA_CANDLE_REFRESH_LOOKBACK_SECONDS=14400`. If any timeframe remains stale, gapped, or incomplete, walk-forward selection continues to return no trade.
+
+
 
 ## Paper activity dashboard
 
