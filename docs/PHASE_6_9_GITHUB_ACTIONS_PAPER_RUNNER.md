@@ -7,8 +7,8 @@ Run the existing Gemini-first autonomous paper-entry and position-management ser
 ## Runtime and safety
 
 - Workflow: `.github/workflows/crypto-paper-scheduler.yml`.
-- Runs on a `*/5` minute UTC schedule (best-effort) and supports manual `workflow_dispatch`.
-- Position management runs once per workflow execution. GitHub schedule delivery can be delayed; this is not a real-time or continuous stop-monitoring service.
+- Runs on a `2/5` minute UTC schedule (UTC minutes 2, 7, 12, …; best-effort) and supports manual `workflow_dispatch`.
+- Position management runs once per workflow execution (best-effort about every five minutes). GitHub schedule delivery can be delayed or skipped; this is not a real-time or continuous stop-monitoring service. The Render process also runs a 15-second manager loop only while its service instance is awake; the current Render Free plan can sleep.
 - Autonomous paper entry remains limited to once per hour by the persisted scheduler job record.
 - `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`; the runner rejects non-PostgreSQL storage and live mode.
 - Gemini is mandatory for the runner. Missing `GEMINI_API_KEY` fails the workflow before a paper cycle.
@@ -29,14 +29,21 @@ The paper ledger initializes its virtual JPY starting balance only if the accoun
 
 Before each paper cycle the runner:
 1. Refreshes configured RSS news sources.
-2. Finds up to the top three currently eligible Bitbank JPY spot pairs from the scanner.
+2. Finds the full scanner-eligible Bitbank JPY spot universe (configured hard capacity: 200). If the scanner candidate set is truncated or eligible count exceeds capacity, the cycle fails closed; it does not select from a partial universe.
 3. Refreshes today's 1m/5m/15m candles for those pairs.
-4. Checks the stored closed history against the selector coverage floor (9,600 1m, 1,800 5m and 600 15m candles). If coverage is insufficient, it performs a bounded ten-calendar-day historical backfill. Backfill attempts are persisted and throttled to once per pair per six hours; partial or failed coverage does not enable an entry.
+4. Checks stored closed history with the exact same `SelectionDataReadiness` evaluator used by the walk-forward selector: minimum 9,600 1m, 1,920 5m and 640 15m candles, valid closed OHLC, monotonic timestamps, bounded gaps, common overlap and fresh latest 1m close. If coverage is insufficient, it performs bounded resumable historical backfill. Backfill attempts are persisted; partial or failed coverage does not enable an entry.
 
 Historical backfill uses public market data only and is repeatable because candle event IDs are deduplicated. If the selector, Gemini, Python confirmation, market data, or risk gates do not all pass, the result remains NO TRADE.
 
 ## Monitoring and limitations
 
-The workflow prints a sanitized JSON summary containing news refresh, candle refresh/backfill, history readiness, position management, Gemini-first auto-entry results and scheduler status. It never prints environment variable values.
+The workflow prints a sanitized JSON summary containing news refresh, candle refresh/backfill, history readiness, position management, Gemini-first auto-entry results and scheduler status. It never prints environment variable values. Gemini primary and its configured Lite model are attempted first; only if that Gemini chain fails does the multi-provider layer attempt enabled Groq fallbacks and then OpenRouter. Provider failures fail closed to NO TRADE.
 
 GitHub Actions is a best-effort scheduled runner, not an always-on worker: the five-minute cron may be delayed or skipped by GitHub Actions scheduling. It is suitable for paper validation only. Do not use it as the sole execution or exit manager for live funds.
+
+
+## Current verification snapshot
+
+Production commit: `3e1f409fd45f12a76c8ee71b181460e705a9260b` (Render deployment reported `live` on 2026-12-05 08:45 JST). The latest main CI run passed Ruff and 270 tests. The dashboard credential table has RLS enabled and no SELECT privilege for `anon`, `authenticated` or `PUBLIC`.
+
+The first autonomous-entry cycle after the new 200-pair capacity must still be observed. The last persisted entry run occurred at 08:10 JST under the previous capacity setting; do not treat it as proof that all eligible pairs were evaluated under the new configuration. The hourly entry cadence was left unchanged.
