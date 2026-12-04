@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./sanny_crypto_market.db"
     market_data_stream_enabled: bool = False
     market_data_pairs: str = "btc_jpy,eth_jpy,xrp_jpy"
+    market_data_candle_refresh_enabled: bool = False
+    market_data_candle_refresh_interval_seconds: int = Field(default=60, ge=30, le=600)
+    market_data_candle_refresh_lookback_seconds: int = Field(default=14400, ge=3600, le=86400)
     backfill_admin_token: SecretStr | None = None
     paper_dashboard_token: SecretStr | None = None
     news_feeds: str = (
