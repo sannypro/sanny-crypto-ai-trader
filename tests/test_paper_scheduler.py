@@ -353,3 +353,50 @@ async def test_scheduler_runs_auto_entry_only_when_persistent_job_is_due(tmp_pat
         assert status.last_auto_entry_success_at_ms is not None
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_scheduler_marks_auto_entry_interrupted_when_shutdown_cancels_cycle(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'paper-auto-entry-interrupted.db'}"
+    )
+
+    class WaitingAutoEntry:
+        def __init__(self):
+            self.started = asyncio.Event()
+
+        async def run_cycle(self, *, now_ms):
+            self.started.set()
+            await asyncio.Event().wait()
+
+    manager = FakePositionManager()
+    auto_entry = WaitingAutoEntry()
+    try:
+        await repository.initialize(now_ms=NOW)
+        manager.release.set()
+        scheduler = PaperPositionScheduler(
+            paper_ledger_repository=repository,
+            paper_position_manager=manager,
+            paper_auto_entry_service=auto_entry,
+            auto_entry_interval_seconds=3600,
+            interval_seconds=15,
+            lease_seconds=180,
+            owner_id="auto-entry-interrupted-worker",
+        )
+
+        task = asyncio.create_task(scheduler.run_once(now_ms=NOW))
+        await asyncio.wait_for(auto_entry.started.wait(), timeout=2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        job = await repository.get_scheduler_job_status(
+            job_name="autonomous-paper-entry"
+        )
+        assert job["last_state"] == "interrupted"
+        assert job["last_error"] == "scheduler_shutdown_during_auto_entry"
+        assert job["last_completed_at_ms"] >= NOW
+        lease = await repository.get_worker_lease(lease_name=LEASE_NAME)
+        assert lease["owner_id"] is None
+    finally:
+        await repository.close()
