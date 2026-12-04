@@ -76,16 +76,16 @@ def test_scanner_fails_closed_for_disabled_busy_stale_thin_and_missing_pairs():
 def test_scanner_fails_closed_when_ticker_has_no_best_bid_or_ask():
     engine = MarketScannerEngine()
     no_book_ticker = Ticker(
-        pair="quiet_jpy", buy=None, sell=None, high=Decimal("0"),
-        low=Decimal("0"), open=Decimal("0"), last=Decimal("0"),
-        vol=Decimal("0"), timestamp=NOW,
+        pair="quiet_jpy", buy=None, sell=None, high=Decimal("110"),
+        low=Decimal("90"), open=Decimal("95"), last=Decimal("100"),
+        vol=Decimal("100000"), timestamp=NOW,
     )
     result = engine.scan(
         [pair("quiet_jpy")], [status("quiet_jpy")], [no_book_ticker], now_ms=NOW,
     )
     candidate = result.candidates[0]
     assert candidate.state == "rejected"
-    assert "invalid_market_data" in candidate.rejection_reasons
+    assert "order_book_quote_unavailable" in candidate.rejection_reasons
     assert result.eligible_count == 0
 
 
