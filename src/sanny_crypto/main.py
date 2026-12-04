@@ -85,7 +85,9 @@ async def lifespan(application: FastAPI):
     application.state.technical_analysis_service = TechnicalAnalysisService(repository)
     application.state.market_intelligence_service = MarketIntelligenceService(repository)
     application.state.gemini_market_interpreter = GeminiMarketInterpreter(
-        settings.gemini_api_key, model=settings.gemini_model,
+        settings.gemini_api_key,
+        model=settings.gemini_model,
+        fallback_model=settings.gemini_fallback_model,
     )
     application.state.news_repository = news_repository
     application.state.news_feed_client = news_client
