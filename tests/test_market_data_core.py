@@ -22,6 +22,14 @@ class MemoryRepository:
         self.events[event.event_id] = event
         return True
 
+    async def append_events(self, events):
+        inserted = 0
+        for event in events:
+            if event.event_id not in self.events:
+                self.events[event.event_id] = event
+                inserted += 1
+        return inserted
+
     async def list_events(self, *, limit=100, pair=None, event_type=None):
         events = list(self.events.values())
         if pair:
@@ -116,6 +124,29 @@ async def test_processor_ingests_ticker_and_deduplicates_it():
     assert await processor.ingest_ticker(ticker, received_at_ms=ticker.timestamp) == "accepted"
     assert await processor.ingest_ticker(ticker, received_at_ms=ticker.timestamp + 1) == "duplicate"
     assert len(repo.events) == 1
+
+
+@pytest.mark.asyncio
+async def test_processor_bulk_ingests_historical_candles_and_counts_duplicates():
+    from sanny_crypto.exchange.bitbank.models import Candle
+
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    candles = [
+        Candle(
+            pair="btc_jpy", interval="1min",
+            open=Decimal("100"), high=Decimal("101"), low=Decimal("99"),
+            close=Decimal("100.5"), volume=Decimal("10"), timestamp=timestamp,
+        )
+        for timestamp in (1_700_000_000_000, 1_700_000_060_000)
+    ]
+
+    first = await processor.ingest_candles(candles, received_at_ms=1_700_000_120_000)
+    second = await processor.ingest_candles(candles, received_at_ms=1_700_000_120_001)
+
+    assert first.accepted == 2
+    assert second.duplicates == 2
+    assert len(repo.events) == 2
 
 
 @pytest.mark.asyncio
