@@ -47,6 +47,12 @@ def test_render_paper_run_summary_includes_visible_safe_account_and_decision_met
                 "fill_linked_decisions_count": 0,
                 "scanner_eligible_pair_evaluations": 3,
                 "evaluated_pair_total": 2,
+                "gemini_model_assessment_counts": {"gemini-3.5-flash-lite": 1},
+                "gemini_decisions_with_model_metadata": 1,
+                "gemini_primary_model_decisions_count": 0,
+                "gemini_fallback_used_decisions_count": 1,
+                "gemini_fallback_decision_rate_pct": 100,
+                "gemini_model_usage_counts_complete": True,
             },
             "all_time": {
                 "total_decisions": 2,
@@ -57,6 +63,16 @@ def test_render_paper_run_summary_includes_visible_safe_account_and_decision_met
                 "fill_linked_decisions_count": 0,
                 "scanner_eligible_pair_evaluations": 3,
                 "evaluated_pair_total": 2,
+                "gemini_model_assessment_counts": {
+                    "gemini-3.5-flash-lite": 1,
+                    "gemini-3.8-flash": 1,
+                },
+                "gemini_decisions_with_model_metadata": 2,
+                "gemini_primary_model_decisions_count": 1,
+                "gemini_fallback_used_decisions_count": 1,
+                "gemini_fallback_decision_rate_pct": 50,
+                "gemini_model_usage_sampled_decisions": 2,
+                "gemini_model_usage_counts_complete": True,
                 "state_counts": {"no_trade": 2},
                 "selected_strategy_counts": {},
                 "rejection_reason_counts": [{"reason": "candidate_not_approved", "count": 2}],
@@ -108,6 +124,9 @@ def test_render_paper_run_summary_includes_visible_safe_account_and_decision_met
     assert "Latest persisted decision audit" in report
     assert "Model used" in report
     assert "candidate_not_approved" in report
+    assert "Gemini model usage (bounded audit sample)" in report
+    assert "Decisions using fallback" in report
+    assert "Model assessments — gemini-3.8-flash" in report
     assert "Realized exit statistics are account-level only" in report
     assert "LIVE_TRADING_ENABLED" not in report
 
