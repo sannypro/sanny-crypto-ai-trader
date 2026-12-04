@@ -101,6 +101,8 @@ class FakeGemini:
         self.is_configured = True
         self.bias = bias
         self.data_gaps = data_gaps or []
+        self.last_model_used = "gemini-test-model"
+        self.last_fallback_used = False
         self.calls = []
         self.events = calls if calls is not None else []
 
@@ -241,6 +243,8 @@ async def test_auto_entry_runs_gemini_then_python_then_walkforward_then_paper_ex
 
     assert result.state == "filled"
     assert result.analysis_order == "gemini_then_python"
+    assert result.gemini_assessments[0]["model_used"] == "gemini-test-model"
+    assert result.gemini_assessments[0]["fallback_used"] is False
     assert result.selected_pair == "btc_jpy"
     assert result.selected_strategy == "trend_pullback"
     assert calls == ["gemini", "python", "walkforward", "execution"]
