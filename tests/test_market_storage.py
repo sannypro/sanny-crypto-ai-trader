@@ -40,6 +40,22 @@ async def test_sqlite_repository_persists_and_deduplicates_events():
 
 
 @pytest.mark.asyncio
+async def test_sqlite_repository_bulk_appends_events_and_deduplicates():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        first = _event()
+        second = _event(timestamp=1_700_000_000_100)
+        assert await repository.append_events([first, second, first]) == 2
+        assert await repository.append_events([first, second]) == 0
+
+        rows = await repository.list_events(limit=10)
+        assert {row.event_id for row in rows} == {first.event_id, second.event_id}
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_sqlite_repository_filters_events_and_checks_limit():
     repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
     await repository.initialize()
