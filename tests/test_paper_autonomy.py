@@ -59,8 +59,18 @@ class FakeMarket:
                 last=Decimal("101"),
                 vol=Decimal("1000"),
                 timestamp=NOW,
-            )
-        ]
+            ),
+            SimpleNamespace(
+                pair="xrp_jpy",
+                sell=Decimal("102"),
+                buy=Decimal("100"),
+                high=Decimal("105"),
+                low=Decimal("95"),
+                open=Decimal("98"),
+                last=Decimal("101"),
+                vol=Decimal("1000"),
+                timestamp=NOW,
+            )        ]
 
     async def get_depth(self, pair):
         self.depth_calls += 1
@@ -130,9 +140,10 @@ class FakeStrategyResearchService:
 
 
 class FakeSelectionService:
-    def __init__(self, *, approved=True, calls=None):
+    def __init__(self, *, approved=True, calls=None, selected_pair="btc_jpy"):
         self.approved = approved
         self.calls = calls if calls is not None else []
+        self.selected_pair = selected_pair
 
     async def select(self, pairs, **kwargs):
         self.calls.append("walkforward")
@@ -148,11 +159,11 @@ class FakeSelectionService:
         return SimpleNamespace(
             status="selected",
             no_trade_recommendation=False,
-            selected_pair="btc_jpy",
+            selected_pair=self.selected_pair,
             selected_strategy="trend_pullback",
             candidates=[
                 SimpleNamespace(
-                    pair="btc_jpy",
+                    pair=self.selected_pair,
                     state="passed",
                     selected_strategy="trend_pullback",
                 )
@@ -187,6 +198,7 @@ def make_service(
     execution_state="filled",
     calls=None,
     gemini_data_gaps=None,
+    selected_pair="btc_jpy",
 ):
     scanner = SimpleNamespace(
         scan=lambda *args, **kwargs: SimpleNamespace(
@@ -194,7 +206,9 @@ def make_service(
             eligible_count=1,
         )
     )
-    selection = FakeSelectionService(approved=walkforward_approved, calls=calls)
+    selection = FakeSelectionService(
+        approved=walkforward_approved, calls=calls, selected_pair=selected_pair
+    )
     execution = FakePaperExecutionService(state=execution_state, calls=calls)
     gemini = FakeGemini(bias=gemini_bias, calls=calls, data_gaps=gemini_data_gaps)
     strategy_research = FakeStrategyResearchService(approved=python_approved, calls=calls)
@@ -236,6 +250,43 @@ async def test_auto_entry_runs_gemini_then_python_then_walkforward_then_paper_ex
     assert request.strategy == "trend_pullback"
     assert request.idempotency_key == f"auto-entry:btc_jpy:trend_pullback:{NOW // 3_600_000}"
     assert used_now == NOW
+
+
+@pytest.mark.asyncio
+async def test_missing_history_skips_one_pair_and_continues_to_next_candidate():
+    calls = []
+    service, gemini, selection, execution, market = make_service(
+        calls=calls, selected_pair="xrp_jpy"
+    )
+    service.scanner_engine.scan = lambda *args, **kwargs: SimpleNamespace(
+        candidates=[
+            SimpleNamespace(pair="btc_jpy", state="eligible"),
+            SimpleNamespace(pair="xrp_jpy", state="eligible"),
+        ],
+        eligible_count=2,
+    )
+    original_load_frames = service.backtest_service.load_frames
+
+    async def load_frames_with_btc_gap(pair, *, limit, now_ms):
+        frames = await original_load_frames(pair, limit=limit, now_ms=now_ms)
+        if pair == "btc_jpy":
+            frames["15min"] = []
+        return frames
+
+    service.backtest_service.load_frames = load_frames_with_btc_gap
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "filled"
+    assert result.selected_pair == "xrp_jpy"
+    assert result.gemini_assessments[0]["pair"] == "xrp_jpy"
+    assert any(
+        reason.startswith("market_snapshot_unavailable:btc_jpy:insufficient_closed_candles")
+        for reason in result.rejection_reasons
+    )
+    assert calls == ["gemini", "python", "walkforward", "execution"]
+    assert len(gemini.calls) == 1
+    assert gemini.calls[0]["pair"] == "xrp_jpy"
+    assert len(execution.requests) == 1
 
 
 @pytest.mark.asyncio
