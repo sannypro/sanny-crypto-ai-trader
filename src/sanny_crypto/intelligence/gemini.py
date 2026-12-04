@@ -4,7 +4,7 @@ import asyncio
 import json
 from typing import Any, Callable, Literal
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, ValidationError
 
 from sanny_crypto.intelligence.models import MarketIntelligenceResponse
 
@@ -27,10 +27,12 @@ class GeminiInterpretationError(RuntimeError):
         *,
         provider_error_type: str | None = None,
         http_status_code: int | None = None,
+        validation_error_fields: list[dict[str, str]] | None = None,
     ) -> None:
         super().__init__(message)
         self.provider_error_type = provider_error_type
         self.http_status_code = http_status_code
+        self.validation_error_fields = list(validation_error_fields or [])
 
 
 def _provider_error_metadata(exc: Exception) -> tuple[str, int | None]:
@@ -50,12 +52,35 @@ def _provider_error_metadata(exc: Exception) -> tuple[str, int | None]:
     return type(exc).__name__, status_code
 
 
+def _safe_validation_error_fields(exc: ValidationError) -> list[dict[str, str]]:
+    """Expose only Pydantic field paths and error codes, never rejected values or messages."""
+    diagnostics = []
+    for item in exc.errors(
+        include_url=False,
+        include_context=False,
+        include_input=False,
+    )[:5]:
+        location = item.get("loc", ())
+        field_path = ".".join(str(part) for part in location) or "$"
+        diagnostics.append({
+            "field": field_path[:100],
+            "error_type": str(item.get("type", "validation_error"))[:80],
+        })
+    return diagnostics
+
+
 def _wrap_provider_error(message: str, exc: Exception) -> GeminiInterpretationError:
     provider_error_type, http_status_code = _provider_error_metadata(exc)
+    validation_error_fields = (
+        _safe_validation_error_fields(exc)
+        if isinstance(exc, ValidationError)
+        else []
+    )
     return GeminiInterpretationError(
         message,
         provider_error_type=provider_error_type,
         http_status_code=http_status_code,
+        validation_error_fields=validation_error_fields,
     )
 
 
