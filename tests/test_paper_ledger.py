@@ -7,6 +7,7 @@ from sanny_crypto.paper.storage import (
     InsufficientPaperCashError,
     InsufficientPaperPositionError,
     SQLAlchemyPaperLedgerRepository,
+    paper_position_lots,
 )
 
 NOW = 1_800_000_000_000
@@ -586,5 +587,88 @@ async def test_realized_exits_are_attributed_to_the_originating_entry_strategy()
             "gross_loss_jpy": Decimal("0"),
             "profit_factor": None,
         }]
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_fifo_lots_attribute_realized_pnl_to_each_entry_strategy():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        await repository.record_fill(
+            pair="btc_jpy", side="buy", quantity=Decimal("1"),
+            price=Decimal("10000"), fee_jpy=Decimal("10"),
+            idempotency_key="fifo-buy-trend", now_ms=NOW + 1,
+            metadata_json={"strategy": "trend_pullback"},
+        )
+        await repository.record_fill(
+            pair="btc_jpy", side="buy", quantity=Decimal("1"),
+            price=Decimal("12000"), fee_jpy=Decimal("12"),
+            idempotency_key="fifo-buy-breakout", now_ms=NOW + 2,
+            metadata_json={"strategy": "confirmed_breakout"},
+        )
+
+        # The first SELL closes the first strategy lot and half of the second lot.
+        await repository.record_fill(
+            pair="btc_jpy", side="sell", quantity=Decimal("1.5"),
+            price=Decimal("13000"), fee_jpy=Decimal("15"),
+            idempotency_key="fifo-sell-partial", now_ms=NOW + 3,
+        )
+        await repository.record_fill(
+            pair="btc_jpy", side="sell", quantity=Decimal("0.5"),
+            price=Decimal("11000"), fee_jpy=Decimal("5"),
+            idempotency_key="fifo-sell-final", now_ms=NOW + 4,
+        )
+
+        summary = await repository.get_performance_ledger_summary()
+        outcomes = {item["strategy"]: item for item in summary["strategy_realized_outcomes"]}
+
+        assert summary["realized_exit_count"] == 2
+        assert summary["net_realized_pnl_jpy"] == Decimal("2958")
+        assert summary["unattributed_exit_count"] == 0
+        assert outcomes["trend_pullback"]["realized_exit_count"] == 1
+        assert outcomes["trend_pullback"]["net_realized_pnl_jpy"] == Decimal("2980")
+        assert outcomes["confirmed_breakout"]["realized_exit_count"] == 2
+        assert outcomes["confirmed_breakout"]["winning_exits"] == 1
+        assert outcomes["confirmed_breakout"]["losing_exits"] == 1
+        assert outcomes["confirmed_breakout"]["net_realized_pnl_jpy"] == Decimal("-22")
+        assert Decimal("0.9") < outcomes["confirmed_breakout"]["profit_factor"] < Decimal("1")
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_open_positions_are_backfilled_as_unattributed_fifo_lots():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        await repository.record_fill(
+            pair="btc_jpy", side="buy", quantity=Decimal("10"),
+            price=Decimal("1000"), fee_jpy=Decimal("10"),
+            idempotency_key="legacy-position-buy", now_ms=NOW + 1,
+            metadata_json={"strategy": "must_not_be_inferred"},
+        )
+
+        # Simulate a position left behind by the pre-lot schema, then run initialization.
+        async with repository.engine.begin() as connection:
+            await connection.execute(paper_position_lots.delete())
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW + 2,
+        )
+        await repository.record_fill(
+            pair="btc_jpy", side="sell", quantity=Decimal("10"),
+            price=Decimal("1100"), fee_jpy=Decimal("11"),
+            idempotency_key="legacy-position-sell", now_ms=NOW + 3,
+        )
+
+        summary = await repository.get_performance_ledger_summary()
+        assert summary["net_realized_pnl_jpy"] == Decimal("979")
+        assert summary["strategy_realized_outcomes"] == []
+        assert summary["unattributed_exit_count"] == 1
     finally:
         await repository.close()
