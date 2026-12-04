@@ -148,3 +148,9 @@ The configured `gemini-3.8-flash` identifier is retained; it is a stable Google 
 The Gemini primary market-analysis request retries once, after a one-second delay, only for transient HTTP statuses 408, 500, 502, 503 and 504. Each attempt uses and closes its own provider client. Authentication/configuration failures, invalid requests and rate limits (including HTTP 429) are not retried. A repeated failure remains NO TRADE, with Python confirmation and paper execution blocked. The retry is read-only and does not alter the one-hour entry interval, risk limits, paper balance, order path or live-trading-disabled setting.
 
 See [Phase 6.10.1 — Bounded retry for transient Gemini failures](docs/PHASE_6_10_1_GEMINI_TRANSIENT_RETRY.md).
+
+## Phase 6.11 — Private paper-entry decision audit
+
+Every completed autonomous paper-entry cycle now writes a bounded decision audit to the private \`paper_entry_decision_audits\` table. It records Gemini assessments, Python validation summaries, selector outcome, safe execution result and rejection reasons, without storing raw provider responses, prompts, API keys or credentials. PostgreSQL RLS is enabled by the existing metadata initializer, and no public Data API grants or HTTP read endpoint are added.
+
+See [Phase 6.11 — Private paper-entry decision audit](docs/PHASE_6_11_PAPER_DECISION_AUDIT.md). Audit persistence is best-effort and does not change a completed paper execution result, risk controls, cadence, virtual cash or live-trading-disabled settings.
