@@ -7,7 +7,7 @@ on:
     paths:
       - ".github/runtime-validation-trigger"
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
