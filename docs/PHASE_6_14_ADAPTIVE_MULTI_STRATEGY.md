@@ -49,4 +49,9 @@ Each eligible pair receives the same sequential Gemini context review. Pairs wit
 
 Open-position monitoring is a separate, faster process already present in this codebase: while the Render worker is running, the leased scheduler calls the paper position manager every 15 seconds. It marks each open position from the current Bitbank ticker, updates the high-watermark/trailing stop, and simulates a reduce-only paper SELL when the persisted stop, trailing stop or take-profit condition is reached. It does not run a new Gemini request for every 15-second mark; new-market research remains on its separate entry-decision cadence. Missing/stale ticker or unusable order-book data blocks a simulated exit and is recorded as such rather than fabricating a fill.
 
-This improves universe coverage and keeps held assets under frequent rule-based monitoring; it cannot guarantee exits before a loss. Fast gaps, API delays, exchange restrictions, stale data, spread and slippage can still cause a simulated exit below entry or block the exit. Everything remains paper-only and the branch is not a production deployment.
+This improves universe coverage and keeps held assets under frequent rule-based monitoring while the Render service is awake. The GitHub Actions one-shot runner adds best-effort position-management passes about every five minutes; neither schedule is a guarantee of real-time monitoring or exits before a loss. Fast gaps, API delays, exchange restrictions, stale data, spread and slippage can still cause a simulated exit below entry or block the exit. Everything remains paper-only and the branch is not a production deployment.
+
+
+## Production deployment note
+
+The current production main commit as of 2026-12-05 08:45 JST is `3e1f409fd45f12a76c8ee71b181460e705a9260b`. CI passed Ruff and 270 tests. The code remains paper-only. A fresh full-universe cycle using the new runner capacity is pending the next persisted hourly entry slot.
