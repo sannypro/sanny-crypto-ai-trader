@@ -143,6 +143,9 @@ async def test_paper_buy_and_sell_update_cash_position_and_realized_pnl_atomical
         assert len(snapshot.recent_orders) == 2
         assert len(snapshot.recent_fills) == 2
         assert sell.filled_quantity == Decimal("0.002")
+        summary = await repository.get_performance_ledger_summary()
+        assert summary["strategy_realized_outcomes"] == []
+        assert summary["unattributed_exit_count"] == 1
     finally:
         await repository.close()
 
@@ -545,5 +548,43 @@ async def test_interrupted_scheduler_job_can_be_reclaimed_before_hourly_interval
         assert status["last_error"] == (
             "reclaimed interrupted job after scheduler shutdown"
         )
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_realized_exits_are_attributed_to_the_originating_entry_strategy():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        await repository.record_fill(
+            pair="btc_jpy", side="buy", quantity=Decimal("0.001"),
+            price=Decimal("10000000"), fee_jpy=Decimal("10"),
+            idempotency_key="strategy-buy",
+            now_ms=NOW + 1,
+            metadata_json={"strategy": "trend_pullback"},
+        )
+        await repository.record_fill(
+            pair="btc_jpy", side="sell", quantity=Decimal("0.001"),
+            price=Decimal("11000000"), fee_jpy=Decimal("11"),
+            idempotency_key="strategy-sell",
+            now_ms=NOW + 2,
+            metadata_json={"exit_reason": "take_profit"},
+        )
+
+        summary = await repository.get_performance_ledger_summary()
+        assert summary["unattributed_exit_count"] == 0
+        assert summary["strategy_realized_outcomes"] == [{
+            "strategy": "trend_pullback",
+            "realized_exit_count": 1,
+            "winning_exits": 1,
+            "losing_exits": 0,
+            "net_realized_pnl_jpy": Decimal("979"),
+            "gross_profit_jpy": Decimal("979"),
+            "gross_loss_jpy": Decimal("0"),
+            "profit_factor": None,
+        }]
     finally:
         await repository.close()
