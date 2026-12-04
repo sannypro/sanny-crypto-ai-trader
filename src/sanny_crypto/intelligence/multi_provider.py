@@ -68,7 +68,7 @@ class MultiProviderMarketInterpreter:
 
     @staticmethod
     def _http_status(exc: Exception) -> int | None:
-        status = self._http_status(exc)
+        status = getattr(exc, "status_code", None)
         if status is None:
             status = getattr(getattr(exc, "response", None), "status_code", None)
         return status if isinstance(status, int) and not isinstance(status, bool) else None
