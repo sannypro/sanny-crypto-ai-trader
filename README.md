@@ -129,3 +129,9 @@ See [Phase 6.9 — Supabase persistence and GitHub Actions paper runner](docs/PH
 The GitHub Actions paper runner now checkpoints historical candle ingestion per pair, completed date and timeframe in the existing scheduler-job table. Each cycle attempts at most 18 new tasks; already completed tasks are skipped, while empty, partial and failed tasks can retry after 15 minutes. Today's candles are refreshed separately, and the selector's full closed-candle and walk-forward gates remain unchanged.
 
 See [Phase 6.9.1 — Resumable historical candle backfill](docs/PHASE_6_9_1_RESUMABLE_BACKFILL.md). This remains paper-only and does not submit exchange orders.
+
+## Phase 6.9.2 — Fair retry scheduling for historical backfill
+
+The resumable backfill scheduler now prioritizes tasks that have never been attempted before retrying previously attempted tasks. Once the initial backlog has been visited, retries are ordered by oldest prior start time, with the original task order as a deterministic tie-breaker. This prevents a persistently failing early task from repeatedly consuming the bounded per-cycle task budget while later pairs, dates or timeframes remain untouched.
+
+The change is additive: it uses the existing `paper_scheduler_jobs` checkpoints, preserves the per-task retry interval and stale-worker recovery rules, and does not alter paper cash, order execution or the walk-forward history requirements. Tests verify that new tasks are serviced before repeatedly failing tasks and that failures remain retryable afterward. No live exchange orders are enabled.
