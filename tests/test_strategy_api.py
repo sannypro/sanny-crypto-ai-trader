@@ -17,7 +17,9 @@ def test_strategy_research_api_exists_and_returns_insufficient_data(monkeypatch)
     assert data["pair"] == "btc_jpy"
     assert data["trade_execution_enabled"] is False
     assert data["news_guard"]["state"] == "unavailable"
-    assert len(data["candidates"]) == 2
+    assert {item["strategy"] for item in data["candidates"]} == {
+        "trend_pullback", "confirmed_breakout", "mean_reversion", "dip_buying",
+    }
 
 
 def test_strategy_research_api_validates_lookback():
