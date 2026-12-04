@@ -539,9 +539,13 @@ class SQLAlchemyPaperLedgerRepository:
         job_name: str,
         now_ms: int,
         interval_ms: int,
+        stale_timeout_ms: int | None = None,
     ) -> bool:
-        """Persistently claim a job only after its minimum interval has elapsed."""
-        if not job_name or len(job_name) > 64 or interval_ms < 1_000:
+        """Persistently claim a job, with optional recovery for abandoned work."""
+        if (
+            not job_name or len(job_name) > 64 or interval_ms < 1_000
+            or (stale_timeout_ms is not None and stale_timeout_ms < 1_000)
+        ):
             raise ValueError("Scheduled job name and interval are invalid.")
         async with self.engine.begin() as connection:
             await self._insert_if_absent(
@@ -571,7 +575,11 @@ class SQLAlchemyPaperLedgerRepository:
                 row["last_state"] == "running"
                 and was_started_after_last_completion
                 and now_ms >= last_started
-                and now_ms - last_started >= STALE_SCHEDULER_JOB_TIMEOUT_MS
+                and now_ms - last_started >= (
+                    stale_timeout_ms
+                    if stale_timeout_ms is not None
+                    else STALE_SCHEDULER_JOB_TIMEOUT_MS
+                )
             )
             if now_ms < last_started or (
                 now_ms - last_started < interval_ms and not abandoned
