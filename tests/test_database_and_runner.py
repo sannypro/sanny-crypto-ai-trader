@@ -1,5 +1,6 @@
 import pytest
 
+from sanny_crypto.analysis.models import AnalysisCandle
 from sanny_crypto.database import create_database_engine
 from sanny_crypto.paper.runner import database_target_diagnostics, has_walk_forward_history
 
@@ -25,12 +26,48 @@ async def test_sqlite_engine_remains_supported_for_local_tests(tmp_path):
         await engine.dispose()
 
 
-def test_walk_forward_history_requires_all_three_closed_timeframes():
-    enough = {"1min": [1] * 9600, "5min": [1] * 1800, "15min": [1] * 600}
-    assert has_walk_forward_history(enough)
-    assert not has_walk_forward_history({**enough, "1min": [1] * 9599})
-    assert not has_walk_forward_history({**enough, "5min": [1] * 1799})
-    assert not has_walk_forward_history({**enough, "15min": [1] * 599})
+def _readiness_frames(*, five_count=1920, fifteen_count=640, gap_five=False):
+    pair = "btc_jpy"
+    base_ms = 1_800_000_000_000
+    durations = {"1min": 60_000, "5min": 300_000, "15min": 900_000}
+    counts = {"1min": 9600, "5min": five_count, "15min": fifteen_count}
+    frames = {}
+    for interval, count in counts.items():
+        timestamps = [index * durations[interval] for index in range(count)]
+        if interval == "5min" and gap_five and count >= 10:
+            timestamps = [index * durations[interval] for index in range(count + 3) if index not in {500, 501, 502}]
+        frames[interval] = [
+            AnalysisCandle(
+                pair=pair,
+                interval=interval,
+                open="100",
+                high="101",
+                low="99",
+                close="100",
+                volume="1",
+                timestamp=base_ms + stamp,
+                is_closed=True,
+            )
+            for stamp in timestamps
+        ]
+    now_ms = base_ms + 9600 * durations["1min"] + 120_000
+    return pair, frames, now_ms
+
+
+def test_walk_forward_history_uses_the_selector_exact_candle_minimums():
+    pair, enough, now_ms = _readiness_frames()
+    assert has_walk_forward_history(pair, enough, now_ms=now_ms)
+
+    pair, too_few_five, now_ms = _readiness_frames(five_count=1919)
+    assert not has_walk_forward_history(pair, too_few_five, now_ms=now_ms)
+
+    pair, too_few_fifteen, now_ms = _readiness_frames(fifteen_count=639)
+    assert not has_walk_forward_history(pair, too_few_fifteen, now_ms=now_ms)
+
+
+def test_walk_forward_history_does_not_ignore_large_timeframe_gaps():
+    pair, frames, now_ms = _readiness_frames(gap_five=True)
+    assert not has_walk_forward_history(pair, frames, now_ms=now_ms)
 
 
 def test_database_diagnostics_identify_pooler_target_without_exposing_password():
