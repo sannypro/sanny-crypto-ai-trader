@@ -3,6 +3,9 @@ import asyncio
 import time
 from contextlib import asynccontextmanager
 from decimal import Decimal
+from pathlib import Path
+
+from fastapi.responses import FileResponse
 
 from fastapi import FastAPI
 
@@ -259,6 +262,12 @@ async def lifespan(application: FastAPI):
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.6.0", lifespan=lifespan)
+
+@app.get("/dashboard", include_in_schema=False)
+def paper_dashboard():
+    """Serve the responsive paper trading activity dashboard."""
+    dashboard_file = Path(__file__).parent / "static" / "paper_dashboard.html"
+    return FileResponse(dashboard_file, media_type="text/html")
 app.include_router(health_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(market_data_router, prefix=settings.api_prefix)
