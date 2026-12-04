@@ -20,15 +20,16 @@ Make the Gemini-first paper decision path resilient to provider outages and stru
 
 - CI #280 passed Ruff and 234 tests for the initial fallback implementation.
 - CI #286 passed Ruff and 235 tests after adding persisted-audit and visible-model regression coverage.
-- CI #289 is validating the latest addition that reads the latest private audit into the Summary.
+- CI #289 passed Ruff and all 235 tests, including the latest private-audit-to-Summary read path. CI #293 also passed Ruff and all 235 tests on the documentation-updated main branch.
 - Paper Run #23 completed its scheduled paper-position-management cycle and wrote its Summary. The one-hour auto-entry gate correctly skipped a new entry decision because the last decision was only about ten minutes old. Therefore Run #23 does not yet prove that the real Google API call used or succeeded on Flash-Lite.
 - Run #23 reported paper cash of JPY 100,000, with zero paper orders, zero fills and zero open positions. No trade was forced.
 
 ## Remaining acceptance checks
 
-1. CI #289 must pass with the runner/Summary audit-read change.
+1. CI #289 has passed with the runner/Summary audit-read change.
 2. On the next naturally due hourly auto-entry decision, verify the real primary model result or fallback model result from the persisted audit.
 3. Reconcile the audit with the paper ledger and retain the private table's RLS and denied public/anon/authenticated access.
-4. Preserve `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, the JPY 100,000 virtual baseline, and the existing 3,600-second entry interval.
+4. Read-only Supabase check after Run #23 confirmed audit-table RLS enabled and SELECT denied to `anon`, `authenticated` and `PUBLIC`.
+5. Preserve `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, the JPY 100,000 virtual baseline, and the existing 3,600-second entry interval.
 
 A green unit-test run verifies the failover contract, not Google's live model availability or strategy profitability.
