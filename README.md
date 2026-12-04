@@ -187,3 +187,19 @@ Configuration: `MARKET_DATA_CANDLE_REFRESH_INTERVAL_SECONDS=60` and `MARKET_DATA
 Open `/dashboard` on the deployed API service. Set `PAPER_DASHBOARD_TOKEN` (at least 32 random characters) in the hosting provider's environment settings, then enter that same token in the dashboard. The token is sent only as the `X-Paper-Dashboard-Token` header for the private decision activity endpoint and is held in page memory for the current tab. Do not use a Gemini API key as this dashboard token.
 
 The dashboard refreshes paper portfolio/performance and displays bounded decision audits, structured Gemini assessments, independent Python validations, rejection reasons and execution summaries. Missing fields are shown as unavailable rather than inferred. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`; the dashboard is read-only and does not submit trades.
+
+
+## Phase 6.13.3 — Multi-provider AI failover
+
+Autonomous market-context analysis now uses this bounded provider order:
+
+1. Gemini primary model, followed by the configured Gemini Flash-Lite fallback.
+2. Groq `openai/gpt-oss-120b`.
+3. Groq `qwen/qwen3.8-27b`.
+4. OpenRouter `openrouter/free` (provider-selected free model).
+
+Groq uses one `GROQ_API_KEY` for both models; OpenRouter uses `OPENROUTER_API_KEY`. Missing optional keys are skipped. The OpenAI-compatible providers have a bounded request timeout and must return JSON that validates against the exact same `GeminiPrimaryMarketAnalysis` contract. A timeout, HTTP error, malformed JSON or schema mismatch advances to the next configured provider. Provider response bodies and credentials are not persisted. If every configured provider fails, the cycle returns NO TRADE.
+
+A successful fallback only supplies descriptive market context. The independent Python strategy checks, walk-forward selector, fresh-market-data checks, microstructure simulator, portfolio risk engine and paper ledger remain mandatory. The hourly entry cadence and live-trading-disabled setting are unchanged. Keep API keys only in Render Environment Variables; never commit them to Git. Optional settings are listed in `.env.example`.
+
+OpenRouter Free is rate-limited (currently 20 requests/minute and 50/day for free-model variants on the basic free tier); failed attempts may count toward the daily limit. Groq model availability and quotas depend on the account and can change. This integration does not promise unlimited free inference or trading profitability.
