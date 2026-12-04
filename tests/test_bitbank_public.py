@@ -50,7 +50,7 @@ async def test_jpy_tickers_and_order_book_are_normalized():
                 "pair": "btc_jpy", "sell": "101", "buy": "100", "high": "110",
                 "low": "90", "open": "95", "last": "100", "vol": "5", "timestamp": 123,
             }, {
-                "pair": "quiet_jpy", "sell": null, "buy": null, "high": "0",
+                "pair": "quiet_jpy", "sell": None, "buy": None, "high": "0",
                 "low": "0", "open": "0", "last": "0", "vol": "0", "timestamp": 124,
             }]})
         if request.url.path == "/eth_jpy/depth":
