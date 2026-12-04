@@ -194,11 +194,10 @@ The dashboard refreshes paper portfolio/performance and displays bounded decisio
 Autonomous market-context analysis now uses this bounded provider order:
 
 1. Gemini primary model, followed by the configured Gemini Flash-Lite fallback.
-2. Groq `openai/gpt-oss-120b`.
-3. Groq `qwen/qwen3.8-27b`.
-4. OpenRouter `openrouter/free` (provider-selected free model).
+2. OpenRouter `openrouter/free` (provider-selected free model).
+3. Groq models are reserved for later activation and are disabled by default. Set `GROQ_FALLBACK_ENABLED=true` to enable Groq fallback.
 
-Groq uses one `GROQ_API_KEY` for both models; OpenRouter uses `OPENROUTER_API_KEY`. Missing optional keys are skipped. The OpenAI-compatible providers have a bounded request timeout and must return JSON that validates against the exact same `GeminiPrimaryMarketAnalysis` contract. A timeout, HTTP error, malformed JSON or schema mismatch advances to the next configured provider. Provider response bodies and credentials are not persisted. If every configured provider fails, the cycle returns NO TRADE.
+OpenRouter uses `OPENROUTER_API_KEY`. Groq uses one `GROQ_API_KEY` for both models when explicitly enabled. Missing optional keys are skipped. The OpenAI-compatible providers have a bounded request timeout and must return JSON that validates against the exact same `GeminiPrimaryMarketAnalysis` contract. A timeout, HTTP error, malformed JSON or schema mismatch advances to the next configured provider. Provider response bodies and credentials are not persisted. If every configured provider fails, the cycle returns NO TRADE.
 
 A successful fallback only supplies descriptive market context. The independent Python strategy checks, walk-forward selector, fresh-market-data checks, microstructure simulator, portfolio risk engine and paper ledger remain mandatory. The hourly entry cadence and live-trading-disabled setting are unchanged. Keep API keys only in Render Environment Variables; never commit them to Git. Optional settings are listed in `.env.example`.
 
