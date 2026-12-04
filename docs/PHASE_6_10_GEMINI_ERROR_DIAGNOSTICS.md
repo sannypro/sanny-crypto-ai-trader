@@ -17,7 +17,7 @@ The error body, response payload, request headers, API key and credentials are n
 - Gemini failure remains NO TRADE.
 - Python strategy research, walk-forward selection and paper execution are not called after Gemini failure for that candidate.
 - No provider fallback model is selected automatically.
-- No retry policy, trading interval, virtual balance, risk limit or order path is changed.
+- Phase 6.10 itself did not change the retry policy; the bounded policy is added separately in Phase 6.10.1.
 - Live trading remains disabled.
 
 ## Verification
