@@ -237,7 +237,7 @@ class PaperPositionLotReconciliationError(ValueError):
     """Persisted FIFO lots do not reconcile to the aggregate open position."""
 
 
-class PaperExitAlreadyTriggeredError:
+class PaperExitAlreadyTriggeredError(ValueError):
     """A partial target exit was already recorded by another management pass."""
 
 
