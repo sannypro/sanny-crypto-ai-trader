@@ -167,19 +167,26 @@ class _FailingPrimaryModels:
 
 @pytest.mark.asyncio
 async def test_gemini_primary_failure_retries_once_and_retains_only_safe_diagnostics(monkeypatch):
-    client = _FakePrimaryClient()
-    failing_models = _FailingPrimaryModels()
-    client.aio.models = failing_models
+    clients = []
+    failing_models = []
     sleeps = []
 
     async def no_wait(delay):
         sleeps.append(delay)
 
+    def client_factory(key):
+        client = _FakePrimaryClient()
+        models = _FailingPrimaryModels()
+        client.aio.models = models
+        clients.append(client)
+        failing_models.append(models)
+        return client
+
     monkeypatch.setattr("sanny_crypto.intelligence.gemini.asyncio.sleep", no_wait)
     interpreter = GeminiMarketInterpreter(
         SecretStr("not-a-real-key"),
         model="gemini-3.8-flash",
-        client_factory=lambda key: client,
+        client_factory=client_factory,
     )
 
     with pytest.raises(GeminiInterpretationError) as caught:
@@ -189,10 +196,10 @@ async def test_gemini_primary_failure_retries_once_and_retains_only_safe_diagnos
     assert error.provider_error_type == "_FakeProviderUnavailable"
     assert error.http_status_code == 503
     assert "service unavailable" not in str(error)
-    assert failing_models.calls == 2
+    assert [models.calls for models in failing_models] == [1, 1]
     assert sleeps == [1.0]
-    assert client.aio.closed is True
-    assert client.closed is True
+    assert len(clients) == 2
+    assert all(client.aio.closed and client.closed for client in clients)
 
 
 @pytest.mark.asyncio
