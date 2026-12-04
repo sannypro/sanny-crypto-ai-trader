@@ -26,6 +26,7 @@ jobs:
       EXPECTED_SUPABASE_PROJECT_REF: zseotgdiktzgidbuncjt
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: gemini-3.8-flash
+      GEMINI_FALLBACK_MODEL: gemini-3.5-flash-lite
       TRADING_MODE: paper
       LIVE_TRADING_ENABLED: "false"
       PAPER_POSITION_SCHEDULER_ENABLED: "true"
