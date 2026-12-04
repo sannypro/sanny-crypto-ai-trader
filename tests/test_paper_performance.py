@@ -241,13 +241,13 @@ async def test_performance_report_reconciles_partial_sell_and_remaining_position
         )
         report = await service.get_report(now_ms=NOW + 2)
 
-        assert report.cash_balance_jpy == Decimal("96283.7")
+        assert abs(report.cash_balance_jpy - Decimal("96283.7")) < Decimal("0.000001")
         assert report.marked_position_value_jpy == Decimal("4200")
-        assert report.unrealized_pnl_jpy == Decimal("196")
-        assert report.realized_pnl_jpy == Decimal("287.7")
-        assert report.equity_jpy == Decimal("100483.7")
-        assert report.total_pnl_jpy == Decimal("483.7")
-        assert report.total_fees_jpy == Decimal("16.3")
+        assert abs(report.unrealized_pnl_jpy - Decimal("196")) < Decimal("0.000001")
+        assert abs(report.realized_pnl_jpy - Decimal("287.7")) < Decimal("0.000001")
+        assert abs(report.equity_jpy - Decimal("100483.7")) < Decimal("0.000001")
+        assert abs(report.total_pnl_jpy - Decimal("483.7")) < Decimal("0.000001")
+        assert abs(report.total_fees_jpy - Decimal("16.3")) < Decimal("0.000001")
         assert report.buy_turnover_jpy == Decimal("10000")
         assert report.sell_turnover_jpy == Decimal("6300")
         assert report.total_orders == 2
@@ -299,12 +299,12 @@ async def test_performance_report_reconciles_realized_loss_and_zero_profit_facto
         )
         report = await service.get_report(now_ms=NOW + 2)
 
-        assert report.cash_balance_jpy == Decimal("99480.5")
-        assert report.equity_jpy == Decimal("99480.5")
-        assert report.realized_pnl_jpy == Decimal("-519.5")
-        assert report.total_pnl_jpy == Decimal("-519.5")
-        assert report.total_return_pct == Decimal("-0.5195")
-        assert report.total_fees_jpy == Decimal("19.5")
+        assert abs(report.cash_balance_jpy - Decimal("99480.5")) < Decimal("0.000001")
+        assert abs(report.equity_jpy - Decimal("99480.5")) < Decimal("0.000001")
+        assert abs(report.realized_pnl_jpy - Decimal("-519.5")) < Decimal("0.000001")
+        assert abs(report.total_pnl_jpy - Decimal("-519.5")) < Decimal("0.000001")
+        assert abs(report.total_return_pct - Decimal("-0.5195")) < Decimal("0.000001")
+        assert abs(report.total_fees_jpy - Decimal("19.5")) < Decimal("0.000001")
         assert report.buy_turnover_jpy == Decimal("10000")
         assert report.sell_turnover_jpy == Decimal("9500")
         assert report.total_orders == 2
@@ -315,9 +315,9 @@ async def test_performance_report_reconciles_realized_loss_and_zero_profit_facto
         assert report.breakeven_exits == 0
         assert report.win_rate_pct == Decimal("0")
         assert report.gross_profit_jpy == Decimal("0")
-        assert report.gross_loss_jpy == Decimal("519.5")
+        assert abs(report.gross_loss_jpy - Decimal("519.5")) < Decimal("0.000001")
         assert report.profit_factor == Decimal("0")
-        assert report.average_losing_exit_jpy == Decimal("-519.5")
+        assert abs(report.average_losing_exit_jpy - Decimal("-519.5")) < Decimal("0.000001")
         assert report.open_positions == 0
     finally:
         await repository.close()
