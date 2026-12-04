@@ -223,7 +223,7 @@ async def test_private_decision_analytics_reconcile_daily_all_time_and_ledger_ou
                 scanner_eligible_pairs=1,
                 pairs_evaluated=1,
                 selected_pair="xrp_jpy",
-                selected_strategy="breakout_20",
+                selected_strategy="confirmed_breakout",
                 selection_status="selected",
                 rejection_reasons=["portfolio_daily_loss_lock"],
             )
@@ -271,7 +271,7 @@ async def test_private_decision_analytics_reconcile_daily_all_time_and_ledger_ou
         assert all_time["unlinked_filled_decisions_count"] == 0
         assert all_time["fill_conversion_rate_pct"] == Decimal("25")
         assert all_time["selected_strategy_counts"] == {
-            "breakout_20": 1,
+            "confirmed_breakout": 1,
             "trend_pullback": 1,
         }
         assert all_time["scanner_eligible_pair_evaluations"] == 7
