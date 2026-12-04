@@ -26,3 +26,11 @@ def test_scheduler_status_running_means_loop_or_management_pass_is_active():
     assert "self._running = True" in scheduler
     assert "self._pass_active = True" in scheduler
     assert "running=self._running or self._pass_active" in scheduler
+
+
+def test_paper_scheduler_cron_avoids_the_top_of_the_hour():
+    workflow = (ROOT / ".github" / "workflows" / "crypto-paper-scheduler.yml").read_text(
+        encoding="utf-8"
+    )
+    assert 'cron: "2/5 * * * *"' in workflow
+    assert 'cron: "*/5 * * * *"' not in workflow
