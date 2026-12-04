@@ -30,3 +30,5 @@ Re-validate durable audit table privilege revocation on startup: 2026-12-04T06:3
 Phase 6.12.5 reporting added: run the paper-only cycle once to publish the first readable GitHub Actions Summary. Keep persistent hourly auto-entry gate, all risk controls and LIVE_TRADING_ENABLED=false unchanged. Requested: 2026-12-04T07:44:00Z
 
 Phase 6.12.5.1 Gemini validation diagnostics deployed in main. Run normal paper-only verification cycle and report field-level validation failure safely. Preserve hourly cadence, persisted scheduler gate, risk checks and LIVE_TRADING_ENABLED=false. Requested: 2026-12-04
+
+Phase 6.12.5 Gemini hardening: parse JSON text directly, use 90-second HTTP timeout, disable nested SDK retries, preserve one bounded application retry. Run paper-only verification; preserve hourly entry gate and LIVE_TRADING_ENABLED=false. Requested: 2026-12-04
