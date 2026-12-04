@@ -259,7 +259,10 @@ class GeminiMarketInterpreter:
 
                         client = genai.Client(
                             api_key=secret,
-                            http_options=types.HttpOptions(timeout=GEMINI_REQUEST_TIMEOUT_MS),
+                            http_options=types.HttpOptions(
+                                timeout=GEMINI_REQUEST_TIMEOUT_MS,
+                                retry_options=types.HttpRetryOptions(attempts=1),
+                            ),
                         )
                     else:
                         client = self.client_factory(secret)
