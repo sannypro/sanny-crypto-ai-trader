@@ -173,3 +173,10 @@ The next milestone is controlled paper-forward evidence: verify fallback on a na
 ## Phase 6.13.1 — Gemini model reliability analytics
 
 The paper report now includes bounded recent counts of Gemini model assessments, decisions with primary-model output, decisions that used the configured fallback, and the fallback decision rate. These metrics are derived from the private decision-audit sample (maximum 500 rows per period) and expose a completeness flag. When no successful model metadata exists, fallback rate is undefined rather than reported as 0%. They are descriptive operational metrics only; they do not forecast returns or bypass trading gates.
+
+
+## Paper activity dashboard
+
+Open `/dashboard` on the deployed API service. Set `PAPER_DASHBOARD_TOKEN` (at least 32 random characters) in the hosting provider's environment settings, then enter that same token in the dashboard. The token is sent only as the `X-Paper-Dashboard-Token` header for the private decision activity endpoint and is held in page memory for the current tab. Do not use a Gemini API key as this dashboard token.
+
+The dashboard refreshes paper portfolio/performance and displays bounded decision audits, structured Gemini assessments, independent Python validations, rejection reasons and execution summaries. Missing fields are shown as unavailable rather than inferred. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`; the dashboard is read-only and does not submit trades.
