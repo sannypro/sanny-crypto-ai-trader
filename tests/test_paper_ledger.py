@@ -12,6 +12,37 @@ NOW = 1_800_000_000_000
 
 
 @pytest.mark.asyncio
+async def test_scheduler_job_supports_shorter_recovery_timeout_for_long_backfill():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        interval_ms = 6 * 60 * 60 * 1000
+        stale_timeout_ms = 30 * 60 * 1000
+        job_name = "candle-backfill-eth-jpy"
+
+        assert await repository.claim_scheduler_job(
+            job_name=job_name, now_ms=NOW, interval_ms=interval_ms,
+            stale_timeout_ms=stale_timeout_ms,
+        ) is True
+        assert await repository.claim_scheduler_job(
+            job_name=job_name,
+            now_ms=NOW + stale_timeout_ms - 1,
+            interval_ms=interval_ms,
+            stale_timeout_ms=stale_timeout_ms,
+        ) is False
+        assert await repository.claim_scheduler_job(
+            job_name=job_name,
+            now_ms=NOW + stale_timeout_ms + 1,
+            interval_ms=interval_ms,
+            stale_timeout_ms=stale_timeout_ms,
+        ) is True
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_scheduler_job_reclaims_abandoned_running_claim_but_throttles_completed_failure():
     repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
     try:
