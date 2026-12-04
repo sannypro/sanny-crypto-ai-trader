@@ -34,6 +34,7 @@ class MultiProviderMarketInterpreter:
         *,
         gemini_interpreter: GeminiMarketInterpreter,
         groq_api_key: SecretStr | str | None = None,
+        groq_fallback_enabled: bool = False,
         openrouter_api_key: SecretStr | str | None = None,
         groq_gpt_oss_model: str = "openai/gpt-oss-120b",
         groq_qwen_model: str = "qwen/qwen3.8-27b",
@@ -43,6 +44,7 @@ class MultiProviderMarketInterpreter:
     ) -> None:
         self.gemini_interpreter = gemini_interpreter
         self.groq_api_key = groq_api_key
+        self.groq_fallback_enabled = groq_fallback_enabled
         self.openrouter_api_key = openrouter_api_key
         self.groq_gpt_oss_model = groq_gpt_oss_model
         self.groq_qwen_model = groq_qwen_model
@@ -147,7 +149,7 @@ class MultiProviderMarketInterpreter:
             })
 
         groq_key = _secret(self.groq_api_key)
-        if groq_key:
+        if groq_key and self.groq_fallback_enabled:
             for model in (self.groq_gpt_oss_model, self.groq_qwen_model):
                 try:
                     return await self._openai_compatible_analysis(
