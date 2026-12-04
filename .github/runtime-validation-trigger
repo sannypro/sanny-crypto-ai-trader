@@ -16,3 +16,5 @@ User requested another confirmed DATABASE_URL validation: 2026-12-04T03:54:40Z
 Bitbank null best-bid/ask handling patched and regression tests passed; run paper-cycle validation: 2026-12-04T04:01:00Z
 
 Validated bulk candle persistence and per-job abandoned backfill recovery; run latest paper cycle: 2026-12-04T04:22:30Z
+
+Skip pair-specific missing candle history and continue to later eligible markets; validate stale BTC backfill recovery: 2026-12-04T04:29:15Z
