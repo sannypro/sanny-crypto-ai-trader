@@ -170,6 +170,47 @@ def render_paper_run_summary(snapshot: dict, *, timezone_name: str = "Asia/Tokyo
             f"of {all_time.get('total_decisions', 0)} all-time decisions (bounded sample).",
         ])
 
+    today_models = today.get("gemini_model_assessment_counts") or {}
+    all_time_models = all_time.get("gemini_model_assessment_counts") or {}
+    model_names = sorted(set(today_models) | set(all_time_models))
+    model_usage_rows = [
+        [
+            "Decisions with model metadata",
+            today.get("gemini_decisions_with_model_metadata", 0),
+            all_time.get("gemini_decisions_with_model_metadata", 0),
+        ],
+        [
+            "Decisions with primary model result",
+            today.get("gemini_primary_model_decisions_count", 0),
+            all_time.get("gemini_primary_model_decisions_count", 0),
+        ],
+        [
+            "Decisions using fallback",
+            today.get("gemini_fallback_used_decisions_count", 0),
+            all_time.get("gemini_fallback_used_decisions_count", 0),
+        ],
+        [
+            "Fallback decision rate",
+            _pct(today.get("gemini_fallback_decision_rate_pct")),
+            _pct(all_time.get("gemini_fallback_decision_rate_pct")),
+        ],
+    ]
+    model_usage_rows.extend([
+        [f"Model assessments — {name}", today_models.get(name, 0), all_time_models.get(name, 0)]
+        for name in model_names
+    ])
+    lines.extend([
+        "",
+        "### Gemini model usage (bounded audit sample)",
+        "",
+    ])
+    lines.append(_table(["Metric", "Today (JST)", "All time sample"], model_usage_rows))
+    if not all_time.get("gemini_model_usage_counts_complete", True):
+        lines.append(
+            f"Model usage covers only {all_time.get('gemini_model_usage_sampled_decisions', 0)} "
+            f"of {all_time.get('total_decisions', 0)} all-time decisions (bounded sample)."
+        )
+
     lines.extend([
         "",
         "## Latest persisted decision audit",
