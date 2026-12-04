@@ -24,6 +24,8 @@ def test_render_paper_run_summary_includes_visible_safe_account_and_decision_met
                 "liquidity_risk": "moderate",
                 "news_risk": "low",
                 "abstain": False,
+                "model_used": "gemini-3.5-flash-lite",
+                "fallback_used": True,
                 "thesis": "Trend is positive but all later gates still apply.",
             }],
             "python_validations": [{
@@ -92,6 +94,8 @@ def test_render_paper_run_summary_includes_visible_safe_account_and_decision_met
     assert "¥100,000.00" in report
     assert "NO TRADE" in report
     assert "bullish" in report
+    assert "gemini-3.5-flash-lite" in report
+    assert "Fallback" in report
     assert "candidate_not_approved" in report
     assert "Realized exit statistics are account-level only" in report
     assert "LIVE_TRADING_ENABLED" not in report
