@@ -123,3 +123,42 @@ async def test_disabled_groq_key_does_not_count_as_available_fallback():
         groq_fallback_enabled=False,
     )
     assert interpreter.is_configured is False
+
+
+class _GeminiPrimaryAndLiteFailed:
+    """Represent the Gemini interpreter after its primary and Lite model both fail."""
+
+    is_configured = True
+    last_model_used = None
+    last_fallback_used = False
+
+    async def analyze_market(self, snapshot):
+        from sanny_crypto.intelligence.gemini import GeminiInterpretationError
+
+        raise GeminiInterpretationError(
+            "Both Gemini models failed.",
+            provider_error_type="ServerError",
+            http_status_code=503,
+        )
+
+
+async def test_openrouter_fallback_is_used_after_gemini_primary_and_lite_fail():
+    interpreter = MultiProviderMarketInterpreter(
+        gemini_interpreter=_GeminiPrimaryAndLiteFailed(),
+        openrouter_api_key=SecretStr("test-openrouter-key"),
+        http_client_factory=_HttpClient,
+    )
+
+    result = await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    assert result.market_bias == "bullish"
+    assert interpreter.last_provider_used == "openrouter"
+    assert interpreter.last_model_used == "openrouter:openrouter/free"
+    assert interpreter.last_fallback_used is True
+    assert interpreter.last_provider_errors == [
+        {
+            "provider": "gemini",
+            "error_type": "GeminiInterpretationError",
+            "http_status_code": 503,
+        }
+    ]
