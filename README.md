@@ -141,3 +141,10 @@ The change is additive: it uses the existing `paper_scheduler_jobs` checkpoints,
 The Gemini-first paper entry pipeline retains safe provider diagnostics when analysis fails: the SDK exception class and an HTTP status code when available. It does not persist or return the provider response body, API key, request headers or credentials. The paper cycle remains fail-closed: a Gemini provider failure is NO TRADE and Python strategy evaluation and paper execution are not called for that candidate.
 
 The configured `gemini-3.8-flash` identifier is retained; it is a stable Google model ID. This phase does not switch models or alter trading cadence, balances, risk limits or live-trading settings.
+
+
+## Phase 6.10.1 — Bounded Gemini transient-failure retry
+
+The Gemini primary market-analysis request retries once, after a one-second delay, only for transient HTTP statuses 408, 500, 502, 503 and 504. Each attempt uses and closes its own provider client. Authentication/configuration failures, invalid requests and rate limits (including HTTP 429) are not retried. A repeated failure remains NO TRADE, with Python confirmation and paper execution blocked. The retry is read-only and does not alter the one-hour entry interval, risk limits, paper balance, order path or live-trading-disabled setting.
+
+See [Phase 6.10.1 — Bounded retry for transient Gemini failures](docs/PHASE_6_10_1_GEMINI_TRANSIENT_RETRY.md).

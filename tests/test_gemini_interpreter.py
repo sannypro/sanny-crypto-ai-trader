@@ -157,18 +157,36 @@ class _FakeProviderUnavailable(RuntimeError):
 
 
 class _FailingPrimaryModels:
+    def __init__(self):
+        self.calls = 0
+
     async def generate_content(self, *, model, contents, config):
+        self.calls += 1
         raise _FakeProviderUnavailable("service unavailable; do not persist this message")
 
 
 @pytest.mark.asyncio
-async def test_gemini_primary_failure_retains_only_safe_provider_diagnostics():
-    client = _FakePrimaryClient()
-    client.aio.models = _FailingPrimaryModels()
+async def test_gemini_primary_failure_retries_once_and_retains_only_safe_diagnostics(monkeypatch):
+    clients = []
+    failing_models = []
+    sleeps = []
+
+    async def no_wait(delay):
+        sleeps.append(delay)
+
+    def client_factory(key):
+        client = _FakePrimaryClient()
+        models = _FailingPrimaryModels()
+        client.aio.models = models
+        clients.append(client)
+        failing_models.append(models)
+        return client
+
+    monkeypatch.setattr("sanny_crypto.intelligence.gemini.asyncio.sleep", no_wait)
     interpreter = GeminiMarketInterpreter(
         SecretStr("not-a-real-key"),
         model="gemini-3.8-flash",
-        client_factory=lambda key: client,
+        client_factory=client_factory,
     )
 
     with pytest.raises(GeminiInterpretationError) as caught:
@@ -178,5 +196,78 @@ async def test_gemini_primary_failure_retains_only_safe_provider_diagnostics():
     assert error.provider_error_type == "_FakeProviderUnavailable"
     assert error.http_status_code == 503
     assert "service unavailable" not in str(error)
+    assert [models.calls for models in failing_models] == [1, 1]
+    assert sleeps == [1.0]
+    assert len(clients) == 2
+    assert all(client.aio.closed and client.closed for client in clients)
+
+
+@pytest.mark.asyncio
+async def test_gemini_primary_analysis_retries_transient_503_then_succeeds(monkeypatch):
+    clients = []
+    sleeps = []
+
+    async def no_wait(delay):
+        sleeps.append(delay)
+
+    def client_factory(key):
+        client = _FakePrimaryClient()
+        if not clients:
+            client.aio.models = _FailingPrimaryModels()
+        clients.append(client)
+        return client
+
+    monkeypatch.setattr("sanny_crypto.intelligence.gemini.asyncio.sleep", no_wait)
+    interpreter = GeminiMarketInterpreter(
+        SecretStr("not-a-real-key"),
+        model="gemini-3.8-flash",
+        client_factory=client_factory,
+    )
+
+    result = await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    assert result.market_bias == "bullish"
+    assert len(clients) == 2
+    assert all(client.aio.closed and client.closed for client in clients)
+    assert sleeps == [1.0]
+
+
+class _FakeRateLimited(RuntimeError):
+    code = 429
+
+
+class _RateLimitedPrimaryModels:
+    def __init__(self):
+        self.calls = 0
+
+    async def generate_content(self, *, model, contents, config):
+        self.calls += 1
+        raise _FakeRateLimited("quota exceeded; do not persist this message")
+
+
+@pytest.mark.asyncio
+async def test_gemini_primary_analysis_does_not_retry_rate_limit(monkeypatch):
+    client = _FakePrimaryClient()
+    rate_limited_models = _RateLimitedPrimaryModels()
+    client.aio.models = rate_limited_models
+    sleeps = []
+
+    async def no_wait(delay):
+        sleeps.append(delay)
+
+    monkeypatch.setattr("sanny_crypto.intelligence.gemini.asyncio.sleep", no_wait)
+    interpreter = GeminiMarketInterpreter(
+        SecretStr("not-a-real-key"),
+        model="gemini-3.8-flash",
+        client_factory=lambda key: client,
+    )
+
+    with pytest.raises(GeminiInterpretationError) as caught:
+        await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    assert caught.value.http_status_code == 429
+    assert rate_limited_models.calls == 1
+    assert sleeps == []
+    assert "quota exceeded" not in str(caught.value)
     assert client.aio.closed is True
     assert client.closed is True

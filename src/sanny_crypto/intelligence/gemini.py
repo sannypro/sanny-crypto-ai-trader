@@ -1,5 +1,6 @@
 """Gemini primary market analysis and optional explanation of deterministic metrics."""
 
+import asyncio
 import json
 from typing import Any, Callable, Literal
 
@@ -56,6 +57,15 @@ def _wrap_provider_error(message: str, exc: Exception) -> GeminiInterpretationEr
         provider_error_type=provider_error_type,
         http_status_code=http_status_code,
     )
+
+
+_RETRYABLE_GEMINI_HTTP_STATUS_CODES = frozenset({408, 500, 502, 503, 504})
+
+
+def _is_retryable_provider_error(exc: Exception) -> bool:
+    """Retry only a small set of transient HTTP failures; never retry auth or quota errors."""
+    _, status_code = _provider_error_metadata(exc)
+    return status_code in _RETRYABLE_GEMINI_HTTP_STATUS_CODES
 
 
 class GeminiMarketInterpretation(BaseModel):
@@ -188,13 +198,6 @@ class GeminiMarketInterpreter:
             if len(snapshot_json) > 60_000:
                 raise ValueError("Market snapshot exceeds the configured input bound.")
 
-            if self.client_factory is None:
-                from google import genai
-
-                client = genai.Client(api_key=secret)
-            else:
-                client = self.client_factory(secret)
-
             from google.genai import types
 
             prompt = (
@@ -212,21 +215,41 @@ class GeminiMarketInterpreter:
                 "Return only the requested structured JSON.\\n\\n"
                 "Raw market snapshot (JSON):\\n" + snapshot_json
             )
-            async_client = client.aio
-            try:
-                response = await async_client.models.generate_content(
-                    model=self.model,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        response_schema=GeminiPrimaryMarketAnalysis,
-                        temperature=0.1,
-                        max_output_tokens=900,
-                    ),
-                )
-            finally:
-                await async_client.aclose()
-                client.close()
+
+            response = None
+            for attempt in range(2):
+                client = None
+                try:
+                    if self.client_factory is None:
+                        from google import genai
+
+                        client = genai.Client(api_key=secret)
+                    else:
+                        client = self.client_factory(secret)
+
+                    async_client = client.aio
+                    try:
+                        response = await async_client.models.generate_content(
+                            model=self.model,
+                            contents=prompt,
+                            config=types.GenerateContentConfig(
+                                response_mime_type="application/json",
+                                response_schema=GeminiPrimaryMarketAnalysis,
+                                temperature=0.1,
+                                max_output_tokens=900,
+                            ),
+                        )
+                    finally:
+                        try:
+                            await async_client.aclose()
+                        finally:
+                            client.close()
+                    break
+                except Exception as exc:
+                    if attempt == 0 and _is_retryable_provider_error(exc):
+                        await asyncio.sleep(1.0)
+                        continue
+                    raise
 
             parsed = getattr(response, "parsed", None)
             if isinstance(parsed, GeminiPrimaryMarketAnalysis):
