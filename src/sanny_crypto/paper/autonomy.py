@@ -85,11 +85,14 @@ class PaperAutoEntryService:
 
     @staticmethod
     def _gemini_allows_python_review(analysis) -> bool:
+        # Gemini supplies descriptive context, not a bullish-only entry veto.
+        # Bearish/ranging markets may contain valid range-reversion or dip-buy setups;
+        # deterministic Python research, walk-forward qualification and risk gates decide.
         return (
-            analysis.market_bias == "bullish"
-            and analysis.trend_state == "uptrend"
-            and analysis.momentum_state == "positive"
-            and analysis.volatility_risk in {"low", "moderate"}
+            analysis.market_bias in {"bullish", "bearish", "neutral"}
+            and analysis.trend_state in {"uptrend", "downtrend", "range", "mixed"}
+            and analysis.momentum_state in {"positive", "negative", "mixed"}
+            and analysis.volatility_risk in {"low", "moderate", "high"}
             and analysis.liquidity_risk in {"low", "moderate"}
             and analysis.news_risk in {"low", "moderate"}
             and analysis.abstain is False
