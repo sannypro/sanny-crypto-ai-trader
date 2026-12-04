@@ -103,8 +103,10 @@ class StrategyResearchEngine:
                 explanation="Not enough closed-candle data to calculate a cost-aware reference setup.",
             )
 
-        stop = entry - atr * self.stop_atr_multiple
-        target = entry + atr * self.target_atr_multiple
+        stop_multiple = Decimal("1.2") if strategy == "dip_buying" else self.stop_atr_multiple
+        target_multiple = Decimal("1.8") if strategy == "dip_buying" else self.target_atr_multiple
+        stop = entry - atr * stop_multiple
+        target = entry + atr * target_multiple
         stop_risk = (entry - stop) / entry * TEN_THOUSAND
         gross_target = (target - entry) / entry * TEN_THOUSAND
         net_headroom = gross_target - round_trip_cost
