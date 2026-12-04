@@ -53,7 +53,7 @@ from sanny_crypto.strategy.engine import StrategyResearchEngine
 from sanny_crypto.strategy.service import StrategyResearchService
 
 
-LOGGER = logging.getLogger(__name__)
+LOGGER = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
