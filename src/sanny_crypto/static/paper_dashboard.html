@@ -155,12 +155,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     <div class="last-update" id="lastUpdated">সর্বশেষ আপডেট: অপেক্ষমাণ</div>
   </section>
 
-  <section class="auth" aria-label="Dashboard password login">
-    <input id="dashboardPassword" type="password" autocomplete="current-password" placeholder="Dashboard password লিখো">
-    <button class="btn primary" id="connectBtn">🔐 Login</button>
+  <section class="auth" aria-label="Dashboard password setup and login">
+    <input id="dashboardPassword" type="password" autocomplete="new-password" placeholder="নিজের password লিখো (কমপক্ষে ১২ অক্ষর)">
+    <input id="confirmPassword" type="password" autocomplete="new-password" placeholder="Password আবার লিখো" hidden>
+    <button class="btn primary" id="connectBtn">🔐 Password সেট করো</button>
     <button class="btn ghost" id="logoutBtn" hidden>Logout</button>
-    <span class="auth-state" id="authState">লগইন প্রয়োজন</span>
-    <div class="auth-note" id="authNote">একবার password দিয়ে Login করলেই হবে। Secure browser session ৭ দিন পর্যন্ত মনে রাখবে; password কোথাও save করা হয় না।</div>
+    <span class="auth-state" id="authState">প্রথমবার password সেট করতে হবে</span>
+    <div class="auth-note" id="authNote">নিজের শক্তিশালী password নিজেই তৈরি করো। এটি encrypted hash হিসেবে database-এ থাকবে; Render token লাগবে না।</div>
   </section>
 
   <section class="hero-grid">
@@ -300,14 +301,21 @@ async function request(path,options={}){
   }
   return body;
 }
+let passwordSetupRequired=true;
 function setAuthUI(loggedIn){
   $("dashboardPassword").hidden=loggedIn;
+  $("confirmPassword").hidden=loggedIn||!passwordSetupRequired;
   $("connectBtn").hidden=loggedIn;
   $("logoutBtn").hidden=!loggedIn;
-  setText("authState",loggedIn?"লগইন সক্রিয় · ৭ দিন":"লগইন প্রয়োজন");
+  $("connectBtn").textContent=passwordSetupRequired?"🔐 Password সেট করো":"🔐 Login";
+  $("dashboardPassword").autocomplete=passwordSetupRequired?"new-password":"current-password";
+  $("confirmPassword").autocomplete="new-password";
+  setText("authState",loggedIn?"লগইন সক্রিয় · ৭ দিন":passwordSetupRequired?"প্রথমবার password সেট করো":"লগইন প্রয়োজন");
   $("authNote").textContent=loggedIn
-    ?"এই browser-এ secure login session সক্রিয়। Password আবার লিখতে হবে না। Logout করলে session সঙ্গে সঙ্গে শেষ হবে।"
-    :"একবার password দিয়ে Login করলেই হবে। Secure browser session ৭ দিন পর্যন্ত মনে রাখবে; password কোথাও save করা হয় না।";
+    ?"এই browser-এ secure login session সক্রিয়। Logout করলে session শেষ হবে।"
+    :passwordSetupRequired
+      ?"কমপক্ষে ১২ অক্ষরের password দাও এবং আবার লিখে নিশ্চিত করো। Password-এর hash database-এ থাকবে; আগের token লাগবে না।"
+      :"নিজের সেট করা password দিয়ে Login করো। Secure browser session ৭ দিন থাকবে।";
 }
 function setConnection(label,kind){
   const el=$("connectionPill");
@@ -484,21 +492,23 @@ async function refreshDashboard(){
 }
 async function connect(){
   const password=$("dashboardPassword").value;
-  if(!password){setText("authState","Password লিখতে হবে");setConnection("Password প্রয়োজন","warn");return}
-  $("connectBtn").disabled=true;$("connectBtn").textContent="Login হচ্ছে…";
+  if(!password){setText("authState","Password লিখতে হবে");return}
+  if(passwordSetupRequired&&password!==$("confirmPassword").value){setText("authState","দুইবার একই password লিখো");return}
+  if(passwordSetupRequired&&password.length<12){setText("authState","কমপক্ষে ১২ অক্ষর লাগবে");return}
+  $("connectBtn").disabled=true;$("connectBtn").textContent="অপেক্ষা করো…";
   try{
-    await request("auth/login",{method:"POST",body:JSON.stringify({password})});
-    $("dashboardPassword").value="";
-    connected=true;setAuthUI(true);setConnection("Login সফল","good");
+    await request(passwordSetupRequired?"auth/setup":"auth/login",{method:"POST",body:JSON.stringify({password})});
+    $("dashboardPassword").value="";$("confirmPassword").value="";
+    connected=true;setAuthUI(true);setConnection(passwordSetupRequired?"Password তৈরি হয়েছে":"Login সফল","good");
     await refreshDashboard();
     if(timer)clearInterval(timer);
     timer=setInterval(refreshDashboard,30000);
   }catch(error){
-    connected=false;setText("authState",error.status===401?"Password ভুল":"Service পাওয়া যাচ্ছে না");
+    connected=false;setText("authState",error.status===401?"Password ভুল":error.message);
     setConnection("Login হয়নি","bad");
     $("activityList").innerHTML='<div class="error">'+safe(error.message)+'</div>';
   }finally{
-    $("connectBtn").disabled=false;$("connectBtn").textContent="🔐 Login";
+    $("connectBtn").disabled=false;$("connectBtn").textContent=passwordSetupRequired?"🔐 Password সেট করো":"🔐 Login";
   }
 }
 async function logout(){
@@ -512,6 +522,9 @@ async function logout(){
 }
 async function restoreSession(){
   try{
+    const authStatus=await request("auth/status");
+    passwordSetupRequired=!!authStatus.setup_required;
+    setAuthUI(false);
     await request("activity?limit=1");
     connected=true;setAuthUI(true);setConnection("Login সক্রিয়","good");
     await refreshDashboard();
@@ -526,6 +539,7 @@ $("connectBtn").addEventListener("click",connect);
 $("logoutBtn").addEventListener("click",logout);
 $("refreshBtn").addEventListener("click",refreshDashboard);
 $("dashboardPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
+$("confirmPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
 restoreSession();
 </script>
 </body>
