@@ -77,3 +77,12 @@ Phase 6.12 is complete only when analytics reconcile to the paper ledger, decisi
 - Reconcile primary/fallback model outcomes, error classes, decision audits, NO TRADE reasons and ledger totals.
 - Review strategy and model reliability only over a sufficiently large out-of-sample paper-forward sample; a single fallback success or trade is not evidence of profitability.
 - Keep model commentary descriptive and retain all deterministic Python, walk-forward, news, microstructure and portfolio-risk gates.
+
+
+### 6.13.1 — Bounded Gemini model-usage analytics (implemented; CI verified 2026-12-04)
+- Extended the existing private decision analytics with per-model assessment counts, primary-model decisions, fallback-used decisions and fallback decision rate.
+- Metrics share the newest bounded audit sample (maximum 500 per period) and include sampled-row/completeness metadata; model-assessment counts are not represented as decision counts.
+- Fallback rate is undefined when there are no model-tagged assessments and is rendered as N/A, not 0%.
+- GitHub Actions CI #302 passed Ruff and all 237 tests. See [Phase 6.13.1 verification](PHASE_6_13_1_GEMINI_MODEL_USAGE_ANALYTICS.md).
+- No public endpoint, schema change or raw provider data was introduced.
+- Remaining: verify the real primary-or-fallback model on a naturally due hourly paper decision and reconcile it with the private audit/ledger.
