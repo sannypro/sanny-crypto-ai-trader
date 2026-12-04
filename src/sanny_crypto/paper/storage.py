@@ -946,7 +946,7 @@ class SQLAlchemyPaperLedgerRepository:
                 "gemini_fallback_decision_rate_pct": (
                     Decimal(gemini_fallback_used_decisions_count) * Decimal("100")
                     / Decimal(gemini_decisions_with_model_metadata)
-                    if gemini_decisions_with_model_metadata else Decimal("0")
+                    if gemini_decisions_with_model_metadata else None
                 ),
                 "gemini_model_usage_sample_limit": sample_limit,
                 "gemini_model_usage_sampled_decisions": sampled_decisions,
