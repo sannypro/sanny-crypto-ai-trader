@@ -178,12 +178,16 @@ async def test_scheduler_loop_resumes_after_transient_manager_failure(tmp_path):
         stop = asyncio.Event()
         task = asyncio.create_task(scheduler.run_forever(stop))
         await asyncio.wait_for(manager.second_call.wait(), timeout=3)
+        # The continuous worker remains running between management passes.
+        running_status = await scheduler.status()
+        assert running_status.running is True
         stop.set()
         await asyncio.wait_for(task, timeout=2)
         status = await scheduler.status()
         assert manager.calls >= 2
         assert status.last_error is None
         assert status.runs_completed >= 2
+        assert status.running is False
         assert status.shared_lease_owner is None
     finally:
         await repository.close()
