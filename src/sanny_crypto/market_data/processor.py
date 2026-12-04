@@ -20,6 +20,8 @@ from sanny_crypto.market_data.quality import DataQualityGate
 class MarketEventRepository(Protocol):
     async def append_event(self, event: NormalizedMarketEvent) -> bool: ...
 
+    async def append_events(self, events: list[NormalizedMarketEvent]) -> int: ...
+
     async def list_events(
         self,
         *,
@@ -93,11 +95,40 @@ class MarketDataProcessor:
         received_at_ms: int | None = None,
     ) -> IngestSummary:
         summary = IngestSummary()
+        accepted_events: list[NormalizedMarketEvent] = []
+        clock = (
+            received_at_ms
+            if received_at_ms is not None
+            else int(datetime.now(timezone.utc).timestamp() * 1000)
+        )
         for candle in sorted(candles, key=lambda item: item.timestamp):
-            result = await self.ingest_event(
-                candle_event(candle, source=source, received_at_ms=received_at_ms)
-            )
+            event = candle_event(candle, source=source, received_at_ms=received_at_ms)
+            decision = self.quality_gate.check(event, now_ms=clock)
+            if decision.status == "accepted":
+                accepted_events.append(event)
+            else:
+                self.metrics[decision.status] += 1
+                self._add_result(summary, decision.status)
+
+        if not accepted_events:
+            return summary
+
+        append_many = getattr(self.repository, "append_events", None)
+        if callable(append_many):
+            inserted = await append_many(accepted_events)
+            duplicates = len(accepted_events) - inserted
+            summary.accepted += inserted
+            summary.duplicates += duplicates
+            self.metrics["accepted"] += inserted
+            self.metrics["duplicate"] += duplicates
+            return summary
+
+        # Compatibility fallback for repositories implementing only append_event.
+        for event in accepted_events:
+            inserted = await self.repository.append_event(event)
+            result = "accepted" if inserted else "duplicate"
             self._add_result(summary, result)
+            self.metrics[result] += 1
         return summary
 
     async def ingest_transactions(
