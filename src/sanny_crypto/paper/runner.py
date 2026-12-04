@@ -3,7 +3,9 @@
 import asyncio
 import json
 import os
+import re
 import time
+from urllib.parse import quote
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -36,6 +38,10 @@ def database_target_diagnostics(database_url: str, expected_project_ref: str) ->
     pooler = host.endswith(".pooler.supabase.com")
     expected_user = f"postgres.{expected_project_ref}" if pooler else "postgres"
     expected_host = None if pooler else host == f"db.{expected_project_ref}.supabase.co"
+    userinfo = database_url.split("://", 1)[-1].split("@", 1)[0]
+    raw_password = userinfo.split(":", 1)[1] if ":" in userinfo else ""
+    decoded_password = url.password or ""
+    canonical_encoded_password = quote(decoded_password, safe="-._~")
     return {
         "parse_state": "valid",
         "driver": url.drivername,
@@ -46,6 +52,16 @@ def database_target_diagnostics(database_url: str, expected_project_ref: str) ->
         "connection_type": "supabase_session_pooler" if pooler else "direct_or_other",
         "pooler_host_detected": pooler,
         "password_present": url.password is not None and url.password != "",
+        "password_length": len(decoded_password),
+        "password_contains_reserved_chars": any(
+            char in ":/?#[]@!        "password_present": url.password is not None and url.password != "",'()*+,;=% " for char in decoded_password
+        ),
+        "password_reserved_chars_percent_encoded": (
+            raw_password.lower() == canonical_encoded_password.lower()
+        ),
+        "password_has_malformed_percent_escape": bool(
+            re.search(r"%(?![0-9a-fA-F]{2})", raw_password)
+        ),
         "username_matches_expected": username == expected_user,
         "host_matches_expected_project": expected_host,
         "expected_project_ref": expected_project_ref,
