@@ -223,6 +223,8 @@ class GeminiMarketInterpreter:
             raise GeminiInterpretationError("Gemini market snapshot must be a JSON object.")
 
         try:
+            from google.genai import types
+
             snapshot_json = json.dumps(
                 market_snapshot, ensure_ascii=False, separators=(",", ":"), allow_nan=False
             )
