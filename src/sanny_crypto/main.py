@@ -194,6 +194,7 @@ async def lifespan(application: FastAPI):
         candle_limit=settings.paper_auto_entry_candle_limit,
         entry_interval_seconds=settings.paper_auto_entry_interval_seconds,
         enabled=paper_auto_entry_enabled,
+        audit_repository=paper_repository,
     )
     application.state.paper_performance_service = PaperPerformanceService(
         paper_ledger_repository=paper_repository,
