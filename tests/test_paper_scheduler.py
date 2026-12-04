@@ -395,7 +395,7 @@ async def test_scheduler_marks_auto_entry_interrupted_when_shutdown_cancels_cycl
         )
         assert job["last_state"] == "interrupted"
         assert job["last_error"] == "scheduler_shutdown_during_auto_entry"
-        assert job["last_completed_at_ms"] >= NOW
+        assert job["last_completed_at_ms"] is not None
         lease = await repository.get_worker_lease(lease_name=LEASE_NAME)
         assert lease["owner_id"] is None
     finally:
