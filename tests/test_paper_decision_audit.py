@@ -190,9 +190,6 @@ async def test_private_decision_analytics_reconcile_daily_all_time_and_ledger_ou
             now_ms=NOW,
         )
         assert created is True
-        portfolio = await repository.get_portfolio_snapshot(limit=10)
-        fill = portfolio.recent_fills[0]
-
         filled = PaperAutoEntryCycleResponse(
             state="filled",
             generated_at_ms=NOW,
