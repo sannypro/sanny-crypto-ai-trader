@@ -19,6 +19,36 @@ from sanny_crypto.paper.models import (
 router = APIRouter(prefix="/paper", tags=["paper-trading"])
 
 
+@router.get("/activity")
+async def get_paper_activity(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict:
+    """Return bounded private decision explanations for the dashboard.
+
+    Only structured assessments, independent Python validations, reason codes and
+    execution summaries are exposed. Raw prompts, provider payloads and credentials
+    are never returned.
+    """
+    repository = request.app.state.paper_ledger_repository
+    try:
+        decisions = await repository.list_recent_auto_entry_decisions(limit=limit)
+        analytics = await repository.get_auto_entry_decision_analytics(
+            now_ms=int(time.time() * 1000),
+            timezone_name=request.app.state.settings.default_timezone,
+            sample_limit=min(limit, 200),
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=503, detail="Paper account is not initialized.") from exc
+    return {
+        "environment": "paper",
+        "live_trading_enabled": False,
+        "generated_at_ms": int(time.time() * 1000),
+        "decisions": decisions,
+        "analytics": analytics,
+    }
+
+
 @router.get("/portfolio", response_model=PaperPortfolioResponse)
 async def get_paper_portfolio(
     request: Request,
