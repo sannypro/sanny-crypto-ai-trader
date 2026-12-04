@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.8-flash"
     gemini_fallback_model: str | None = "gemini-3.5-flash-lite"
     groq_api_key: SecretStr | None = None
+    groq_fallback_enabled: bool = False
     groq_gpt_oss_model: str = "openai/gpt-oss-120b"
     groq_qwen_model: str = "qwen/qwen3.8-27b"
     openrouter_api_key: SecretStr | None = None
