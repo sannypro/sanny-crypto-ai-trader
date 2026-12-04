@@ -301,3 +301,28 @@ async def test_gemini_primary_validation_error_exposes_only_field_path_and_error
     assert "SENSITIVE_RESPONSE_VALUE_MUST_NOT_BE_LOGGED" not in str(error)
     assert client.aio.closed is True
     assert client.closed is True
+
+
+
+@pytest.mark.asyncio
+async def test_primary_client_uses_bounded_timeout_and_disables_nested_sdk_retries(monkeypatch):
+    from google import genai
+
+    captured = {}
+    client = _FakePrimaryClient()
+
+    def fake_client_factory(**kwargs):
+        captured.update(kwargs)
+        return client
+
+    monkeypatch.setattr(genai, "Client", fake_client_factory)
+    interpreter = GeminiMarketInterpreter(SecretStr("not-a-real-key"))
+
+    result = await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    assert result.market_bias == "bullish"
+    options = captured["http_options"]
+    assert options.timeout == 90_000
+    assert options.retry_options.attempts == 1
+    assert client.aio.closed is True
+    assert client.closed is True
