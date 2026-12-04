@@ -50,7 +50,8 @@ class PaperPositionScheduler:
         self.last_auto_entry_result = None
         self.last_auto_entry_error: str | None = None
         self._lease_held = False
-        self._running = False
+        self._running = False  # Long-lived run_forever loop, not the current pass.
+        self._pass_active = False
 
     async def _renew_until_stopped(self, stop_event: asyncio.Event) -> bool:
         """Heartbeat the shared lease; return False if ownership was lost."""
@@ -139,7 +140,7 @@ class PaperPositionScheduler:
             return False
 
         self._lease_held = True
-        self._running = True
+        self._pass_active = True
         self.last_started_at_ms = now
         heartbeat_stop = asyncio.Event()
         manager_task = asyncio.create_task(
@@ -181,7 +182,7 @@ class PaperPositionScheduler:
             completed = int(time.time() * 1000)
             self.last_completed_at_ms = completed
             self.runs_completed += 1
-            self._running = False
+            self._pass_active = False
             self._lease_held = False
             released = await self.paper_ledger_repository.release_worker_lease(
                 lease_name=LEASE_NAME,
@@ -195,6 +196,7 @@ class PaperPositionScheduler:
         """Run immediately, then at a fixed interval; finish the active tick on shutdown."""
         if not self.enabled:
             return
+        self._running = True
         LOGGER.info(
             "Paper position scheduler started (interval=%ss lease=%ss owner=%s)",
             self.interval_seconds,
@@ -236,7 +238,7 @@ class PaperPositionScheduler:
         )
         return PaperSchedulerStatus(
             enabled=self.enabled,
-            running=self._running,
+            running=self._running or self._pass_active,
             interval_seconds=self.interval_seconds,
             lease_seconds=self.lease_seconds,
             auto_entry_enabled=self.paper_auto_entry_service is not None,
