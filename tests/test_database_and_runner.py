@@ -1,7 +1,7 @@
 import pytest
 
 from sanny_crypto.database import create_database_engine
-from sanny_crypto.paper.runner import has_walk_forward_history
+from sanny_crypto.paper.runner import database_target_diagnostics, has_walk_forward_history
 
 
 @pytest.mark.asyncio
@@ -31,3 +31,30 @@ def test_walk_forward_history_requires_all_three_closed_timeframes():
     assert not has_walk_forward_history({**enough, "1min": [1] * 9599})
     assert not has_walk_forward_history({**enough, "5min": [1] * 1799})
     assert not has_walk_forward_history({**enough, "15min": [1] * 599})
+
+
+def test_database_diagnostics_identify_pooler_target_without_exposing_password():
+    result = database_target_diagnostics(
+        "postgresql://postgres.zseotgdiktzgidbuncjt:do-not-print@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres",
+        "zseotgdiktzgidbuncjt",
+    )
+    assert result["username_matches_expected"] is True
+    assert result["pooler_host_detected"] is True
+    assert result["password_present"] is True
+    assert "do-not-print" not in str(result)
+
+
+def test_database_diagnostics_flag_wrong_project_username():
+    result = database_target_diagnostics(
+        "postgresql://postgres:secret@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres",
+        "zseotgdiktzgidbuncjt",
+    )
+    assert result["username_matches_expected"] is False
+
+
+def test_database_diagnostics_flag_wrong_direct_host():
+    result = database_target_diagnostics(
+        "postgresql://postgres:secret@db.otherproject.supabase.co:5432/postgres",
+        "zseotgdiktzgidbuncjt",
+    )
+    assert result["host_matches_expected_project"] is False
