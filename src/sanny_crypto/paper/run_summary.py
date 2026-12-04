@@ -171,6 +171,8 @@ def render_paper_run_summary(snapshot: dict, *, timezone_name: str = "Asia/Tokyo
     for item in (auto_entry.get("gemini_assessments") or [])[:3]:
         gemini_rows.append([
             item.get("pair"),
+            item.get("model_used"),
+            item.get("fallback_used"),
             item.get("market_bias"),
             item.get("trend_state"),
             item.get("momentum_state"),
@@ -181,7 +183,7 @@ def render_paper_run_summary(snapshot: dict, *, timezone_name: str = "Asia/Tokyo
             item.get("thesis"),
         ])
     lines.append(_table(
-        ["Pair", "Bias", "Trend", "Momentum", "Volatility", "Liquidity", "News", "Abstain", "Thesis"],
+        ["Pair", "Model", "Fallback", "Bias", "Trend", "Momentum", "Volatility", "Liquidity", "News", "Abstain", "Thesis"],
         gemini_rows,
     ))
 
