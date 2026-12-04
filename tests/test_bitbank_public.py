@@ -246,3 +246,34 @@ async def test_default_intraday_candles_merge_previous_and_current_utc_days():
         assert candles[0].timestamp < candles[1].timestamp
     finally:
         await http_client.aclose()
+
+
+
+@pytest.mark.asyncio
+async def test_current_utc_day_not_published_yet_uses_previous_day_history():
+    requested_paths = []
+    today = datetime.now(timezone.utc).date()
+    previous_date = (today - timedelta(days=1)).strftime("%Y%m%d")
+    current_date = today.strftime("%Y%m%d")
+
+    async def handler(request):
+        requested_paths.append(request.url.path)
+        if request.url.path.endswith(current_date):
+            return httpx.Response(404, json={"success": 0, "data": {"code": 10000}})
+        return httpx.Response(200, json={"success": 1, "data": {
+            "candlestick": [{
+                "type": "1min",
+                "ohlcv": [["1", "3", "0.5", "2", "7", 1_700_000_000_000]],
+            }],
+        }})
+
+    client, http_client = _client_with_handler(handler)
+    try:
+        candles = await client.get_candlesticks("btc_jpy", "1min")
+        assert requested_paths == [
+            f"/btc_jpy/candlestick/1min/{previous_date}",
+            f"/btc_jpy/candlestick/1min/{current_date}",
+        ]
+        assert len(candles) == 1
+    finally:
+        await http_client.aclose()

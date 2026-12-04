@@ -249,7 +249,10 @@ class BitbankPublicClient:
             request_dates = [previous_utc_day, current_date_text]
 
         candles: list[Candle] = []
-        for request_date in request_dates:
+        for date_index, request_date in enumerate(request_dates):
+            if date_index:
+                # Keep the two-day rolling query below the public REST request rate.
+                await asyncio.sleep(0.15)
             try:
                 data = await self._get(
                     f"/{pair}/candlestick/{interval}/{request_date}"
