@@ -58,6 +58,7 @@ async def test_groq_fallback_is_used_when_gemini_is_not_configured():
     interpreter = MultiProviderMarketInterpreter(
         gemini_interpreter=_GeminiUnavailable(),
         groq_api_key=SecretStr("test-key"),
+        groq_fallback_enabled=True,
         http_client_factory=_HttpClient,
     )
 
@@ -88,3 +89,19 @@ async def test_no_provider_configured_fails_closed():
         assert "NO TRADE" in str(exc)
     else:
         raise AssertionError("Expected fail-closed provider error.")
+
+
+
+async def test_openrouter_is_used_before_disabled_groq_fallback():
+    interpreter = MultiProviderMarketInterpreter(
+        gemini_interpreter=_GeminiUnavailable(),
+        groq_api_key=SecretStr("test-groq-key"),
+        openrouter_api_key=SecretStr("test-openrouter-key"),
+        http_client_factory=_HttpClient,
+    )
+
+    result = await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    assert result.market_bias == "bullish"
+    assert interpreter.last_provider_used == "openrouter"
+    assert interpreter.last_model_used == "openrouter:openrouter/free"
