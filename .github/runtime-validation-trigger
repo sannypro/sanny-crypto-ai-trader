@@ -24,7 +24,9 @@ Continue resumable BTC JPY 15min candle backfill tasks after first 18-task batch
 All three pairs reached walk-forward history readiness; run hourly-due Gemini-first paper-entry evaluation: 2026-12-04T05:41:49Z
 
 Phase 6.10.1 merged; validate current paper runner without bypassing hourly entry cadence: 2026-12-04T06:09:30Z
+
 Private paper-entry decision audit added; validate schema initialization and paper runtime safely: 2026-12-04T06:26:00Z
+
 Re-validate durable audit table privilege revocation on startup: 2026-12-04T06:32:00Z
 
 Phase 6.12.5 reporting added: run the paper-only cycle once to publish the first readable GitHub Actions Summary. Keep persistent hourly auto-entry gate, all risk controls and LIVE_TRADING_ENABLED=false unchanged. Requested: 2026-12-04T07:44:00Z
@@ -36,3 +38,5 @@ Phase 6.12.5 Gemini hardening: parse JSON text directly, use 90-second HTTP time
 Gemini Flash-Lite fallback added: on primary model provider or structured-output errors, try gemini-3.5-flash-lite; persist actual model/fallback flag in paper decision audit. Run CI and normal paper-only validation. Preserve the one-hour entry cadence and LIVE_TRADING_ENABLED=false. Requested: 2026-12-04
 
 Phase 6.13.1 runtime validation: read bounded Gemini model usage analytics and latest private decision audit into the paper Summary. Do not bypass the persisted 3,600-second auto-entry interval; no forced trade. Keep TRADING_MODE=paper and LIVE_TRADING_ENABLED=false. Requested: 2026-12-04
+
+Phase 6.13.2: run one naturally due paper-forward cycle; verify model/fallback metadata, NO TRADE reason or paper fill, and reconcile the virtual ledger. Preserve the 3,600-second auto-entry gate and all safety checks. Paper mode only; LIVE_TRADING_ENABLED=false. Requested: 2026-12-04T14:54:28Z
