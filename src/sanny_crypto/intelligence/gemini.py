@@ -139,11 +139,15 @@ class GeminiMarketInterpreter:
         api_key: SecretStr | str | None,
         *,
         model: str = "gemini-3.8-flash",
+        fallback_model: str | None = "gemini-3.5-flash-lite",
         client_factory: Callable[[str], Any] | None = None,
     ) -> None:
         self.api_key = api_key
         self.model = model
+        self.fallback_model = fallback_model
         self.client_factory = client_factory
+        self.last_model_used: str | None = None
+        self.last_fallback_used = False
 
     def _secret(self) -> str | None:
         if self.api_key is None:
@@ -155,6 +159,47 @@ class GeminiMarketInterpreter:
     @property
     def is_configured(self) -> bool:
         return bool(self._secret())
+
+    async def _fallback_after_error(
+        self,
+        operation: str,
+        arguments: tuple[Any, ...],
+        primary_error: Exception,
+        message: str,
+    ) -> Any:
+        """Run the configured Lite model once the primary model cannot provide valid output."""
+        if not self.fallback_model or self.fallback_model == self.model:
+            raise _wrap_provider_error(message, primary_error) from primary_error
+
+        fallback = GeminiMarketInterpreter(
+            self.api_key,
+            model=self.fallback_model,
+            fallback_model=None,
+            client_factory=self.client_factory,
+        )
+        try:
+            result = await getattr(fallback, operation)(*arguments)
+        except GeminiNotConfiguredError:
+            raise
+        except Exception as fallback_error:
+            if isinstance(fallback_error, GeminiInterpretationError):
+                primary_type, primary_status = _provider_error_metadata(primary_error)
+                if isinstance(primary_error, GeminiInterpretationError):
+                    primary_type = primary_error.provider_error_type or primary_type
+                    primary_status = primary_error.http_status_code or primary_status
+                fallback_error.primary_model = self.model
+                fallback_error.primary_provider_error_type = primary_type
+                fallback_error.primary_http_status_code = primary_status
+                fallback_error.fallback_model = self.fallback_model
+                raise fallback_error from primary_error
+            raise _wrap_provider_error(
+                "Both the primary Gemini model and the Lite fallback failed.",
+                fallback_error,
+            ) from primary_error
+
+        self.last_model_used = fallback.last_model_used or self.fallback_model
+        self.last_fallback_used = True
+        return result
 
     async def interpret(
         self, analysis: MarketIntelligenceResponse
@@ -206,18 +251,23 @@ class GeminiMarketInterpreter:
                 await async_client.aclose()
                 client.close()
 
-            return _parse_structured_response(
+            result = _parse_structured_response(
                 response,
                 GeminiMarketInterpretation,
                 "Gemini returned an empty response.",
             )
+            self.last_model_used = self.model
+            self.last_fallback_used = False
+            return result
         except GeminiNotConfiguredError:
             raise
         except Exception as exc:
-            raise _wrap_provider_error(
-                "Gemini interpretation failed or returned invalid structured output.",
+            return await self._fallback_after_error(
+                "interpret",
+                (analysis,),
                 exc,
-            ) from exc
+                "Gemini interpretation failed on both the primary and Lite fallback models.",
+            )
 
 
     async def analyze_market(
@@ -297,17 +347,27 @@ class GeminiMarketInterpreter:
                         continue
                     raise
 
-            return _parse_structured_response(
+            result = _parse_structured_response(
                 response,
                 GeminiPrimaryMarketAnalysis,
                 "Gemini returned an empty market analysis.",
             )
+            self.last_model_used = self.model
+            self.last_fallback_used = False
+            return result
         except GeminiNotConfiguredError:
             raise
-        except GeminiInterpretationError:
-            raise
-        except Exception as exc:
-            raise _wrap_provider_error(
-                "Gemini primary market analysis failed or returned invalid structured output.",
+        except GeminiInterpretationError as exc:
+            return await self._fallback_after_error(
+                "analyze_market",
+                (market_snapshot,),
                 exc,
-            ) from exc
+                "Gemini primary market analysis failed on both the primary and Lite fallback models.",
+            )
+        except Exception as exc:
+            return await self._fallback_after_error(
+                "analyze_market",
+                (market_snapshot,),
+                exc,
+                "Gemini primary market analysis failed on both the primary and Lite fallback models.",
+            )
