@@ -5,7 +5,7 @@ import hmac
 import secrets
 import time
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from sanny_crypto.exchange.bitbank.catalog import BitbankCatalogError
@@ -54,6 +54,19 @@ def _has_dashboard_session(request: Request, password: str) -> bool:
         return False
     expected = _dashboard_session_signature(password, expires_at)
     return secrets.compare_digest(supplied_signature, expected)
+
+
+def require_dashboard_auth(request: Request) -> None:
+    """Protect all paper account inspection and execution endpoints."""
+    configured_password = _dashboard_password(request)
+    if not configured_password:
+        raise HTTPException(status_code=503, detail="Dashboard password is not configured.")
+    legacy_token = request.headers.get("x-paper-dashboard-token", "")
+    authenticated = _has_dashboard_session(request, configured_password) or (
+        bool(legacy_token) and secrets.compare_digest(legacy_token, configured_password)
+    )
+    if not authenticated:
+        raise HTTPException(status_code=401, detail="Dashboard login required.")
 
 
 @router.post("/auth/login")
@@ -106,16 +119,7 @@ async def get_paper_activity(
     execution summaries are exposed. Raw prompts, provider payloads and credentials
     are never returned.
     """
-    configured_password = _dashboard_password(request)
-    if not configured_password:
-        raise HTTPException(status_code=503, detail="Dashboard password is not configured.")
-    # Keep the old header temporarily for compatibility with existing private clients.
-    legacy_token = request.headers.get("x-paper-dashboard-token", "")
-    authenticated = _has_dashboard_session(request, configured_password) or (
-        bool(legacy_token) and secrets.compare_digest(legacy_token, configured_password)
-    )
-    if not authenticated:
-        raise HTTPException(status_code=401, detail="Dashboard login required.")
+    require_dashboard_auth(request)
     repository = request.app.state.paper_ledger_repository
     try:
         decisions = await repository.list_recent_auto_entry_decisions(limit=limit)
@@ -135,7 +139,11 @@ async def get_paper_activity(
     }
 
 
-@router.get("/portfolio", response_model=PaperPortfolioResponse)
+@router.get(
+    "/portfolio",
+    response_model=PaperPortfolioResponse,
+    dependencies=[Depends(require_dashboard_auth)],
+)
 async def get_paper_portfolio(
     request: Request,
     limit: int = Query(default=25, ge=1, le=100),
@@ -148,7 +156,11 @@ async def get_paper_portfolio(
 
 
 
-@router.post("/execute", response_model=PaperExecutionOutcome)
+@router.post(
+    "/execute",
+    response_model=PaperExecutionOutcome,
+    dependencies=[Depends(require_dashboard_auth)],
+)
 async def execute_paper_entry(
     request: Request,
     payload: PaperEntryRequest,
@@ -168,7 +180,11 @@ async def execute_paper_entry(
 
 
 
-@router.post("/manage", response_model=PaperManageResponse)
+@router.post(
+    "/manage",
+    response_model=PaperManageResponse,
+    dependencies=[Depends(require_dashboard_auth)],
+)
 async def manage_paper_positions(request: Request) -> PaperManageResponse:
     """Evaluate stored paper exits and simulate reduce-only SELL fills from public market data."""
     try:
@@ -183,14 +199,22 @@ async def manage_paper_positions(request: Request) -> PaperManageResponse:
 
 
 
-@router.get("/scheduler", response_model=PaperSchedulerStatus)
+@router.get(
+    "/scheduler",
+    response_model=PaperSchedulerStatus,
+    dependencies=[Depends(require_dashboard_auth)],
+)
 async def get_paper_scheduler_status(request: Request) -> PaperSchedulerStatus:
     """Return local scheduler health and shared database lease ownership."""
     return await request.app.state.paper_position_scheduler.status()
 
 
 
-@router.get("/performance", response_model=PaperPerformanceReport)
+@router.get(
+    "/performance",
+    response_model=PaperPerformanceReport,
+    dependencies=[Depends(require_dashboard_auth)],
+)
 async def get_paper_performance(request: Request) -> PaperPerformanceReport:
     """Return ledger-derived paper performance using fresh ticker marks for open positions."""
     try:
