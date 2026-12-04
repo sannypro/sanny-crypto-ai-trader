@@ -35,16 +35,38 @@ class DashboardLoginRequest(BaseModel):
 
 
 async def _ensure_dashboard_credentials(request: Request) -> None:
+    # Initialize once per application process. The privileged application DB connection
+    # continues to read/write this table; Supabase Data API roles receive no table access.
+    if getattr(request.app.state, "paper_dashboard_credentials_initialized", False):
+        return
     engine = request.app.state.paper_ledger_repository.engine
     async with engine.begin() as connection:
-        await connection.execute(text("""
-            CREATE TABLE IF NOT EXISTS paper_dashboard_credentials (
-                credential_id VARCHAR(32) PRIMARY KEY,
-                password_salt VARCHAR(64) NOT NULL,
-                password_hash VARCHAR(128) NOT NULL,
-                updated_at_ms BIGINT NOT NULL
-            )
-        """))
+        if connection.dialect.name == "postgresql":
+            await connection.execute(text("""
+                CREATE TABLE IF NOT EXISTS public.paper_dashboard_credentials (
+                    credential_id VARCHAR(32) PRIMARY KEY,
+                    password_salt VARCHAR(64) NOT NULL,
+                    password_hash VARCHAR(128) NOT NULL,
+                    updated_at_ms BIGINT NOT NULL
+                )
+            """))
+            await connection.execute(text(
+                "ALTER TABLE public.paper_dashboard_credentials ENABLE ROW LEVEL SECURITY"
+            ))
+            await connection.execute(text(
+                "REVOKE ALL PRIVILEGES ON TABLE public.paper_dashboard_credentials "
+                "FROM anon, authenticated, PUBLIC"
+            ))
+        else:
+            await connection.execute(text("""
+                CREATE TABLE IF NOT EXISTS paper_dashboard_credentials (
+                    credential_id VARCHAR(32) PRIMARY KEY,
+                    password_salt VARCHAR(64) NOT NULL,
+                    password_hash VARCHAR(128) NOT NULL,
+                    updated_at_ms BIGINT NOT NULL
+                )
+            """))
+    request.app.state.paper_dashboard_credentials_initialized = True
 
 
 async def _get_dashboard_credential(request: Request):
