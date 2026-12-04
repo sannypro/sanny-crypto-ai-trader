@@ -41,11 +41,13 @@ Phase 6.12.1 baseline verification, Phase 6.12.2 ledger-derived performance regr
 - No public endpoint, schema migration, or audit-table privilege change was introduced.
 - GitHub Actions CI run #247 passed Ruff and all 226 tests. See [Phase 6.12.4 verification](PHASE_6_12_4_PRIVATE_DECISION_ANALYTICS.md).
 
-### 6.12.5 — Verification and forward observation
-- Re-run Ruff and the full test suite after final documentation/integration changes.
-- Re-verify PostgreSQL RLS and grants after application startup.
-- Observe at least one naturally due hourly auto-entry cycle; never shorten cadence or force an order for a demo.
-- Compare analytics against raw ledger totals and document any data gaps, especially the current lack of per-decision SELL-exit linkage.
+### 6.12.5 — Visible run reporting, verification and forward observation (reporting code verified 2026-12-04)
+- Each one-shot GitHub Actions paper cycle now writes a human-readable Markdown report to the workflow run's Summary tab through `GITHUB_STEP_SUMMARY`.
+- The report includes paper account metrics, fresh-mark equity when available, open positions, recent paper orders, scheduler/position-manager results, the latest Gemini summary, independent Python validation, rejection reasons, daily/all-time analytics and market-data/backfill readiness.
+- Reporting is best-effort and cannot stop the paper cycle. Missing or stale market marks are labelled unavailable instead of being treated as zero unrealized P&L.
+- Added isolated renderer/writer tests. GitHub Actions CI run #252 passed Ruff and all 229 tests.
+- View it at **Actions → Crypto paper scheduler → latest run → Summary**. A newly generated report appears after the next crypto runner invocation; the older runs do not gain retroactive summaries.
+- Still pending: verify the first post-change paper-run Summary, re-verify PostgreSQL RLS/grants after runtime startup, observe at least one naturally due hourly entry decision, and compare analytics with persisted ledger totals. Never shorten cadence or force an order for a demo.
 
 ## Safety invariants
 
