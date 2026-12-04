@@ -352,6 +352,42 @@ async def test_primary_503_uses_gemini_35_flash_lite_fallback(monkeypatch):
     assert all(client.aio.closed and client.closed for client in clients)
 
 @pytest.mark.asyncio
+async def test_invalid_primary_structured_output_falls_back_to_flash_lite():
+    clients = []
+    model_calls = []
+
+    class ModelAwareModels:
+        async def generate_content(self, *, model, contents, config):
+            model_calls.append(model)
+            if model == "gemini-3.8-flash":
+                return SimpleNamespace(text='{"market_bias":"not-a-valid-bias"}')
+            return await _FakePrimaryModels().generate_content(
+                model=model, contents=contents, config=config
+            )
+
+    def client_factory(key):
+        client = _FakePrimaryClient()
+        client.aio.models = ModelAwareModels()
+        clients.append(client)
+        return client
+
+    interpreter = GeminiMarketInterpreter(
+        SecretStr("not-a-real-key"),
+        model="gemini-3.8-flash",
+        client_factory=client_factory,
+    )
+
+    result = await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    assert result.market_bias == "bullish"
+    assert model_calls == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    assert interpreter.last_model_used == "gemini-3.5-flash-lite"
+    assert interpreter.last_fallback_used is True
+    assert len(clients) == 2
+    assert all(client.aio.closed and client.closed for client in clients)
+
+
+@pytest.mark.asyncio
 async def test_primary_client_uses_bounded_timeout_and_disables_nested_sdk_retries(monkeypatch):
     from google import genai
 
