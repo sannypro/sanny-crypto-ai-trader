@@ -64,6 +64,27 @@ class SQLAlchemyMarketEventRepository:
             result = await connection.execute(statement)
         return result.rowcount == 1
 
+    async def append_events(self, events: list[NormalizedMarketEvent]) -> int:
+        """Insert a batch of normalized events in one transaction; return inserted rows."""
+        if not events:
+            return 0
+        values = [event.model_dump() for event in events]
+        dialect = self.engine.dialect.name
+        if dialect == "sqlite":
+            statement = sqlite_insert(market_events).on_conflict_do_nothing(
+                index_elements=["event_id"]
+            )
+        elif dialect == "postgresql":
+            statement = postgresql_insert(market_events).on_conflict_do_nothing(
+                index_elements=["event_id"]
+            )
+        else:
+            statement = market_events.insert()
+
+        async with self.engine.begin() as connection:
+            result = await connection.execute(statement, values)
+        return max(0, int(result.rowcount or 0))
+
     async def list_events(
         self,
         *,
