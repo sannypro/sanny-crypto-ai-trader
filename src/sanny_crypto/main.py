@@ -30,6 +30,7 @@ from sanny_crypto.config import get_settings
 from sanny_crypto.exchange.bitbank.catalog import BitbankMarketCatalogClient
 from sanny_crypto.exchange.bitbank.client import BitbankPublicClient
 from sanny_crypto.intelligence.gemini import GeminiMarketInterpreter
+from sanny_crypto.intelligence.multi_provider import MultiProviderMarketInterpreter
 from sanny_crypto.intelligence.service import MarketIntelligenceService
 from sanny_crypto.market_data.processor import MarketDataProcessor
 from sanny_crypto.market_data.candle_refresh import run_candle_refresh_worker
@@ -92,10 +93,19 @@ async def lifespan(application: FastAPI):
     application.state.market_data_processor = processor
     application.state.technical_analysis_service = TechnicalAnalysisService(repository)
     application.state.market_intelligence_service = MarketIntelligenceService(repository)
-    application.state.gemini_market_interpreter = GeminiMarketInterpreter(
+    gemini_interpreter = GeminiMarketInterpreter(
         settings.gemini_api_key,
         model=settings.gemini_model,
         fallback_model=settings.gemini_fallback_model,
+    )
+    application.state.gemini_market_interpreter = MultiProviderMarketInterpreter(
+        gemini_interpreter=gemini_interpreter,
+        groq_api_key=settings.groq_api_key,
+        openrouter_api_key=settings.openrouter_api_key,
+        groq_gpt_oss_model=settings.groq_gpt_oss_model,
+        groq_qwen_model=settings.groq_qwen_model,
+        openrouter_model=settings.openrouter_model,
+        timeout_seconds=settings.ai_provider_timeout_seconds,
     )
     application.state.news_repository = news_repository
     application.state.news_feed_client = news_client
