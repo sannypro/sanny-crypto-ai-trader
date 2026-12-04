@@ -19,7 +19,7 @@ async def test_scheduler_job_reclaims_abandoned_running_claim_but_throttles_comp
             initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
         )
         interval_ms = 6 * 60 * 60 * 1000
-        stale_after_ms = 30 * 60 * 1000
+        stale_after_ms = 60 * 60 * 1000
         job_name = "candle-backfill-btc-jpy"
 
         assert await repository.claim_scheduler_job(
