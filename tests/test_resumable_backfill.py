@@ -119,9 +119,9 @@ async def test_resumable_backfill_skips_completed_and_retries_failed_task():
             max_tasks=2,
         )
 
-        assert second["tasks_skipped_completed"] == 2
-        assert second["tasks_attempted"] == 0
-        assert second["tasks_completed"] == 0
-        assert len(client.calls) == 1
+        assert second["tasks_skipped_completed"] == 1
+        assert second["tasks_attempted"] == 2
+        assert second["tasks_completed"] == 2
+        assert len(client.calls) == 3
     finally:
         await repository.close()
