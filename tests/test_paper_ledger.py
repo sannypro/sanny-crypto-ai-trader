@@ -505,3 +505,45 @@ async def test_decision_analytics_keeps_fallback_rate_undefined_without_model_me
         assert all_time["gemini_model_usage_counts_complete"] is True
     finally:
         await repository.close()
+
+
+
+@pytest.mark.asyncio
+async def test_interrupted_scheduler_job_can_be_reclaimed_before_hourly_interval(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'paper-auto-entry-interrupted-recovery.db'}"
+    )
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        assert await repository.claim_scheduler_job(
+            job_name="autonomous-paper-entry",
+            now_ms=NOW,
+            interval_ms=3_600_000,
+        )
+        await repository.complete_scheduler_job(
+            job_name="autonomous-paper-entry",
+            now_ms=NOW + 1_000,
+            success=False,
+            state="interrupted",
+            error="scheduler_shutdown_during_auto_entry",
+        )
+
+        assert await repository.claim_scheduler_job(
+            job_name="autonomous-paper-entry",
+            now_ms=NOW + 1_001,
+            interval_ms=3_600_000,
+        )
+        status = await repository.get_scheduler_job_status(
+            job_name="autonomous-paper-entry"
+        )
+        assert status["last_state"] == "running"
+        assert status["last_started_at_ms"] == NOW + 1_001
+        assert status["last_error"] == (
+            "reclaimed interrupted job after scheduler shutdown"
+        )
+    finally:
+        await repository.close()
