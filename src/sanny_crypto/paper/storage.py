@@ -181,6 +181,27 @@ paper_scheduler_jobs = Table(
     Column("last_error", String(240), nullable=True),
 )
 
+paper_entry_decision_audits = Table(
+    "paper_entry_decision_audits",
+    metadata,
+    Column("audit_id", String(32), primary_key=True),
+    Column("generated_at_ms", BigInteger, nullable=False),
+    Column("state", String(32), nullable=False),
+    Column("scanner_eligible_pairs", BigInteger, nullable=False, default=0),
+    Column("pairs_evaluated", BigInteger, nullable=False, default=0),
+    Column("selected_pair", String(40), nullable=True),
+    Column("selected_strategy", String(40), nullable=True),
+    Column("selection_status", String(32), nullable=True),
+    Column("gemini_assessments_json", JSON, nullable=False),
+    Column("python_validations_json", JSON, nullable=False),
+    Column("rejection_reasons_json", JSON, nullable=False),
+    Column("execution_summary_json", JSON, nullable=True),
+)
+Index(
+    "ix_paper_entry_decisions_generated",
+    paper_entry_decision_audits.c.generated_at_ms,
+)
+
 class InsufficientPaperCashError(ValueError):
     """A paper BUY would make the virtual cash balance negative."""
 
@@ -622,6 +643,110 @@ class SQLAlchemyPaperLedgerRepository:
                     last_error=error[:240] if error else None,
                 )
             )
+
+    async def record_auto_entry_decision(self, response) -> str:
+        """Persist bounded decision evidence without raw provider errors or credentials."""
+        audit_id = uuid4().hex
+
+        gemini_items = []
+        for item in response.gemini_assessments[:3]:
+            if not isinstance(item, dict):
+                continue
+            allowed = (
+                "pair", "market_bias", "trend_state", "momentum_state",
+                "volatility_risk", "liquidity_risk", "news_risk", "abstain",
+            )
+            safe_item = {key: item[key] for key in allowed if key in item}
+            if "thesis" in item:
+                safe_item["thesis"] = str(item["thesis"])[:1200]
+            if "observations" in item:
+                safe_item["observations"] = [
+                    str(value)[:400] for value in item["observations"][:8]
+                ]
+            for key in ("risk_flags", "data_gaps"):
+                if key in item:
+                    safe_item[key] = [
+                        str(value)[:160] for value in item[key][:20]
+                    ]
+            gemini_items.append(safe_item)
+
+        python_items = []
+        for item in response.python_validations[:3]:
+            if not isinstance(item, dict):
+                continue
+            safe_item = {}
+            for key in ("pair", "state", "news_guard_state", "error_type"):
+                if key in item:
+                    safe_item[key] = str(item[key])[:120]
+            for key in ("passing_strategies", "rejection_reasons"):
+                if key in item:
+                    safe_item[key] = [
+                        str(value)[:200] for value in item[key][:40]
+                    ]
+            python_items.append(safe_item)
+
+        execution_summary = None
+        execution = response.paper_execution
+        if execution is not None:
+            risk = getattr(execution, "risk_evaluation", None)
+            execution_summary = {
+                "state": str(execution.state)[:32],
+                "pair": str(execution.pair)[:40],
+                "strategy": str(execution.strategy)[:40],
+                "rejection_reasons": [
+                    str(value)[:200]
+                    for value in execution.rejection_reasons[:40]
+                ],
+                "risk_state": (
+                    str(risk.state)[:32] if risk is not None else None
+                ),
+            }
+
+        values = {
+            "audit_id": audit_id,
+            "generated_at_ms": int(response.generated_at_ms),
+            "state": str(response.state)[:32],
+            "scanner_eligible_pairs": int(response.scanner_eligible_pairs),
+            "pairs_evaluated": int(response.pairs_evaluated),
+            "selected_pair": (
+                str(response.selected_pair)[:40]
+                if response.selected_pair is not None else None
+            ),
+            "selected_strategy": (
+                str(response.selected_strategy)[:40]
+                if response.selected_strategy is not None else None
+            ),
+            "selection_status": (
+                str(response.selection_status)[:32]
+                if response.selection_status is not None else None
+            ),
+            "gemini_assessments_json": gemini_items,
+            "python_validations_json": python_items,
+            "rejection_reasons_json": [
+                str(value)[:240] for value in response.rejection_reasons[:100]
+            ],
+            "execution_summary_json": execution_summary,
+        }
+        async with self.engine.begin() as connection:
+            await connection.execute(
+                paper_entry_decision_audits.insert().values(**values)
+            )
+        return audit_id
+
+    async def list_recent_auto_entry_decisions(self, *, limit: int = 50) -> list[dict]:
+        """Read the newest private paper-entry decision audits."""
+        if not 1 <= limit <= 500:
+            raise ValueError("Decision audit limit must be between 1 and 500.")
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(
+                select(paper_entry_decision_audits)
+                .order_by(
+                    paper_entry_decision_audits.c.generated_at_ms.desc(),
+                    paper_entry_decision_audits.c.audit_id.desc(),
+                )
+                .limit(limit)
+            )).mappings().all()
+        return [dict(row) for row in rows]
 
     async def get_scheduler_job_status(self, *, job_name: str) -> dict | None:
         async with self.engine.connect() as connection:
