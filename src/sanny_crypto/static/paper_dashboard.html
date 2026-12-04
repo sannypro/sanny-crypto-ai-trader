@@ -258,7 +258,7 @@ const safe = value => String(value ?? "—").replace(/[&<>"']/g,c=>({"&":"&amp;"
 const obj = value => value && typeof value === "object" && !Array.isArray(value) ? value : {};
 const arr = value => Array.isArray(value) ? value : [];
 const setText = (id,value) => { $(id).textContent = value == null ? "—" : String(value); };
-const colorValue = (id,value) => { const el=$(id); el.textContent=value==null?"—":value; el.classList.remove("positive","negative","warning-text"); const n=Number(value); if(Number.isFinite(n))el.classList.add(n>0?"positive":n<0?"negative":""); };
+const colorValue = (id,displayValue,signValue=displayValue) => { const el=$(id); el.textContent=displayValue==null?"—":displayValue; el.classList.remove("positive","negative","warning-text"); const n=Number(signValue); if(Number.isFinite(n)&&n>0)el.classList.add("positive"); if(Number.isFinite(n)&&n<0)el.classList.add("negative"); };
 const stateText = state => ({filled:"Paper fill সম্পন্ন",no_trade:"শর্ত মেলেনি · No trade",blocked:"Risk / safety gate-এ blocked",no_eligible_candidates:"যোগ্য pair পাওয়া যায়নি",disabled:"Bot বন্ধ",already_processed:"আগেই process হয়েছে"}[state] || state || "অজানা");
 const stateClass = state => state==="filled"?"good":state==="no_trade"||state==="blocked"?"warn":state==="disabled"?"bad":"neutral";
 const trendText = value => ({uptrend:"Uptrend",downtrend:"Downtrend",range:"Range",mixed:"Mixed",unclear:"Unclear",bullish:"Bullish",bearish:"Bearish",neutral:"Neutral",positive:"Positive",negative:"Negative",moderate:"Moderate",low:"Low",high:"High",extreme:"Extreme",unknown:"Unknown"}[value] || value || "তথ্য নেই");
@@ -346,16 +346,22 @@ function renderPerformance(perf,portfolio){
     setText("realizedPnl","—");setText("unrealizedPnl","—");
     setText("fees","—");setText("profitFactor","—");
     $("totalReturn").textContent="Performance API unavailable";
+    setText("cash",yen(portfolio?.account?.cash_balance_jpy));
+    setText("openCount",arr(portfolio?.open_positions).length);
+    setText("openNames",arr(portfolio?.open_positions).map(p=>p.pair).join(", ")||"এখন কোনো open position নেই");
+    setText("fillCount",arr(portfolio?.recent_fills).length);
+    setText("orderCount",arr(portfolio?.recent_orders).length+" orders");
+    setText("heroPositions",arr(portfolio?.open_positions).length);
     return;
   }
   setText("equity",yen(perf.equity_jpy));
   setText("cash",yen(perf.cash_balance_jpy ?? portfolio?.account?.cash_balance_jpy));
-  colorValue("totalPnl",yen(perf.total_pnl_jpy));
+  colorValue("totalPnl",yen(perf.total_pnl_jpy),perf.total_pnl_jpy);
   setText("totalReturn",pct(perf.total_return_pct)+" · শুরু থেকে");
-  colorValue("dailyPnl",yen(perf.daily_pnl_jpy));
+  colorValue("dailyPnl",yen(perf.daily_pnl_jpy),perf.daily_pnl_jpy);
   setText("dailyReturn",pct(perf.daily_return_pct)+" · আজ");
-  colorValue("realizedPnl",yen(perf.realized_pnl_jpy));
-  colorValue("unrealizedPnl",yen(perf.unrealized_pnl_jpy));
+  colorValue("realizedPnl",yen(perf.realized_pnl_jpy),perf.realized_pnl_jpy);
+  colorValue("unrealizedPnl",yen(perf.unrealized_pnl_jpy),perf.unrealized_pnl_jpy);
   setText("fees",yen(perf.total_fees_jpy));
   setText("profitFactor",perf.profit_factor==null?"—":fmt(perf.profit_factor));
   setText("openCount",perf.open_positions??portfolio?.open_positions?.length??0);
