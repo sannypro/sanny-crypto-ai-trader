@@ -123,3 +123,9 @@ Gemini missing configuration, provider errors, malformed JSON, unclear/conflicti
 ## GitHub Actions paper runner
 
 See [Phase 6.9 — Supabase persistence and GitHub Actions paper runner](docs/PHASE_6_9_GITHUB_ACTIONS_PAPER_RUNNER.md) for the dedicated Supabase database setup, required repository secrets, scheduled paper-cycle workflow, historical candle bootstrap and runtime safety limits. GitHub Actions scheduling is best-effort and is paper-only, not a real-time live-trading service.
+
+## Phase 6.9.1 — Resumable historical backfill
+
+The GitHub Actions paper runner now checkpoints historical candle ingestion per pair, completed date and timeframe in the existing scheduler-job table. Each cycle attempts at most 18 new tasks; already completed tasks are skipped, while empty, partial and failed tasks can retry after 15 minutes. Today's candles are refreshed separately, and the selector's full closed-candle and walk-forward gates remain unchanged.
+
+See [Phase 6.9.1 — Resumable historical candle backfill](docs/PHASE_6_9_1_RESUMABLE_BACKFILL.md). This remains paper-only and does not submit exchange orders.
