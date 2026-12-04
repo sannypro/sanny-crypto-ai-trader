@@ -146,34 +146,93 @@ class ShortTermBacktestEngine:
                 intel_15m_cache[idx15] = self.intelligence.analyze(self._intelligence_context(fifteen, idx15))
             intel5 = intel_5m_cache[idx5]
             intel15 = intel_15m_cache[idx15]
-            if intel5.market_regime != "bullish" or intel15.market_regime != "bullish":
-                continue
             point = points_1m[index]
+            previous_point = points_1m[index - 1]
             if point.atr_14 is None or point.atr_14 <= ZERO:
-                continue
-            if intel5.volatility_regime == "high" or intel15.volatility_regime == "high":
                 continue
 
             one_intel = self.intelligence.analyze(self._intelligence_context(one, index))
-            if one_intel.volatility_regime == "high":
-                continue
-            if strategy == "trend_pullback":
+            higher_regimes = {intel5.market_regime, intel15.market_regime}
+            high_volatility = any(
+                item.volatility_regime == "high" for item in (one_intel, intel5, intel15)
+            )
+
+            if strategy in {"trend_pullback", "confirmed_breakout"}:
+                if (
+                    intel5.market_regime != "bullish"
+                    or intel15.market_regime != "bullish"
+                    or high_volatility
+                ):
+                    continue
+                if strategy == "trend_pullback":
+                    signal = (
+                        point.ema_9 is not None and point.ema_21 is not None
+                        and point.ema_9 > point.ema_21
+                        and signal_candle.close > point.ema_21
+                        and point.rsi_14 is not None
+                        and Decimal("45") <= point.rsi_14 <= Decimal("70")
+                        and point.macd_histogram is not None and point.macd_histogram > ZERO
+                        and one_intel.volume_ratio is not None
+                        and one_intel.volume_ratio >= Decimal("0.8")
+                    )
+                else:
+                    signal = one_intel.breakout.status == "bullish_confirmed"
+            elif strategy == "mean_reversion":
+                range_regime = (
+                    higher_regimes <= {"sideways", "transitional"}
+                    and "sideways" in higher_regimes
+                )
+                lower_band = point.bollinger_lower
+                recent_lower_touch = any(
+                    points_1m[offset].bollinger_lower is not None
+                    and one[offset].low <= points_1m[offset].bollinger_lower
+                    for offset in range(max(0, index - 2), index + 1)
+                )
                 signal = (
-                    point.ema_9 is not None and point.ema_21 is not None
-                    and point.ema_9 > point.ema_21
-                    and signal_candle.close > point.ema_21
+                    range_regime
+                    and not high_volatility
                     and point.rsi_14 is not None
-                    and Decimal("45") <= point.rsi_14 <= Decimal("70")
-                    and point.macd_histogram is not None and point.macd_histogram > ZERO
+                    and previous_point.rsi_14 is not None
+                    and Decimal("25") <= point.rsi_14 <= Decimal("45")
+                    and point.rsi_14 > previous_point.rsi_14
+                    and lower_band is not None
+                    and signal_candle.close > lower_band
+                    and recent_lower_touch
+                    and signal_candle.close > signal_candle.open
                     and one_intel.volume_ratio is not None
                     and one_intel.volume_ratio >= Decimal("0.8")
                 )
+            elif strategy == "dip_buying":
+                recent_lower_touch = any(
+                    points_1m[offset].bollinger_lower is not None
+                    and one[offset].low <= points_1m[offset].bollinger_lower
+                    for offset in range(max(0, index - 2), index + 1)
+                )
+                minimum_rsi = Decimal("30") if high_volatility else Decimal("20")
+                maximum_rsi = Decimal("32") if high_volatility else Decimal("40")
+                minimum_volume = Decimal("1.5") if high_volatility else Decimal("1.0")
+                signal = (
+                    recent_lower_touch
+                    and point.rsi_14 is not None
+                    and previous_point.rsi_14 is not None
+                    and minimum_rsi <= point.rsi_14 <= maximum_rsi
+                    and point.rsi_14 > previous_point.rsi_14
+                    and point.ema_9 is not None
+                    and signal_candle.close > point.ema_9
+                    and signal_candle.close > one[index - 1].high
+                    and signal_candle.close > signal_candle.open
+                    and one_intel.volume_ratio is not None
+                    and one_intel.volume_ratio >= minimum_volume
+                )
             else:
-                signal = one_intel.breakout.status == "bullish_confirmed"
+                signal = False
             if not signal:
                 continue
-            stop = signal_candle.close - point.atr_14
-            target = signal_candle.close + point.atr_14 * Decimal("1.5")
+
+            stop_multiple = Decimal("1.2") if strategy == "dip_buying" else ONE
+            target_multiple = Decimal("1.8") if strategy == "dip_buying" else Decimal("1.5")
+            stop = signal_candle.close - point.atr_14 * stop_multiple
+            target = signal_candle.close + point.atr_14 * target_multiple
             if stop <= ZERO:
                 continue
             setups[index] = _Setup(index, stop, target)
