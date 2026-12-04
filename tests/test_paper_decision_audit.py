@@ -169,3 +169,196 @@ async def test_decision_audit_persists_stable_paper_order_and_fill_references():
         assert row["execution_summary_json"]["strategy"] == "trend_pullback"
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_private_decision_analytics_reconcile_daily_all_time_and_ledger_outcomes():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW - 1,
+        )
+        order, created = await repository.record_fill(
+            pair="btc_jpy",
+            side="buy",
+            quantity=Decimal("0.001"),
+            price=Decimal("10000000"),
+            fee_jpy=Decimal("10"),
+            idempotency_key="analytics-buy",
+            now_ms=NOW,
+        )
+        assert created is True
+        portfolio = await repository.get_portfolio_snapshot(limit=10)
+        fill = portfolio.recent_fills[0]
+
+        filled = PaperAutoEntryCycleResponse(
+            state="filled",
+            generated_at_ms=NOW,
+            scanner_eligible_pairs=3,
+            pairs_evaluated=2,
+            selected_pair="btc_jpy",
+            selected_strategy="trend_pullback",
+            selection_status="selected",
+            paper_execution=PaperExecutionOutcome(
+                state="filled",
+                pair="btc_jpy",
+                strategy="trend_pullback",
+                generated_at_ms=NOW,
+                order=order,
+            ),
+        )
+        await repository.record_auto_entry_decision(filled)
+        await repository.record_auto_entry_decision(
+            PaperAutoEntryCycleResponse(
+                state="no_trade",
+                generated_at_ms=NOW + 1,
+                scanner_eligible_pairs=2,
+                pairs_evaluated=1,
+                rejection_reasons=["gemini_market_context_not_suitable_for_long_spot:eth_jpy"],
+            )
+        )
+        await repository.record_auto_entry_decision(
+            PaperAutoEntryCycleResponse(
+                state="blocked",
+                generated_at_ms=NOW + 2,
+                scanner_eligible_pairs=1,
+                pairs_evaluated=1,
+                selected_pair="xrp_jpy",
+                selected_strategy="breakout_20",
+                selection_status="selected",
+                rejection_reasons=["portfolio_daily_loss_lock"],
+            )
+        )
+        await repository.record_auto_entry_decision(
+            PaperAutoEntryCycleResponse(
+                state="no_trade",
+                generated_at_ms=NOW - 2 * 86_400_000,
+                scanner_eligible_pairs=1,
+                pairs_evaluated=0,
+                rejection_reasons=["historical_no_trade_reason"],
+            )
+        )
+
+        _, sell_created = await repository.record_fill(
+            pair="btc_jpy",
+            side="sell",
+            quantity=Decimal("0.001"),
+            price=Decimal("9500000"),
+            fee_jpy=Decimal("9.5"),
+            idempotency_key="analytics-sell",
+            now_ms=NOW + 3,
+        )
+        assert sell_created is True
+
+        analytics = await repository.get_auto_entry_decision_analytics(
+            now_ms=NOW + 4,
+            timezone_name="Asia/Tokyo",
+            sample_limit=10,
+        )
+
+        all_time = analytics["all_time"]
+        today = analytics["today"]
+        assert all_time["total_decisions"] == 4
+        assert all_time["state_counts"] == {
+            "filled": 1,
+            "no_trade": 2,
+            "blocked": 1,
+        }
+        assert all_time["no_trade_count"] == 2
+        assert all_time["no_trade_rate_pct"] == Decimal("50")
+        assert all_time["filled_decisions_count"] == 1
+        assert all_time["order_linked_decisions_count"] == 1
+        assert all_time["fill_linked_decisions_count"] == 1
+        assert all_time["unlinked_filled_decisions_count"] == 0
+        assert all_time["fill_conversion_rate_pct"] == Decimal("25")
+        assert all_time["selected_strategy_counts"] == {
+            "breakout_20": 1,
+            "trend_pullback": 1,
+        }
+        assert all_time["scanner_eligible_pair_evaluations"] == 7
+        assert all_time["evaluated_pair_total"] == 4
+        assert all_time["rejection_reason_counts_complete"] is True
+        assert {item["reason"] for item in all_time["rejection_reason_counts"]} == {
+            "gemini_market_context_not_suitable_for_long_spot:eth_jpy",
+            "portfolio_daily_loss_lock",
+            "historical_no_trade_reason",
+        }
+
+        assert today["total_decisions"] == 3
+        assert today["state_counts"] == {
+            "filled": 1,
+            "no_trade": 1,
+            "blocked": 1,
+        }
+        assert today["no_trade_rate_pct"] == Decimal(100) / Decimal(3)
+        assert today["fill_conversion_rate_pct"] == Decimal(100) / Decimal(3)
+        assert today["rejection_reason_counts_complete"] is True
+        assert "historical_no_trade_reason" not in {
+            item["reason"] for item in today["rejection_reason_counts"]
+        }
+
+        realized = analytics["realized_ledger_outcomes"]
+        assert realized["attribution_scope"] == "account_level_only"
+        assert realized["individual_decision_attribution_available"] is False
+        assert Decimal(realized["realized_pnl_jpy"]) == Decimal("-519.5")
+        assert realized["realized_exit_count"] == 1
+        assert realized["winning_exits"] == 0
+        assert realized["losing_exits"] == 1
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_private_decision_analytics_bounds_rejection_reason_sampling():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW - 1,
+        )
+        for index in range(3):
+            await repository.record_auto_entry_decision(
+                PaperAutoEntryCycleResponse(
+                    state="no_trade",
+                    generated_at_ms=NOW + index,
+                    scanner_eligible_pairs=1,
+                    pairs_evaluated=1,
+                    rejection_reasons=[f"reason_{index}"],
+                )
+            )
+
+        analytics = await repository.get_auto_entry_decision_analytics(
+            now_ms=NOW + 4,
+            sample_limit=2,
+        )
+        all_time = analytics["all_time"]
+
+        assert all_time["total_decisions"] == 3
+        assert all_time["no_trade_count"] == 3
+        assert all_time["rejection_reason_sample_limit"] == 2
+        assert all_time["rejection_reason_sampled_decisions"] == 2
+        assert all_time["rejection_reason_counts_complete"] is False
+        assert len(all_time["rejection_reason_counts"]) == 2
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_private_decision_analytics_rejects_invalid_timezone_and_sample_limit():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        with pytest.raises(ValueError, match="sample limit"):
+            await repository.get_auto_entry_decision_analytics(
+                now_ms=NOW,
+                sample_limit=0,
+            )
+        with pytest.raises(ValueError, match="timezone"):
+            await repository.get_auto_entry_decision_analytics(
+                now_ms=NOW,
+                timezone_name="Not/A_Real_Zone",
+            )
+    finally:
+        await repository.close()
