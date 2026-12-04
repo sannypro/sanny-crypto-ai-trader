@@ -49,6 +49,9 @@ async def test_jpy_tickers_and_order_book_are_normalized():
             return httpx.Response(200, json={"success": 1, "data": [{
                 "pair": "btc_jpy", "sell": "101", "buy": "100", "high": "110",
                 "low": "90", "open": "95", "last": "100", "vol": "5", "timestamp": 123,
+            }, {
+                "pair": "quiet_jpy", "sell": null, "buy": null, "high": "0",
+                "low": "0", "open": "0", "last": "0", "vol": "0", "timestamp": 124,
             }]})
         if request.url.path == "/eth_jpy/depth":
             return httpx.Response(200, json={"success": 1, "data": {
@@ -62,6 +65,9 @@ async def test_jpy_tickers_and_order_book_are_normalized():
         tickers = await client.get_tickers("JPY")
         book = await client.get_depth("eth_jpy")
         assert tickers[0].pair == "btc_jpy"
+        assert len(tickers) == 2
+        assert tickers[1].pair == "quiet_jpy"
+        assert tickers[1].buy is None and tickers[1].sell is None
         assert book.asks[0].price == Decimal("102.5")
         assert book.sequence_id == "9876"
         assert book.asks_under == Decimal("0.2")
