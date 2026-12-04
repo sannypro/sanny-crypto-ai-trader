@@ -440,6 +440,13 @@ async def run_paper_cycle() -> int:
             report_data["decision_analytics_error_type"] = type(exc).__name__
 
         try:
+            report_data["latest_decision_audit"] = (
+                await app.state.paper_ledger_repository.list_recent_auto_entry_decisions(limit=1)
+            )
+        except Exception as exc:
+            report_data["latest_decision_audit_error_type"] = type(exc).__name__
+
+        try:
             performance_report = await app.state.paper_performance_service.get_report(
                 now_ms=report_generated_at_ms
             )
