@@ -268,6 +268,7 @@ class PaperAutoEntryService:
                 if not provider_error_type and exc.__cause__ is not None:
                     provider_error_type = type(exc.__cause__).__name__
                 http_status_code = getattr(exc, "http_status_code", None)
+                validation_fields = getattr(exc, "validation_error_fields", [])
                 failure_parts = [
                     "gemini_primary_analysis_failed",
                     type(exc).__name__,
@@ -280,6 +281,14 @@ class PaperAutoEntryService:
                     and 100 <= http_status_code <= 599
                 ):
                     failure_parts.append(f"http_{http_status_code}")
+                # Field paths and Pydantic codes are safe diagnostics; never include rejected values.
+                for item in validation_fields[:3]:
+                    if not isinstance(item, dict):
+                        continue
+                    field = str(item.get("field", ""))[:60]
+                    error_type = str(item.get("error_type", ""))[:40]
+                    if field and error_type:
+                        failure_parts.append(f"field_{field}_{error_type}")
                 return PaperAutoEntryCycleResponse(
                     state="no_trade",
                     generated_at_ms=now_ms,
