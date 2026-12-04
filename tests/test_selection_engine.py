@@ -80,7 +80,12 @@ class FakeBacktestEngine:
         if self.unstable and (len(frames["1min"]) // 720) % 2:
             train_return = Decimal("1") if strategy == "confirmed_breakout" else Decimal("0.2")
         else:
-            train_return = Decimal("5") if strategy == "trend_pullback" else Decimal("2")
+            if strategy == "trend_pullback":
+            train_return = Decimal("5")
+        elif strategy == "confirmed_breakout":
+            train_return = Decimal("2")
+        else:
+            train_return = Decimal("-0.5")
         return backtest_response(
             pair, strategy, return_pct=train_return,
             drawdown=Decimal("1"), trades=15, profit_factor=Decimal("1.5"),
@@ -112,7 +117,7 @@ def test_walk_forward_selects_only_after_five_positive_stress_checked_oos_folds(
     assert result.folds_passed == 5
     assert result.positive_out_of_sample_folds == 5
     assert result.strategy_consistency_pct == Decimal("100")
-    assert result.strategy_trials == 10
+    assert result.strategy_trials == 20
     assert result.compounded_out_of_sample_return_pct > 0
     assert result.worst_stress_drawdown_pct == Decimal("2")
 
