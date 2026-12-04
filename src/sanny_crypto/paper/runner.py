@@ -11,11 +11,12 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.engine import make_url
 
-from sanny_crypto.market_data.backfill import HistoricalCandleBackfill
 
-BACKFILL_RETRY_INTERVAL_MS = 6 * 60 * 60 * 1000
-BACKFILL_STALE_TIMEOUT_MS = 30 * 60 * 1000
+BACKFILL_TASK_RETRY_INTERVAL_MS = 15 * 60 * 1000
+BACKFILL_TASK_STALE_TIMEOUT_MS = 5 * 60 * 1000
 BACKFILL_LOOKBACK_DAYS = 9
+BACKFILL_TASKS_PER_CYCLE = 18
+BACKFILL_INTERVALS = ("1min", "5min", "15min")
 MINIMUM_FRAME_COUNTS = {"1min": 9_600, "5min": 1_800, "15min": 600}
 
 
@@ -25,6 +26,164 @@ def has_walk_forward_history(frames: dict) -> bool:
         len(frames.get(interval, [])) >= minimum
         for interval, minimum in MINIMUM_FRAME_COUNTS.items()
     )
+
+
+def build_backfill_tasks(pairs: list[str], *, today, lookback_days: int = BACKFILL_LOOKBACK_DAYS):
+    """Build round-robin daily tasks for completed days, excluding today's refresh."""
+    if lookback_days < 1:
+        raise ValueError("lookback_days must be at least one.")
+    normalized_pairs = list(dict.fromkeys(pair.lower() for pair in pairs))
+    days = [
+        today - timedelta(days=offset)
+        for offset in range(lookback_days, 0, -1)
+    ]
+    return [
+        (pair, day, interval)
+        for interval in BACKFILL_INTERVALS
+        for day in days
+        for pair in normalized_pairs
+    ]
+
+
+def backfill_task_job_name(pair: str, task_date, interval: str) -> str:
+    """Return a stable, bounded scheduler key for one pair/date/timeframe."""
+    normalized_pair = pair.lower().replace("_", "-")
+    job_name = f"candle-bf-{normalized_pair}-{task_date:%Y%m%d}-{interval}"
+    if len(job_name) > 64:
+        raise ValueError("Backfill task job name exceeds the scheduler key limit.")
+    return job_name
+
+
+async def run_resumable_backfill_tasks(
+    repository,
+    bitbank_client,
+    market_data_processor,
+    tasks: list[tuple[str, object, str]],
+    *,
+    now_ms: int,
+    max_tasks: int = BACKFILL_TASKS_PER_CYCLE,
+) -> dict:
+    """Fetch bounded daily candles, persisting completion independently per task."""
+    if max_tasks < 1:
+        raise ValueError("max_tasks must be at least one.")
+
+    aggregate = {
+        "tasks_attempted": 0,
+        "tasks_completed": 0,
+        "tasks_partial": 0,
+        "tasks_empty": 0,
+        "tasks_failed": 0,
+        "tasks_deferred": 0,
+        "tasks_skipped_completed": 0,
+        "task_budget": max_tasks,
+        "budget_exhausted": False,
+        "unvisited_tasks": 0,
+        "per_pair": {},
+    }
+
+    def pair_stats(pair: str) -> dict:
+        return aggregate["per_pair"].setdefault(pair, {
+            "tasks_attempted": 0,
+            "tasks_completed": 0,
+            "tasks_partial": 0,
+            "tasks_empty": 0,
+            "tasks_failed": 0,
+            "tasks_deferred": 0,
+            "tasks_skipped_completed": 0,
+        })
+
+    for index, (raw_pair, task_date, interval) in enumerate(tasks):
+        pair = raw_pair.lower()
+        stats = pair_stats(pair)
+        if aggregate["tasks_attempted"] >= max_tasks:
+            aggregate["budget_exhausted"] = True
+            aggregate["unvisited_tasks"] = len(tasks) - index
+            break
+
+        job_name = backfill_task_job_name(pair, task_date, interval)
+        existing = await repository.get_scheduler_job_status(job_name=job_name)
+        if existing and existing.get("last_state") == "completed":
+            aggregate["tasks_skipped_completed"] += 1
+            stats["tasks_skipped_completed"] += 1
+            continue
+
+        claimed_at_ms = now_ms + aggregate["tasks_attempted"] * 1_000
+        claimed = await repository.claim_scheduler_job(
+            job_name=job_name,
+            now_ms=claimed_at_ms,
+            interval_ms=BACKFILL_TASK_RETRY_INTERVAL_MS,
+            stale_timeout_ms=BACKFILL_TASK_STALE_TIMEOUT_MS,
+        )
+        if not claimed:
+            aggregate["tasks_deferred"] += 1
+            stats["tasks_deferred"] += 1
+            continue
+
+        aggregate["tasks_attempted"] += 1
+        stats["tasks_attempted"] += 1
+        try:
+            candles = await bitbank_client.get_candlesticks(
+                pair, interval, date=task_date.strftime("%Y%m%d"),
+            )
+            if not candles:
+                await repository.complete_scheduler_job(
+                    job_name=job_name,
+                    now_ms=claimed_at_ms + 1,
+                    success=False,
+                    state="empty",
+                    error="Bitbank returned no candles for this date/timeframe.",
+                )
+                aggregate["tasks_empty"] += 1
+                stats["tasks_empty"] += 1
+                task_state = "empty"
+                received = accepted = duplicates = rejected = 0
+            else:
+                ingest = await market_data_processor.ingest_candles(
+                    candles, source="rest_historical",
+                )
+                accepted = ingest.accepted
+                duplicates = ingest.duplicates
+                rejected = ingest.stale + ingest.out_of_order + ingest.future_timestamp
+                task_state = "completed" if rejected == 0 else "partial"
+                await repository.complete_scheduler_job(
+                    job_name=job_name,
+                    now_ms=claimed_at_ms + 1,
+                    success=task_state == "completed",
+                    state=task_state,
+                    error=(
+                        f"{rejected} candle quality rejections"
+                        if rejected else None
+                    ),
+                )
+                aggregate[f"tasks_{task_state}"] += 1
+                stats[f"tasks_{task_state}"] += 1
+                received = len(candles)
+        except Exception as exc:
+            await repository.complete_scheduler_job(
+                job_name=job_name,
+                now_ms=claimed_at_ms + 1,
+                success=False,
+                state="error",
+                error=f"{type(exc).__name__}: {exc}"[:240],
+            )
+            aggregate["tasks_failed"] += 1
+            stats["tasks_failed"] += 1
+            task_state = "error"
+            received = accepted = duplicates = rejected = 0
+
+        print(json.dumps({
+            "event": "historical_backfill_task_completed",
+            "pair": pair,
+            "date": task_date.strftime("%Y%m%d"),
+            "interval": interval,
+            "state": task_state,
+            "received": received,
+            "accepted": accepted,
+            "duplicates": duplicates,
+            "rejected": rejected,
+        }), flush=True)
+
+    return aggregate
 
 
 def database_target_diagnostics(database_url: str, expected_project_ref: str) -> dict:
@@ -109,14 +268,15 @@ async def _refresh_market_data(application, *, now_ms: int) -> dict:
         item for item in scan.candidates if item.state == "eligible"
     ][: settings.paper_auto_entry_max_pairs]
 
-    results = []
+    current_day_results = {}
+    backfill_pairs = []
     for candidate in eligible:
         pair = candidate.pair.lower()
         print(json.dumps({
             "event": "market_data_candidate_started", "pair": pair,
         }), flush=True)
         interval_results = {}
-        for interval in ("1min", "5min", "15min"):
+        for interval in BACKFILL_INTERVALS:
             try:
                 candles = await application.state.bitbank_public_client.get_candlesticks(
                     pair, interval, date=today_text
@@ -135,72 +295,51 @@ async def _refresh_market_data(application, *, now_ms: int) -> dict:
             except Exception as exc:
                 interval_results[interval] = {"error_type": type(exc).__name__}
 
+        current_day_results[pair] = interval_results
         frames = await application.state.backtest_service.load_frames(
             pair,
             limit=settings.paper_auto_entry_candle_limit,
             now_ms=now_ms,
         )
+        if not has_walk_forward_history(frames):
+            backfill_pairs.append(pair)
+
+    tasks = build_backfill_tasks(backfill_pairs, today=today)
+    backfill_summary = await run_resumable_backfill_tasks(
+        application.state.paper_ledger_repository,
+        application.state.bitbank_public_client,
+        application.state.market_data_processor,
+        tasks,
+        now_ms=int(time.time() * 1000),
+        max_tasks=BACKFILL_TASKS_PER_CYCLE,
+    )
+
+    results = []
+    for candidate in eligible:
+        pair = candidate.pair.lower()
+        frames = await application.state.backtest_service.load_frames(
+            pair,
+            limit=settings.paper_auto_entry_candle_limit,
+            now_ms=int(time.time() * 1000),
+        )
         history = {
             interval: len(frames.get(interval, []))
-            for interval in ("1min", "5min", "15min")
+            for interval in BACKFILL_INTERVALS
         }
-        backfill_result = {"state": "not_required"}
-        if not has_walk_forward_history(frames):
-            job_name = "candle-backfill-" + pair.replace("_", "-")
-            due = await application.state.paper_ledger_repository.claim_scheduler_job(
-                job_name=job_name,
-                now_ms=now_ms,
-                interval_ms=BACKFILL_RETRY_INTERVAL_MS,
-                stale_timeout_ms=BACKFILL_STALE_TIMEOUT_MS,
-            )
-            if not due:
-                backfill_result = {"state": "retry_throttled"}
-            else:
-                backfill = HistoricalCandleBackfill(
-                    application.state.bitbank_public_client,
-                    application.state.market_data_processor,
-                    timezone_name=settings.default_timezone,
-                    request_spacing_seconds=0.15,
-                )
-                start_date = (today - timedelta(days=BACKFILL_LOOKBACK_DAYS)).strftime("%Y%m%d")
-                try:
-                    report = await backfill.run(
-                        pair,
-                        start_date=start_date,
-                        end_date=today_text,
-                        today=today,
-                    )
-                    error_text = report.failures[0].message if report.failures else None
-                    await application.state.paper_ledger_repository.complete_scheduler_job(
-                        job_name=job_name,
-                        now_ms=int(time.time() * 1000),
-                        success=report.status == "completed",
-                        state=report.status,
-                        error=error_text,
-                    )
-                    backfill_result = report.model_dump(mode="json")
-                    frames = await application.state.backtest_service.load_frames(
-                        pair,
-                        limit=settings.paper_auto_entry_candle_limit,
-                        now_ms=now_ms,
-                    )
-                    history = {
-                        interval: len(frames.get(interval, []))
-                        for interval in ("1min", "5min", "15min")
-                    }
-                except Exception as exc:
-                    await application.state.paper_ledger_repository.complete_scheduler_job(
-                        job_name=job_name,
-                        now_ms=int(time.time() * 1000),
-                        success=False,
-                        state="error",
-                        error=f"{type(exc).__name__}: {exc}"[:240],
-                    )
-                    backfill_result = {"state": "error", "error_type": type(exc).__name__}
-
+        pair_backfill = backfill_summary["per_pair"].get(pair)
+        if pair_backfill is None:
+            backfill_result = {"state": "not_required"}
+        else:
+            backfill_result = {
+                "state": (
+                    "ready" if has_walk_forward_history(frames)
+                    else "in_progress"
+                ),
+                **pair_backfill,
+            }
         results.append({
             "pair": pair,
-            "current_day_candles": interval_results,
+            "current_day_candles": current_day_results[pair],
             "closed_history_counts": history,
             "walk_forward_history_ready": has_walk_forward_history(frames),
             "historical_backfill": backfill_result,
@@ -208,9 +347,11 @@ async def _refresh_market_data(application, *, now_ms: int) -> dict:
 
     return {
         "scanner_eligible_count": scan.eligible_count,
+        "backfill_task_summary": {
+            key: value for key, value in backfill_summary.items() if key != "per_pair"
+        },
         "pairs_prepared": results,
     }
-
 
 async def run_paper_cycle() -> int:
     # Emit safe URL metadata before application lifespan initializes the database.
