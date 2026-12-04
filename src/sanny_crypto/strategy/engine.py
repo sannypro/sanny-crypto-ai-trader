@@ -256,6 +256,98 @@ class StrategyResearchEngine:
                 candle_is_closed=closed,
             ),
         ]
+
+        # Range mean reversion and dip buying are evaluated independently of the
+        # bullish-only trend families. These remain research hypotheses, not orders.
+        if not missing_frames and not context_reasons:
+            candles_1m = list(frames["1min"])
+            points_1m = indicators["1min"]
+            latest_candle = candles_1m[-1]
+            previous_candle = candles_1m[-2]
+            latest_point = points_1m[-1]
+            previous_point = points_1m[-2]
+            one = intelligence["1min"]
+            five = intelligence["5min"]
+            fifteen = intelligence["15min"]
+            higher_regimes = {five.market_regime, fifteen.market_regime}
+            high_volatility = any(
+                item.volatility_regime == "high" for item in (one, five, fifteen)
+            )
+            recent_lower_touch = any(
+                points_1m[offset].bollinger_lower is not None
+                and candles_1m[offset].low <= points_1m[offset].bollinger_lower
+                for offset in range(max(0, len(candles_1m) - 3), len(candles_1m))
+            )
+
+            mean_reversion_reasons: list[str] = []
+            if not (
+                higher_regimes <= {"sideways", "transitional"}
+                and "sideways" in higher_regimes
+            ):
+                mean_reversion_reasons.append("higher_timeframes_not_in_range_regime")
+            if high_volatility:
+                mean_reversion_reasons.append("high_volatility_regime")
+            if (
+                latest_point.rsi_14 is None
+                or previous_point.rsi_14 is None
+                or not Decimal("25") <= latest_point.rsi_14 <= Decimal("45")
+                or latest_point.rsi_14 <= previous_point.rsi_14
+            ):
+                mean_reversion_reasons.append("oversold_rsi_not_recovering_inside_range")
+            if (
+                latest_point.bollinger_lower is None
+                or latest_candle.close <= latest_point.bollinger_lower
+                or not recent_lower_touch
+            ):
+                mean_reversion_reasons.append("lower_bollinger_rejection_not_confirmed")
+            if latest_candle.close <= latest_candle.open:
+                mean_reversion_reasons.append("positive_reversal_candle_not_confirmed")
+            if one.volume_ratio is None or one.volume_ratio < Decimal("0.8"):
+                mean_reversion_reasons.append("reversal_volume_confirmation_weak")
+            if news_guard.state != "clear":
+                mean_reversion_reasons.append("news_guard_not_clear")
+
+            dip_buying_reasons: list[str] = []
+            min_rsi = Decimal("30") if high_volatility else Decimal("20")
+            max_rsi = Decimal("32") if high_volatility else Decimal("40")
+            min_volume = Decimal("1.5") if high_volatility else Decimal("1.0")
+            if not recent_lower_touch:
+                dip_buying_reasons.append("recent_lower_bollinger_excursion_missing")
+            if (
+                latest_point.rsi_14 is None
+                or previous_point.rsi_14 is None
+                or not min_rsi <= latest_point.rsi_14 <= max_rsi
+                or latest_point.rsi_14 <= previous_point.rsi_14
+            ):
+                dip_buying_reasons.append("oversold_rsi_rebound_not_confirmed")
+            if (
+                latest_point.ema_9 is None
+                or latest_candle.close <= latest_point.ema_9
+                or latest_candle.close <= previous_candle.high
+                or latest_candle.close <= latest_candle.open
+            ):
+                dip_buying_reasons.append("short_term_price_reclaim_not_confirmed")
+            if one.volume_ratio is None or one.volume_ratio < min_volume:
+                dip_buying_reasons.append("dip_buy_volume_confirmation_weak")
+            if news_guard.state != "clear":
+                dip_buying_reasons.append("news_guard_not_clear")
+
+        else:
+            mean_reversion_reasons = list(common_reasons)
+            dip_buying_reasons = list(common_reasons)
+
+        candidates.extend([
+            self._candidate(
+                strategy="mean_reversion", reasons=mean_reversion_reasons, entry=entry, atr=atr,
+                fee_bps=fee_bps, fee_source=fee_source, news_guard=news_guard,
+                candle_is_closed=closed,
+            ),
+            self._candidate(
+                strategy="dip_buying", reasons=dip_buying_reasons, entry=entry, atr=atr,
+                fee_bps=fee_bps, fee_source=fee_source, news_guard=news_guard,
+                candle_is_closed=closed,
+            ),
+        ])
         return StrategyResearchResponse(
             pair=pair.lower(), generated_at_ms=now_ms, timeframes=summaries,
             news_guard=news_guard, fee_source=fee_source, candidates=candidates,
