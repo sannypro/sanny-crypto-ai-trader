@@ -14,8 +14,8 @@ CandleInterval = Literal[
 class Ticker(BaseModel):
     model_config = ConfigDict(extra="ignore")
     pair: str
-    sell: Decimal
-    buy: Decimal
+    sell: Decimal | None = None
+    buy: Decimal | None = None
     high: Decimal
     low: Decimal
     open: Decimal
