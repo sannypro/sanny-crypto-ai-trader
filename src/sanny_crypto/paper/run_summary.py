@@ -270,6 +270,23 @@ def render_paper_run_summary(snapshot: dict, *, timezone_name: str = "Asia/Tokyo
     if len(current_reasons) > 12:
         lines.append(f"- …and {len(current_reasons) - 12} more")
 
+    strategy_outcomes = ledger.get("strategy_realized_outcomes") or []
+    lines.extend(["", "## Realized P&L by entry strategy", ""])
+    lines.append(_table(
+        ["Strategy", "Exit fills", "Wins", "Losses", "Net realized P&L", "Profit factor"],
+        [[
+            item.get("strategy"),
+            item.get("realized_exit_count"),
+            item.get("winning_exits"),
+            item.get("losing_exits"),
+            _jpy(item.get("net_realized_pnl_jpy")),
+            _text(item.get("profit_factor") if item.get("profit_factor") is not None else "Not defined"),
+        ] for item in strategy_outcomes],
+    ))
+    lines.append(
+        f"Unattributed legacy exits: {ledger.get('unattributed_exit_count', 0)}"
+    )
+
     lines.extend(["", "## Open paper positions", ""])
     positions = portfolio.get("open_positions") or []
     lines.append(_table(
@@ -334,7 +351,7 @@ def render_paper_run_summary(snapshot: dict, *, timezone_name: str = "Asia/Tokyo
         "**Backfill cycle:** " + _text(backfill or "No backfill work in this run"),
         "",
         "---",
-        "Realized exit statistics are account-level only; they are not attributed to individual AI decisions. "
+        "Realized exit statistics are grouped by the originating entry strategy when the entry order ID is available. Legacy exits without an entry reference remain unattributed. "
         "Unrealized P&L and equity are shown only when fresh market marks were available. "
         "A NO TRADE result is a valid safety outcome, not an error.",
         "",

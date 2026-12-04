@@ -92,6 +92,8 @@ def test_render_paper_run_summary_includes_visible_safe_account_and_decision_met
             "winning_exits": 0,
             "losing_exits": 0,
             "win_rate_pct": "0",
+            "strategy_realized_outcomes": [],
+            "unattributed_exit_count": 0,
         },
         "paper_portfolio": {
             "account": {
@@ -127,7 +129,8 @@ def test_render_paper_run_summary_includes_visible_safe_account_and_decision_met
     assert "Gemini model usage (bounded audit sample)" in report
     assert "Decisions using fallback" in report
     assert "Model assessments — gemini-3.8-flash" in report
-    assert "Realized exit statistics are account-level only" in report
+    assert "Realized P&L by entry strategy" in report
+    assert "Unattributed legacy exits: 0" in report
     assert "LIVE_TRADING_ENABLED" not in report
 
 

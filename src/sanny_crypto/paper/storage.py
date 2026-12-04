@@ -101,6 +101,7 @@ paper_positions = Table(
     Column("realized_pnl_jpy", AMOUNT, nullable=False),
     Column("opened_at_ms", BigInteger, nullable=False),
     Column("updated_at_ms", BigInteger, nullable=False),
+    Column("entry_order_id", String(64), nullable=True),
 )
 Index("ix_paper_positions_account_quantity", paper_positions.c.account_id, paper_positions.c.quantity)
 
@@ -155,6 +156,7 @@ paper_realized_exits = Table(
     Column("quantity", AMOUNT, nullable=False),
     Column("realized_pnl_jpy", AMOUNT, nullable=False),
     Column("timestamp_ms", BigInteger, nullable=False),
+    Column("entry_order_id", String(64), nullable=True),
 )
 Index("ix_paper_realized_exits_account_timestamp", paper_realized_exits.c.account_id, paper_realized_exits.c.timestamp_ms)
 
@@ -236,6 +238,16 @@ class SQLAlchemyPaperLedgerRepository:
         async with self.engine.begin() as connection:
             await initialize_metadata(connection, metadata)
             if connection.dialect.name == "postgresql":
+                # Add nullable attribution references safely to existing ledgers. Existing rows
+                # remain valid and are explicitly reported as unattributed.
+                await connection.execute(text(
+                    "ALTER TABLE public.paper_positions "
+                    "ADD COLUMN IF NOT EXISTS entry_order_id VARCHAR(64)"
+                ))
+                await connection.execute(text(
+                    "ALTER TABLE public.paper_realized_exits "
+                    "ADD COLUMN IF NOT EXISTS entry_order_id VARCHAR(64)"
+                ))
                 # Keep the private decision audit inaccessible through Supabase Data API roles.
                 await connection.execute(text(
                     "REVOKE ALL PRIVILEGES ON TABLE public.paper_entry_decision_audits "
@@ -399,6 +411,11 @@ class SQLAlchemyPaperLedgerRepository:
                 entry_type = "sell_fill"
 
             realized_exit_pnl = cash_delta - old_average * qty if normalized_side == "sell" else None
+            entry_order_id = (
+                existing_position.get("entry_order_id")
+                if existing_position and old_quantity > 0
+                else order_id if normalized_side == "buy" else None
+            )
             cash_after = cash_before + cash_delta
             order_values = {
                 "order_id": order_id,
@@ -437,6 +454,7 @@ class SQLAlchemyPaperLedgerRepository:
                     quantity=qty,
                     realized_pnl_jpy=realized_exit_pnl,
                     timestamp_ms=now_ms,
+                    entry_order_id=entry_order_id,
                 ))
             await connection.execute(paper_ledger_entries.insert().values(
                 entry_id=uuid4().hex,
@@ -462,6 +480,7 @@ class SQLAlchemyPaperLedgerRepository:
                 "realized_pnl_jpy": realized_pnl,
                 "opened_at_ms": opened_at_ms,
                 "updated_at_ms": now_ms,
+                "entry_order_id": entry_order_id,
             }
             if existing_position is None:
                 await connection.execute(paper_positions.insert().values(**position_values))
@@ -1322,7 +1341,15 @@ class SQLAlchemyPaperLedgerRepository:
                 ).where(paper_fills.c.account_id == account_id)
             )).all()
             exit_rows = (await connection.execute(
-                select(paper_realized_exits.c.realized_pnl_jpy)
+                select(
+                    paper_realized_exits.c.realized_pnl_jpy,
+                    paper_realized_exits.c.entry_order_id,
+                    paper_orders.c.metadata_json,
+                )
+                .select_from(paper_realized_exits.outerjoin(
+                    paper_orders,
+                    paper_realized_exits.c.entry_order_id == paper_orders.c.order_id,
+                ))
                 .where(paper_realized_exits.c.account_id == account_id)
                 .order_by(paper_realized_exits.c.timestamp_ms.asc())
             )).all()
@@ -1340,6 +1367,34 @@ class SQLAlchemyPaperLedgerRepository:
                 sell_turnover += notional
 
         exits = [Decimal(row.realized_pnl_jpy) for row in exit_rows]
+        strategy_outcomes: dict[str, list[Decimal]] = {}
+        unattributed_exit_count = 0
+        for row in exit_rows:
+            metadata = row.metadata_json if isinstance(row.metadata_json, dict) else {}
+            strategy = metadata.get("strategy")
+            if not row.entry_order_id or not isinstance(strategy, str) or not strategy:
+                unattributed_exit_count += 1
+                continue
+            strategy_outcomes.setdefault(strategy, []).append(Decimal(row.realized_pnl_jpy))
+        strategy_realized_outcomes = []
+        for strategy, values in sorted(strategy_outcomes.items()):
+            wins = [value for value in values if value > 0]
+            losses = [value for value in values if value < 0]
+            gross_profit_for_strategy = sum(wins, Decimal("0"))
+            gross_loss_for_strategy = abs(sum(losses, Decimal("0")))
+            strategy_realized_outcomes.append({
+                "strategy": strategy,
+                "realized_exit_count": len(values),
+                "winning_exits": len(wins),
+                "losing_exits": len(losses),
+                "net_realized_pnl_jpy": sum(values, Decimal("0")),
+                "gross_profit_jpy": gross_profit_for_strategy,
+                "gross_loss_jpy": gross_loss_for_strategy,
+                "profit_factor": (
+                    gross_profit_for_strategy / gross_loss_for_strategy
+                    if gross_loss_for_strategy > 0 else None
+                ),
+            })
         winners = [value for value in exits if value > 0]
         losers = [value for value in exits if value < 0]
         gross_profit = sum(winners, Decimal("0"))
@@ -1372,6 +1427,8 @@ class SQLAlchemyPaperLedgerRepository:
             "average_losing_exit_jpy": (
                 sum(losers, Decimal("0")) / Decimal(len(losers)) if losers else Decimal("0")
             ),
+            "strategy_realized_outcomes": strategy_realized_outcomes,
+            "unattributed_exit_count": unattributed_exit_count,
         }
 
     async def get_portfolio_snapshot(
