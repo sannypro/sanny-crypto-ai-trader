@@ -408,3 +408,63 @@ async def test_decision_audit_persists_only_gemini_model_and_fallback_metadata()
         assert "MUST_NOT_BE_STORED" not in repr(stored)
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_decision_analytics_counts_primary_and_fallback_models_from_bounded_audit_sample():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        for offset, model_name, fallback_used in (
+            (1, "gemini-3.8-flash", False),
+            (2, "gemini-3.5-flash-lite", True),
+        ):
+            response = SimpleNamespace(
+                generated_at_ms=NOW + offset,
+                state="no_trade",
+                scanner_eligible_pairs=3,
+                pairs_evaluated=1,
+                selected_pair=None,
+                selected_strategy=None,
+                selection_status=None,
+                gemini_assessments=[{
+                    "pair": "btc_jpy",
+                    "market_bias": "neutral",
+                    "trend_state": "range",
+                    "momentum_state": "mixed",
+                    "volatility_risk": "moderate",
+                    "liquidity_risk": "low",
+                    "news_risk": "low",
+                    "abstain": True,
+                    "model_used": model_name,
+                    "fallback_used": fallback_used,
+                }],
+                python_validations=[],
+                rejection_reasons=["gemini_market_context_not_suitable_for_long_spot:btc_jpy"],
+                paper_execution=None,
+            )
+            await repository.record_auto_entry_decision(response)
+
+        analytics = await repository.get_auto_entry_decision_analytics(
+            now_ms=NOW + 10,
+            timezone_name="Asia/Tokyo",
+            sample_limit=10,
+        )
+        all_time = analytics["all_time"]
+        today = analytics["today"]
+
+        assert all_time["gemini_model_assessment_counts"] == {
+            "gemini-3.5-flash-lite": 1,
+            "gemini-3.8-flash": 1,
+        }
+        assert all_time["gemini_decisions_with_model_metadata"] == 2
+        assert all_time["gemini_primary_model_decisions_count"] == 1
+        assert all_time["gemini_fallback_used_decisions_count"] == 1
+        assert all_time["gemini_fallback_decision_rate_pct"] == Decimal("50")
+        assert all_time["gemini_model_usage_sampled_decisions"] == 2
+        assert all_time["gemini_model_usage_counts_complete"] is True
+        assert today["gemini_fallback_used_decisions_count"] == 1
+    finally:
+        await repository.close()
