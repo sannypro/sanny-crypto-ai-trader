@@ -1,5 +1,6 @@
 """FastAPI application entry point and managed service lifecycle."""
 import asyncio
+import logging
 import time
 from contextlib import asynccontextmanager
 from decimal import Decimal
@@ -50,6 +51,9 @@ from sanny_crypto.selection.service import WalkForwardSelectionService
 from sanny_crypto.scanner.engine import MarketScannerEngine
 from sanny_crypto.strategy.engine import StrategyResearchEngine
 from sanny_crypto.strategy.service import StrategyResearchService
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -213,6 +217,26 @@ async def lifespan(application: FastAPI):
         settings.paper_position_scheduler_enabled
         and settings.trading_mode == "paper"
         and not settings.live_trading_enabled
+    )
+    gemini_key_configured = bool(
+        settings.gemini_api_key and settings.gemini_api_key.get_secret_value()
+    )
+    dashboard_token_configured = bool(
+        settings.paper_dashboard_token and settings.paper_dashboard_token.get_secret_value()
+    )
+    LOGGER.info(
+        "Startup preflight: database_backend=%s trading_mode=%s live_trading_enabled=%s "
+        "gemini_api_key_configured=%s paper_dashboard_token_configured=%s "
+        "paper_auto_entry_enabled=%s paper_position_scheduler_enabled=%s "
+        "market_data_stream_enabled=%s",
+        repository.engine.dialect.name,
+        settings.trading_mode,
+        settings.live_trading_enabled,
+        gemini_key_configured,
+        dashboard_token_configured,
+        paper_auto_entry_enabled,
+        paper_scheduler_enabled,
+        settings.market_data_stream_enabled,
     )
     application.state.paper_position_scheduler = PaperPositionScheduler(
         paper_ledger_repository=paper_repository,
