@@ -168,3 +168,8 @@ The underlying audit rows remain private in Supabase; no public audit endpoint w
 Primary model: `GEMINI_MODEL` (current paper workflow: `gemini-3.8-flash`). Fallback: `GEMINI_FALLBACK_MODEL` (default: `gemini-3.5-flash-lite`). On primary provider or structured-output errors, the interpreter attempts the Lite fallback after the bounded primary retry. Successful analysis identifies the exact model and whether fallback was used in the private paper decision audit and GitHub Actions Summary. If both models fail, the decision fails closed as NO TRADE. The fallback does not bypass Python, walk-forward, news, microstructure or portfolio-risk gates.
 
 The next milestone is controlled paper-forward evidence: verify fallback on a naturally due hourly decision, reconcile private audits with the paper ledger, and review reliability on a sufficiently large out-of-sample paper sample. Do not shorten the one-hour entry interval or force a paper fill. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
+
+## Phase 6.13.1 — Gemini model reliability analytics
+
+The paper report now includes bounded recent counts of Gemini model assessments, decisions with primary-model output, decisions that used the configured fallback, and the fallback decision rate. These metrics are derived from the private decision-audit sample (maximum 500 rows per period) and expose a completeness flag. When no successful model metadata exists, fallback rate is undefined rather than reported as 0%. They are descriptive operational metrics only; they do not forecast returns or bypass trading gates.
