@@ -16,6 +16,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Table,
+    text,
     select,
     update,
     func,
@@ -234,6 +235,12 @@ class SQLAlchemyPaperLedgerRepository:
             raise ValueError("Initial paper cash and quote currency must be valid.")
         async with self.engine.begin() as connection:
             await initialize_metadata(connection, metadata)
+            if connection.dialect.name == "postgresql":
+                # Keep the private decision audit inaccessible through Supabase Data API roles.
+                await connection.execute(text(
+                    "REVOKE ALL PRIVILEGES ON TABLE public.paper_entry_decision_audits "
+                    "FROM anon, authenticated, PUBLIC"
+                ))
             values = {
                 "account_id": account_id,
                 "quote_currency": quote_currency.strip().upper(),
