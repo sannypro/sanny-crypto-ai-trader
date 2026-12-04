@@ -599,6 +599,7 @@ class SQLAlchemyPaperLedgerRepository:
             was_started_after_last_completion = (
                 last_completed is None or int(last_completed) < last_started
             )
+            interrupted = row["last_state"] == "interrupted"
             abandoned = (
                 row["last_state"] == "running"
                 and was_started_after_last_completion
@@ -610,7 +611,9 @@ class SQLAlchemyPaperLedgerRepository:
                 )
             )
             if now_ms < last_started or (
-                now_ms - last_started < interval_ms and not abandoned
+                now_ms - last_started < interval_ms
+                and not abandoned
+                and not interrupted
             ):
                 return False
             result = await connection.execute(
@@ -621,6 +624,8 @@ class SQLAlchemyPaperLedgerRepository:
                     last_started_at_ms=now_ms,
                     last_state="running",
                     last_error=(
+                        "reclaimed interrupted job after scheduler shutdown"
+                        if interrupted else
                         "reclaimed abandoned running job after stale timeout"
                         if abandoned else None
                     ),
