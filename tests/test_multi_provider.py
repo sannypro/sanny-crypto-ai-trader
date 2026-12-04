@@ -1,0 +1,90 @@
+from pydantic import SecretStr
+
+from sanny_crypto.intelligence.gemini import GeminiNotConfiguredError, GeminiPrimaryMarketAnalysis
+from sanny_crypto.intelligence.multi_provider import MultiProviderMarketInterpreter
+
+
+def _valid_json():
+    return GeminiPrimaryMarketAnalysis(
+        market_bias="bullish",
+        trend_state="uptrend",
+        momentum_state="positive",
+        volatility_risk="moderate",
+        liquidity_risk="low",
+        news_risk="low",
+        thesis="The supplied snapshot shows positive structure.",
+        observations=["Closed candles are aligned."],
+        risk_flags=[],
+        data_gaps=[],
+        abstain=False,
+    ).model_dump_json()
+
+
+class _GeminiUnavailable:
+    is_configured = False
+    last_model_used = None
+    last_fallback_used = False
+
+    async def analyze_market(self, snapshot):
+        raise GeminiNotConfiguredError("not configured")
+
+
+class _Response:
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return {"choices": [{"message": {"content": _valid_json()}}]}
+
+
+class _HttpClient:
+    def __init__(self, *, timeout):
+        self.timeout = timeout
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return None
+
+    async def post(self, url, *, headers, json):
+        assert url.endswith("/chat/completions")
+        assert headers["Authorization"] == "Bearer test-key"
+        assert json["response_format"] == {"type": "json_object"}
+        return _Response()
+
+
+async def test_groq_fallback_is_used_when_gemini_is_not_configured():
+    interpreter = MultiProviderMarketInterpreter(
+        gemini_interpreter=_GeminiUnavailable(),
+        groq_api_key=SecretStr("test-key"),
+        http_client_factory=_HttpClient,
+    )
+
+    result = await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    assert result.market_bias == "bullish"
+    assert interpreter.last_provider_used == "groq"
+    assert interpreter.last_model_used == "groq:openai/gpt-oss-120b"
+    assert interpreter.last_fallback_used is True
+
+
+async def test_any_configured_fallback_makes_interpreter_configured():
+    interpreter = MultiProviderMarketInterpreter(
+        gemini_interpreter=_GeminiUnavailable(),
+        openrouter_api_key=SecretStr("test-openrouter-key"),
+    )
+
+    assert interpreter.is_configured is True
+
+
+async def test_no_provider_configured_fails_closed():
+    interpreter = MultiProviderMarketInterpreter(gemini_interpreter=_GeminiUnavailable())
+
+    assert interpreter.is_configured is False
+    try:
+        await interpreter.analyze_market({"pair": "btc_jpy"})
+    except Exception as exc:
+        assert "NO TRADE" in str(exc)
+    else:
+        raise AssertionError("Expected fail-closed provider error.")
