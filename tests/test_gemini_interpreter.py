@@ -186,6 +186,7 @@ async def test_gemini_primary_failure_retries_once_and_retains_only_safe_diagnos
     interpreter = GeminiMarketInterpreter(
         SecretStr("not-a-real-key"),
         model="gemini-3.8-flash",
+        fallback_model=None,
         client_factory=client_factory,
     )
 
@@ -259,6 +260,7 @@ async def test_gemini_primary_analysis_does_not_retry_rate_limit(monkeypatch):
     interpreter = GeminiMarketInterpreter(
         SecretStr("not-a-real-key"),
         model="gemini-3.8-flash",
+        fallback_model=None,
         client_factory=lambda key: client,
     )
 
@@ -301,6 +303,53 @@ async def test_gemini_primary_validation_error_exposes_only_field_path_and_error
     assert client.closed is True
 
 
+
+
+
+@pytest.mark.asyncio
+async def test_primary_503_uses_gemini_35_flash_lite_fallback(monkeypatch):
+    clients = []
+    model_calls = []
+    sleeps = []
+
+    async def no_wait(delay):
+        sleeps.append(delay)
+
+    class ModelAwareModels:
+        async def generate_content(self, *, model, contents, config):
+            model_calls.append(model)
+            if model == "gemini-3.8-flash":
+                raise _FakeProviderUnavailable("temporary provider failure")
+            return await _FakePrimaryModels().generate_content(
+                model=model, contents=contents, config=config
+            )
+
+    def client_factory(key):
+        client = _FakePrimaryClient()
+        client.aio.models = ModelAwareModels()
+        clients.append(client)
+        return client
+
+    monkeypatch.setattr("sanny_crypto.intelligence.gemini.asyncio.sleep", no_wait)
+    interpreter = GeminiMarketInterpreter(
+        SecretStr("not-a-real-key"),
+        model="gemini-3.8-flash",
+        client_factory=client_factory,
+    )
+
+    result = await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    assert result.market_bias == "bullish"
+    assert model_calls == [
+        "gemini-3.8-flash",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+    ]
+    assert interpreter.last_model_used == "gemini-3.5-flash-lite"
+    assert interpreter.last_fallback_used is True
+    assert sleeps == [1.0]
+    assert len(clients) == 3
+    assert all(client.aio.closed and client.closed for client in clients)
 
 @pytest.mark.asyncio
 async def test_primary_client_uses_bounded_timeout_and_disables_nested_sdk_retries(monkeypatch):
