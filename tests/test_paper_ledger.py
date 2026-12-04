@@ -12,6 +12,52 @@ NOW = 1_800_000_000_000
 
 
 @pytest.mark.asyncio
+async def test_scheduler_job_reclaims_abandoned_running_claim_but_throttles_completed_failure():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        interval_ms = 6 * 60 * 60 * 1000
+        stale_after_ms = 30 * 60 * 1000
+        job_name = "candle-backfill-btc-jpy"
+
+        assert await repository.claim_scheduler_job(
+            job_name=job_name, now_ms=NOW, interval_ms=interval_ms,
+        ) is True
+        assert await repository.claim_scheduler_job(
+            job_name=job_name,
+            now_ms=NOW + stale_after_ms - 1,
+            interval_ms=interval_ms,
+        ) is False
+        reclaimed_at = NOW + stale_after_ms + 1
+        assert await repository.claim_scheduler_job(
+            job_name=job_name, now_ms=reclaimed_at, interval_ms=interval_ms,
+        ) is True
+
+        status = await repository.get_scheduler_job_status(job_name=job_name)
+        assert status["last_started_at_ms"] == reclaimed_at
+        assert status["last_state"] == "running"
+        assert status["last_error"] == "reclaimed abandoned running job after stale timeout"
+
+        completed_at = reclaimed_at + 1_000
+        await repository.complete_scheduler_job(
+            job_name=job_name,
+            now_ms=completed_at,
+            success=False,
+            state="error",
+            error="temporary exchange failure",
+        )
+        assert await repository.claim_scheduler_job(
+            job_name=job_name,
+            now_ms=completed_at + 2 * 60 * 60 * 1000,
+            interval_ms=interval_ms,
+        ) is False
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_paper_ledger_initializes_virtual_cash_once():
     repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
     try:
