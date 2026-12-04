@@ -8,7 +8,7 @@ A safety-first cryptocurrency research and paper-trading platform. Initial excha
 - 6.2 News intelligence: RSS/Atom ingestion, provenance, timestamps, duplicate grouping, event/impact triage and asset mentions. Labels are heuristic, not verified facts.
 - 6.3 Dynamic market scanner: discovers Bitbank JPY spot pairs and filters exchange status, enablement, ticker freshness, turnover and spread.
 - 6.4 Microstructure: order-book depth, spread, imbalance, snapshot quality and hypothetical buy/sell slippage.
-- 6.5 Strategy research: long-only trend-pullback and confirmed-breakout hypotheses from closed 1m/5m/15m candles, with cost and news gates.
+- 6.5 / 6.14 Strategy research: four long-only families — trend pullback, confirmed breakout, mean reversion and dip buying — from closed 1m/5m/15m candles, with fee, spread, slippage, news and risk gates.
 - 6.6 Portfolio risk: stop-distance position sizing, 0.5% planned risk per entry, daily loss lock, position/exposure limits, trade caps, losing-streak cooldown and emergency kill switch. Portfolio snapshots are supplied to the evaluator; no account balance or order execution is connected.
 - 6.7 Backtesting: historical closed-candle replay with next-bar-open entries, realistic cost assumptions, stop/target exits, cash and buy-and-hold benchmarks and stress tests. Historical news filtering is unavailable because no timestamp-complete news archive exists.
 - 6.8 Walk-forward selection: strategy selection occurs on past training windows and is tested on five expanding out-of-sample folds. At least four folds must clear net-return, trade-count, drawdown and profit-factor hurdles; the same strategy must remain stable across folds and the flash-crash stress gate must pass. Eligible pairs are sourced dynamically from the Bitbank scanner. If no strategy passes, the output recommends no trade.
@@ -24,7 +24,7 @@ A safety-first cryptocurrency research and paper-trading platform. Initial excha
     POST /api/v1/risk/evaluate
     GET  /api/v1/backtest/run/btc_jpy?strategy=trend_pullback
     GET  /api/v1/selection/data-readiness/btc_jpy
-    GET  /api/v1/selection/market-wide?max_pairs=3&candle_limit=12000
+    GET  /api/v1/selection/market-wide?max_pairs=200&candle_limit=12000
     GET  /api/v1/paper/portfolio
     POST /api/v1/market/bitbank/backfill/btc_jpy?start_date=YYYYMMDD&end_date=YYYYMMDD
 
@@ -46,12 +46,12 @@ Keep TRADING_MODE=paper and LIVE_TRADING_ENABLED=false. Configure news, scanner,
 CI uses mocked exchange/news transports and synthetic/local SQLite data. A green CI run verifies code and test contracts, not live Bitbank connectivity, news continuity, Gemini availability or profitability. No Phase 6 feature submits or cancels exchange orders. No trading system can guarantee zero losses.
 
 
-Phase 6.8 applies expanding-window walk-forward strategy selection across scanner-eligible Bitbank JPY spot pairs. It requires five chronological, non-overlapping OOS folds, a stable strategy choice, minimum trade counts, positive net OOS returns, finite measured profit-factor limits, common 1m/5m/15m data coverage, drawdown limits and a flash-crash stop-gap stress check. It researches up to three liquid, scanner-eligible markets at a time. PBO/Deflated Sharpe are not claimed as computed, historical news is not used in backtests, and any failed/incomplete evidence returns NO TRADE. A pass only permits paper-forward validation.
+Phase 6.8 applies expanding-window walk-forward strategy selection across scanner-eligible Bitbank JPY spot pairs. It requires five chronological, non-overlapping OOS folds, a stable strategy choice, minimum trade counts, positive net OOS returns, finite measured profit-factor limits, common 1m/5m/15m data coverage, drawdown limits and a flash-crash stop-gap stress check. The autonomous paper-entry path compares every scanner-eligible Bitbank JPY spot pair, with a hard configured capacity of 200; if the scanner catalogue is truncated or eligible count exceeds capacity, it fails closed instead of selecting from a partial set. PBO/Deflated Sharpe are not claimed as computed, historical news is not used in backtests, and any failed/incomplete evidence returns NO TRADE. A pass only permits paper-forward validation.
 
 
 ## Historical candle backfill for validation
 
-Before running market-wide walk-forward selection, backfill at least 9,600 closed 1-minute candles plus corresponding 5m/15m history (the selector's current minimum is 6,000 training 1m bars plus five 12-hour OOS folds). The bounded backfill endpoint fetches all three timeframes serially, uses 150 ms request spacing, is limited to 14 calendar days per request, and requires the X-Backfill-Token header:
+The selector's current readiness gate requires at least 9,600 closed 1-minute, 1,920 closed 5-minute and 640 closed 15-minute candles, plus valid OHLC, monotonic timestamps, bounded gaps, 9,585 minutes of common overlap and a fresh latest 1-minute close. The scheduled runner now calls the same readiness evaluator as the selector; candle counts alone do not mark a pair ready. The bounded backfill endpoint fetches all three timeframes serially, uses 150 ms request spacing, is limited to 14 calendar days per request, and requires the X-Backfill-Token header:
 
     POST /api/v1/market/bitbank/backfill/btc_jpy?start_date=20261126&end_date=20261203
 
@@ -102,7 +102,7 @@ A `paper_worker_leases` table provides an atomic shared-database lease for the p
 
 ## Phase 6.8.6 — Autonomous paper entry and performance reporting
 
-The existing shared-lease paper-position worker now also runs a persistent autonomous entry job on a separate cadence. Every scheduler tick continues stop/target/trailing-stop management; the market-wide entry job runs only when its database-persisted interval is due. It refreshes the Bitbank JPY universe, applies scanner quality filters, evaluates up to the configured number of pairs with the existing expanding walk-forward selector, and submits at most one selected pair/strategy to the existing paper execution service. Selection must explicitly return `status=selected`, `no_trade_recommendation=false`, and a matching candidate in `state=passed`. Any other result is NO TRADE. Entry then repeats the fresh-ticker, closed-candle, news, microstructure and portfolio-risk checks already enforced by the paper execution service.
+The existing shared-lease paper-position worker now also runs a persistent autonomous entry job on a separate cadence. Every scheduler tick continues stop/target/trailing-stop management; the market-wide entry job runs only when its database-persisted interval is due. It refreshes the Bitbank JPY universe, applies scanner quality filters, evaluates every eligible pair up to the configured hard capacity of 200 through Gemini and Python, and submits at most one selected pair/strategy to the existing paper execution service. The scheduled one-shot runner uses the same 200-pair capacity. Selection must explicitly return `status=selected`, `no_trade_recommendation=false`, and a matching candidate in `state=passed`. Any other result is NO TRADE. Entry then repeats the fresh-ticker, closed-candle, news, microstructure and portfolio-risk checks already enforced by the paper execution service.
 
 The auto-entry cadence defaults to one hour and is stored in `paper_scheduler_jobs`, so a server restart does not reset the minimum interval. The scheduled entry job runs under the same shared worker lease and heartbeat as position management. It creates no more than one entry per cycle and uses an interval-bucket idempotency key. It never calls an exchange order endpoint.
 
@@ -115,7 +115,7 @@ Autonomous paper entry is enabled by default only in paper mode and only while l
 
 Autonomous paper entry now follows a strict two-stage analysis order. First, Gemini receives a bounded snapshot of the scanner-eligible pair: current Bitbank JPY ticker, public order-book levels, recent closed 1m/5m/15m candles and recent relevant news. Gemini returns a structured descriptive market thesis (bias, trend, momentum, volatility/news/liquidity risk, uncertainty and data gaps). It does not return orders, entry/exit timing, targets, stops or position sizing.
 
-Only a non-abstaining bullish/uptrend/positive-momentum assessment with no reported data gaps and low/moderate risk across volatility, liquidity and news proceeds to the second stage. The Python strategy research service then independently recalculates its multi-timeframe indicators and checks the long-only strategy rules and deterministic news guard. The walk-forward selector must still select the same Python-approved pair/strategy, and the existing fresh ticker, closed-candle, order-book, microstructure, portfolio-risk and paper-ledger gates run again before a simulated fill.
+A non-abstaining assessment with complete data and acceptable risk proceeds to Python. Bearish, neutral, range or mixed market direction is not by itself a veto: the four Python strategy families may independently research suitable conditions. Extreme/unknown volatility, unsafe liquidity/news risk, abstention, data gaps or unavailable order-book data still block the candidate. The Python strategy research service then independently recalculates its multi-timeframe indicators and checks the long-only strategy rules and deterministic news guard. The walk-forward selector must still select the same Python-approved pair/strategy, and the existing fresh ticker, closed-candle, order-book, microstructure, portfolio-risk and paper-ledger gates run again before a simulated fill.
 
 Gemini missing configuration, provider errors, malformed JSON, unclear/conflicting analysis or a failed Python check means NO TRADE. Gemini output cannot override Python rules, walk-forward qualification, risk controls or the paper execution simulator. The scheduler's status response exposes the Gemini assessments and Python validation summaries for the latest cycle. The legacy intelligence-interpret endpoint remains an on-demand explanation of deterministic analytics; the autonomous scheduler now uses the separate Gemini-first flow.
 
@@ -126,7 +126,7 @@ See [Phase 6.9 — Supabase persistence and GitHub Actions paper runner](docs/PH
 
 ## Phase 6.9.1 — Resumable historical backfill
 
-The GitHub Actions paper runner now checkpoints historical candle ingestion per pair, completed date and timeframe in the existing scheduler-job table. Each cycle attempts at most 18 new tasks; already completed tasks are skipped, while empty, partial and failed tasks can retry after 15 minutes. Today's candles are refreshed separately, and the selector's full closed-candle and walk-forward gates remain unchanged.
+The GitHub Actions paper runner now checkpoints historical candle ingestion per pair, completed date and timeframe in the existing scheduler-job table. Each cycle attempts at most 18 new tasks; already completed tasks are skipped, while empty, partial and failed tasks can retry after 15 minutes. Today's candles are refreshed separately, and the selector's full closed-candle and walk-forward gates remain unchanged. The runner and selector share the exact same history-readiness evaluator.
 
 See [Phase 6.9.1 — Resumable historical candle backfill](docs/PHASE_6_9_1_RESUMABLE_BACKFILL.md). This remains paper-only and does not submit exchange orders.
 
@@ -202,3 +202,13 @@ OpenRouter uses `OPENROUTER_API_KEY`. Groq uses one `GROQ_API_KEY` for both mode
 A successful fallback only supplies descriptive market context. The independent Python strategy checks, walk-forward selector, fresh-market-data checks, microstructure simulator, portfolio risk engine and paper ledger remain mandatory. The hourly entry cadence and live-trading-disabled setting are unchanged. Store API keys in Render Environment Variables and matching GitHub Actions repository secrets for the scheduled paper runner; never commit them to Git. Optional settings are listed in `.env.example`.
 
 OpenRouter Free is rate-limited (currently 20 requests/minute and 50/day for free-model variants on the basic free tier); failed attempts may count toward the daily limit. Groq model availability and quotas depend on the account and can change. This integration does not promise unlimited free inference or trading profitability.
+
+
+## Current production status — 2026-12-05
+
+- Main includes Phase 6.14/6.15: four strategy families and full eligible Bitbank JPY-universe comparison up to 200 pairs, with fail-closed behavior for truncated or over-capacity universes.
+- Render production service: `https://sanny-crypto-ai-trader.onrender.com`. GitHub Actions also runs a best-effort one-shot paper cycle every five minutes at UTC minutes 2, 7, 12, …; schedule delivery is not guaranteed.
+- The autonomous entry analysis cadence remains one hour and is persisted in Supabase. Position management runs every 15 seconds while the Render process is awake; GitHub Actions adds a best-effort management pass on each scheduled run. Render Free can sleep, so this is not continuous or real-time stop monitoring.
+- Paper account starting cash is ¥100,000. As of the last verified check on 2026-12-05 08:45 JST, orders=0, fills=0, open positions=0. Profitability is not yet demonstrated.
+- Dashboard password hashes are stored in `paper_dashboard_credentials`; PostgreSQL RLS is enabled and Data API access for `anon`, `authenticated` and `PUBLIC` is revoked. The server-side application database connection remains responsible for login.
+- No private Bitbank API adapter, account-balance reconciliation, signed order placement/cancellation, or live execution path is implemented. Live trading remains disabled. A week of paper results is a validation checkpoint, not automatic authorization for real funds.
