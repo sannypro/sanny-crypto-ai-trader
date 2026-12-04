@@ -134,6 +134,28 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
 @media(max-width:1000px){.hero-grid{grid-template-columns:1fr}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.shell{padding:16px 13px 44px}.two-col{grid-template-columns:1fr}.header{padding-bottom:16px}.decision-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.explain-grid{grid-template-columns:1fr 1fr}.auth{grid-template-columns:1fr auto}.auth-state{grid-column:1/-1;text-align:left}.intro{margin-top:20px}}
 @media(max-width:480px){.shell{padding:13px 10px 36px}.brand{font-size:16px}.brand-mark{width:39px;height:39px}.header-right{width:100%;justify-content:space-between}.actions{margin-left:auto}.intro{align-items:flex-start}.last-update{white-space:normal}.hero-card,.ai-flow{padding:15px}.big-status{font-size:20px}.metric-grid{gap:8px}.metric-card{padding:12px}.metric-value{font-size:20px}.metric-label{font-size:10px}.metric-foot{font-size:9px}.metric-icon{width:25px;height:25px}.section-head{margin-top:22px}.panel{padding:13px}.decision summary{grid-template-columns:auto 1fr;gap:8px}.decision summary .decision-time{grid-column:2}.decision-grid{grid-template-columns:1fr 1fr}.position-grid{grid-template-columns:repeat(2,1fr)}.explain-grid{grid-template-columns:1fr}.hero-meta{gap:13px}.auth-note{line-height:1.45}}
+
+.decision-tools{display:grid;grid-template-columns:minmax(180px,1.3fr) minmax(150px,.8fr) auto auto auto;gap:8px;align-items:center;margin-bottom:12px}
+.decision-tools input,.decision-tools select{width:100%;min-width:0;background:#0a1423;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 11px;font-size:12px}
+.decision-tools select{cursor:pointer}
+.decision-tools .btn{white-space:nowrap}
+.decision-help{font-size:11px;color:var(--muted);padding:10px 12px;border:1px solid var(--line2);background:#0d1727;border-radius:10px;margin-bottom:12px}
+.decision-stage-list{display:grid;gap:7px;margin:12px 0}
+.decision-stage{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:9px;align-items:start;padding:9px 10px;border:1px solid var(--line2);border-radius:10px;background:#0d1727}
+.stage-index{width:25px;height:25px;border-radius:8px;display:grid;place-items:center;background:#1b2e49;color:var(--blue);font-size:10px;font-weight:850}
+.stage-copy b{display:block;font-size:11px}.stage-copy span{display:block;margin-top:2px;color:var(--muted);font-size:10px;line-height:1.5}
+.decision-evidence{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}
+.evidence-box{padding:11px;border:1px solid var(--line2);border-radius:11px;background:#0d1727;min-width:0}
+.evidence-box h4{font-size:11px;margin:0 0 6px}.evidence-box p{font-size:10px;color:var(--muted);margin:0;line-height:1.55;overflow-wrap:anywhere}
+.evidence-list{margin:5px 0 0;padding-left:17px;color:var(--muted);font-size:10px;line-height:1.65}
+.reason-detail{padding:10px 11px;border:1px solid #65502b;background:#231f18;border-radius:10px;color:#ead9b6;font-size:11px;line-height:1.6;margin:7px 0}
+.reason-detail.good{border-color:#285b4b;background:#10241f;color:#bcebdd}
+.reason-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;color:#a9bad2;overflow-wrap:anywhere}
+.cycle-context{font-size:10px;color:var(--dim);margin-top:5px}
+.decision-empty{padding:24px 12px;text-align:center;border:1px dashed #31415a;border-radius:12px;color:var(--muted);font-size:12px}
+@media(max-width:900px){.decision-tools{grid-template-columns:1fr 1fr}.decision-tools input{grid-column:1/-1}}
+@media(max-width:560px){.decision-tools{grid-template-columns:1fr 1fr}.decision-tools input{grid-column:1/-1}.decision-tools .btn{padding:9px 8px;font-size:10px}.decision-evidence{grid-template-columns:1fr}.decision-stage{grid-template-columns:25px minmax(0,1fr)}.decision-stage>.tag{grid-column:2;justify-self:start}}
+
 </style>
 </head>
 <body>
@@ -229,10 +251,27 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     <div><div class="section-head"><div><h2>Bot-এর সর্বশেষ অবস্থা</h2><p>Scheduler health এবং শেষ cycle</p></div></div><div class="panel" id="schedulerPanel"><div class="empty">Scheduler তথ্যের অপেক্ষায়।</div></div></div>
   </section>
 
-  <div class="section-head"><div><h2>AI ও Python decision history</h2><p>প্রতিটি cycle-এ AI কী বলেছে এবং Python কেন অনুমোদন বা reject করেছে</p></div><span class="mini-pill" id="decisionTotal">0 decisions</span></div>
-  <section class="panel"><div id="activityList" class="activity-list"><div class="empty">Private decision log দেখতে dashboard password দিয়ে login করো।</div></div></section>
+  <div class="section-head"><div><h2>Coin-wise decision explorer</h2><p>প্রতিটি coin কোন ধাপে আটকাল, AI কী দেখেছে, Python কী যাচাই করেছে—একেকটি করে খুলে দেখো</p></div><span class="mini-pill" id="decisionTotal">0 cycles</span></div>
+  <section class="panel">
+    <div class="decision-tools">
+      <input id="decisionSearch" type="search" placeholder="Coin খুঁজো, যেমন BTC / ETH / XRP" aria-label="Search coin decisions">
+      <select id="decisionFilter" aria-label="Filter decisions">
+        <option value="all">সব decision</option>
+        <option value="ai">AI review হয়েছে</option>
+        <option value="python">Python পর্যন্ত গেছে</option>
+        <option value="rejected">Reject / আটকে গেছে</option>
+        <option value="selected">Walk-forward নির্বাচিত</option>
+        <option value="not_evaluated">কোনো coin evaluate হয়নি</option>
+      </select>
+      <button class="btn ghost" id="expandDecisionsBtn" type="button">সব খুলুন</button>
+      <button class="btn ghost" id="collapseDecisionsBtn" type="button">সব বন্ধ</button>
+      <span class="mini-pill" id="decisionMatchCount">0 দেখানো হচ্ছে</span>
+    </div>
+    <div class="decision-help">সিদ্ধান্তের ধাপ: <b>Scanner → AI market review → Python strategy → Walk-forward test → Paper execution</b>। কোনো ধাপে প্রয়োজনীয় প্রমাণ না মিললে bot পরের ধাপে যায় না। "Not evaluated" মানে coin-টি বিশ্লেষণই হয়নি—এটিকে AI rejection হিসেবে ধরা যাবে না।</div>
+    <div id="activityList" class="activity-list"><div class="empty">Private decision log দেখতে dashboard password দিয়ে login করো।</div></div>
+  </section>
 
-  <div class="section-head"><div><h2>এই dashboard কীভাবে বুঝবে?</h2><p>কিছু গুরুত্বপূর্ণ শব্দের সহজ মানে</p></div></div>
+  <div class="section-head"><div><h2>এই dashboard কীভাবে বুঝবে?</h2><p>AI signal, Python check এবং risk gate-এর সহজ মানে</p></div></div>
   <section class="panel">
     <div class="explain-grid">
       <div class="explain-item"><b>মোট account value</b><span>হাতে থাকা cash + open coin-এর বর্তমান মূল্য।</span></div>
@@ -263,7 +302,7 @@ const setText = (id,value) => { $(id).textContent = value == null ? "—" : Stri
 const colorValue = (id,displayValue,signValue=displayValue) => { const el=$(id); el.textContent=displayValue==null?"—":displayValue; el.classList.remove("positive","negative","warning-text"); const n=Number(signValue); if(Number.isFinite(n)&&n>0)el.classList.add("positive"); if(Number.isFinite(n)&&n<0)el.classList.add("negative"); };
 const stateText = state => ({filled:"Paper fill সম্পন্ন",no_trade:"শর্ত মেলেনি · No trade",blocked:"Risk / safety gate-এ blocked",no_eligible_candidates:"যোগ্য pair পাওয়া যায়নি",disabled:"Bot বন্ধ",already_processed:"আগেই process হয়েছে"}[state] || state || "অজানা");
 const stateClass = state => state==="filled"?"good":state==="no_trade"||state==="blocked"?"warn":state==="disabled"?"bad":"neutral";
-const trendText = value => ({uptrend:"Uptrend",downtrend:"Downtrend",range:"Range",mixed:"Mixed",unclear:"Unclear",bullish:"Bullish",bearish:"Bearish",neutral:"Neutral",positive:"Positive",negative:"Negative",moderate:"Moderate",low:"Low",high:"High",extreme:"Extreme",unknown:"Unknown"}[value] || value || "তথ্য নেই");
+const trendText = value => ({uptrend:"ঊর্ধ্বমুখী",downtrend:"নিম্নমুখী",range:"দাম নির্দিষ্ট সীমায়",mixed:"মিশ্র",unclear:"অস্পষ্ট",bullish:"ক্রেতার পক্ষে",bearish:"বিক্রেতার পক্ষে",neutral:"নিরপেক্ষ",positive:"ইতিবাচক",negative:"নেতিবাচক",moderate:"মাঝারি",low:"কম",high:"উচ্চ",extreme:"অত্যন্ত বেশি",unknown:"অজানা"}[value] || value || "তথ্য নেই");
 const providerText = model => {
   if(!model)return "Provider name পাওয়া যায়নি";
   const s=String(model);
@@ -422,28 +461,180 @@ function renderOrders(portfolio){
   orders.slice(0,8).map(o=>'<tr><td>'+safe(dateTime(o.created_at_ms))+'</td><td><b>'+safe(o.pair)+'</b></td><td><span class="tag '+(o.side==="buy"?"good":"blue")+'">'+safe(o.side?.toUpperCase())+'</span></td><td>'+safe(o.filled_quantity)+'</td><td>'+yen(o.average_fill_price)+'</td></tr>').join("")+
   '</tbody></table></div>';
 }
+
+let decisionAuditRows=[];
+let decisionRecords=[];
+function pairLabel(pair){
+  const s=String(pair||"Unknown pair").toUpperCase();
+  return s.endsWith("_JPY")?s.slice(0,-4)+"/JPY":s.replaceAll("_","/");
+}
+function reasonCodeText(code){
+  const s=String(code||"");
+  const exact={
+    "1min_ema_alignment_not_bullish":"১ মিনিটের চার্টে EMA trend bullish ছিল না।",
+    "5min_ema_alignment_not_bullish":"৫ মিনিটের চার্টে EMA trend bullish ছিল না।",
+    "15min_ema_alignment_not_bullish":"১৫ মিনিটের চার্টে EMA trend bullish ছিল না।",
+    "volume_below_confirmation":"দামের signal নিশ্চিত করার মতো trading volume পাওয়া যায়নি।",
+    "rsi_outside_entry_range":"RSI নির্ধারিত entry range-এর মধ্যে ছিল না।",
+    "scanner_universe_truncated_all_pairs_not_researched":"Exchange থেকে coin-এর পুরো তালিকা পাওয়া যায়নি। সব coin তুলনা করা সম্ভব না হওয়ায় bot নিরাপদে trade বন্ধ রেখেছে।",
+    "autonomous_paper_entry_disabled":"Auto paper entry বন্ধ ছিল।",
+    "gemini_primary_analyst_not_configured":"AI provider configure করা ছিল না; তাই কোনো coin বিশ্লেষণ হয়নি।",
+    "no_pair_passed_gemini_and_python_analysis":"কোনো coin AI এবং Python—দুই ধাপই পাস করেনি।"
+  };
+  if(exact[s])return exact[s];
+  if(s.includes("ema")&&s.includes("not_bullish"))return "EMA trend-এর শর্ত bullish ছিল না ("+s.replaceAll("_"," ")+")।";
+  if(s.includes("volume"))return "Trading volume strategy-র confirmation শর্ত পূরণ করেনি।";
+  if(s.includes("rsi"))return "RSI indicator strategy-র নির্ধারিত শর্ত পূরণ করেনি।";
+  if(s.includes("bollinger"))return "Bollinger Band-ভিত্তিক price condition মেলেনি।";
+  if(s.includes("news"))return "News safety filter clear signal দেয়নি।";
+  if(s.includes("candle")||s.includes("history")||s.includes("data"))return "প্রয়োজনীয় market candle/data যথেষ্ট বা fresh ছিল না।";
+  if(s.includes("volatility"))return "Price volatility strategy-র গ্রহণযোগ্য সীমার বাইরে ছিল।";
+  if(s.includes("liquidity")||s.includes("order_book")||s.includes("slippage"))return "Order-book liquidity বা সম্ভাব্য slippage-এর নিরাপদ শর্ত মেলেনি।";
+  return s.replaceAll("_"," ");
+}
+function cycleReasonText(raw){
+  const s=String(raw||"");
+  const cap=s.match(/eligible_universe_exceeds_research_capacity:(\d+):(\d+)/);
+  if(cap)return "এই cycle-এ "+cap[1]+"টি coin scanner-এ eligible ছিল, কিন্তু সেই সময় research limit ছিল "+cap[2]টি। Bot আংশিক coin তুলনা করে trade না করে cycle থামিয়েছে। এটি ওই পুরোনো cycle-এর সীমা; বর্তমান config আলাদা হতে পারে।";
+  if(s.includes("scanner_universe_truncated_all_pairs_not_researched"))return reasonCodeText(s);
+  if(s.includes("gemini_primary_analysis_failed"))return "AI provider থেকে valid response পাওয়া যায়নি। Fallback-সহ configured AI চেষ্টা ব্যর্থ হওয়ায় safety rule অনুযায়ী Python বা order execution চালানো হয়নি।";
+  if(s.includes("gemini_primary_analyst_not_configured"))return reasonCodeText(s);
+  if(s.includes("python_strategy_analysis_failed"))return "Python strategy engine-এ error হয়েছে। বিস্তারিত technical log-এ শুধু error class রাখা হয়েছে; নিরাপত্তার জন্য coin-এ trade করা হয়নি।";
+  if(s.includes("no_pair_passed_gemini_and_python_analysis"))return reasonCodeText(s);
+  return reasonCodeText(s);
+}
+function reasonBelongsToPair(reason,pair){
+  return String(reason||"").toLowerCase().endsWith(":"+String(pair||"").toLowerCase());
+}
+function pairDecisionReason(reason,ai,py){
+  const s=String(reason||"");
+  if(s.includes("gemini_market_context_not_suitable_for_long_spot")){
+    const signals=[];
+    if(ai?.market_bias)signals.push("market bias "+trendText(ai.market_bias));
+    if(ai?.trend_state)signals.push("trend "+trendText(ai.trend_state));
+    if(ai?.momentum_state)signals.push("momentum "+trendText(ai.momentum_state));
+    if(ai?.volatility_risk)signals.push("volatility risk "+trendText(ai.volatility_risk));
+    if(ai?.liquidity_risk&&ai.liquidity_risk!=="low")signals.push("liquidity risk "+trendText(ai.liquidity_risk));
+    if(ai?.news_risk&&ai.news_risk!=="low")signals.push("news risk "+trendText(ai.news_risk));
+    const detail=signals.length?"AI market review-এ "+signals.join(", ")+" পাওয়া গেছে।":"AI market review / order-book safety gate pass করেনি।";
+    return detail+" এই bot long-only spot entry করে; তাই BUY-এর পক্ষে যথেষ্ট পরিষ্কার signal না থাকলে Python stage-এ পাঠায় না।";
+  }
+  if(s.includes("python_strategy_validation_failed")){
+    const checks=arr(py?.rejection_reasons);
+    return checks.length?"AI review-এর পর Python নিজস্ব indicator ও strategy rules যাচাই করে এই coin-কে reject করেছে। কারণ: "+checks.map(reasonCodeText).join(" "):"AI review পাস করলেও Python-এর independent strategy check pass করেনি।";
+  }
+  if(s.includes("python_strategy_analysis_failed"))return "AI review-এর পর Python strategy analysis চালাতে error হয়েছে। Error class: "+(py?.error_type||"তথ্য নেই")+"।";
+  return cycleReasonText(s);
+}
+function stageRow(number,title,status,description,kind="neutral"){
+  return '<div class="decision-stage"><span class="stage-index">'+safe(number)+'</span><div class="stage-copy"><b>'+safe(title)+'</b><span>'+safe(description)+'</span></div><span class="tag '+safe(kind)+'">'+safe(status)+'</span></div>';
+}
+function bulletItems(items){
+  const list=arr(items).filter(x=>x!=null&&String(x).trim()).slice(0,5);
+  return list.length?'<ul class="evidence-list">'+list.map(x=>'<li>'+safe(x)+'</li>').join("")+'</ul>':'<p>এই তথ্য audit-এ সংরক্ষিত নেই।</p>';
+}
+function renderPairDecision(d,pair,ai,py,reasons,index){
+  const aiBlock=reasons.some(r=>String(r).includes("gemini_market_context_not_suitable_for_long_spot"));
+  const pythonFailed=py&&(py.state==="rejected"||py.state==="error");
+  const passedPython=py?.state==="passed";
+  const selected=d.selected_pair===pair;
+  const filled=selected&&d.state==="filled";
+  const executionBlocked=selected&&["blocked","no_trade"].includes(d.state);
+  let headline,kind;
+  if(filled){headline="Paper BUY simulated";kind="good"}
+  else if(executionBlocked){headline="নির্বাচিত, কিন্তু execution blocked";kind="warn"}
+  else if(passedPython&&selected){headline="Python + Walk-forward selected";kind="good"}
+  else if(passedPython){headline="Python pass · অন্য candidate নির্বাচিত";kind="blue"}
+  else if(pythonFailed){headline="Python strategy reject";kind="warn"}
+  else if(aiBlock){headline="AI / market safety gate-এ থেমেছে";kind="warn"}
+  else if(ai){headline="AI review হয়েছে";kind="neutral"}
+  else{headline="পূর্ণ coin-level evidence নেই";kind="neutral"}
+  const why=reasons.map(r=>pairDecisionReason(r,ai,py));
+  if(py?.state==="rejected")why.push(...arr(py.rejection_reasons).map(reasonCodeText));
+  if(py?.state==="error")why.push("Python error type: "+(py.error_type||"তথ্য নেই"));
+  if(filled)why.unshift("এই coin-টি সব প্রয়োজনীয় selection ও execution gate পেরিয়ে paper ledger-এ simulated BUY fill পেয়েছে। এটি real exchange order নয়।");
+  else if(passedPython&&!selected&&d.selection_status)why.unshift("এই coin Python strategy check পাস করেছিল, কিন্তু walk-forward comparison-এর শেষে অন্য coin/strategy নির্বাচিত হয়েছে বা selector no-trade জানিয়েছে।");
+  else if(executionBlocked)why.unshift("AI ও strategy selection-এর পর execution stage-এ একটি fresh-data, microstructure বা portfolio-risk gate trade আটকে দিয়েছে। নিচে সংরক্ষিত কারণগুলো দেখো।");
+  if(!why.length&&ai&&!py)why.push("AI market review সংরক্ষিত হয়েছে, কিন্তু Python validation record নেই। এর মানে Python stage-এ অগ্রসর হয়নি; exact stop condition audit-এ অনুপস্থিত।");
+  if(!why.length)why.push("এই coin-এর জন্য নির্দিষ্ট rejection reason audit-এ পাওয়া যায়নি। নিচের ধাপগুলোর status-ই সংরক্ষিত evidence।");
+  const scannerDesc="এই cycle-এ scanner-এ "+(d.scanner_eligible_pairs??0)+"টি eligible JPY pair ছিল; "+(d.pairs_evaluated??0)+"টি pair-এ AI analysis চালানো হয়েছে।";
+  const aiDesc=aiBlock?pairDecisionReason(reasons.find(r=>String(r).includes("gemini_market_context_not_suitable_for_long_spot")),ai,py):
+    ai?"AI market snapshot review করেছে। Bias, trend, momentum ও risk level নিচে দেখানো হয়েছে.": "এই coin-এর AI assessment record পাওয়া যায়নি।";
+  const pyDesc=py?.state==="passed"?"Python rules pass করেছে। Passing strategies: "+arr(py.passing_strategies).join(", "):
+    py?.state==="rejected"?"Python validation reject করেছে। "+arr(py.rejection_reasons).map(reasonCodeText).join(" "):
+    py?.state==="error"?"Python analysis error: "+(py.error_type||"unknown"):
+    aiBlock?"AI / market gate pass না করায় Python validation চালানো হয়নি।":"Python validation-এর evidence নেই।";
+  const wfDesc=passedPython?(selected?"এই coin walk-forward selector-এর chosen pair। Strategy: "+(d.selected_strategy||"তথ্য নেই"):
+    "Python pass হলেও এই cycle-এর final selection এই coin ছিল না। Selector status: "+(d.selection_status||"তথ্য নেই")):
+    "Python-approved candidate না থাকায় এই coin-এর জন্য walk-forward selection হয়নি।";
+  const exDesc=filled?"Paper ledger-এ simulated fill হয়েছে। Order ID: "+(obj(d.execution_summary_json).paper_order_id||"audit-এ অনুপস্থিত"):
+    selected&&executionBlocked?"Coin selected হয়েছিল, কিন্তু downstream execution gate trade আটকে দিয়েছে।":
+    "এই coin-এর জন্য কোনো paper BUY fill record হয়নি।";
+  const signals=ai?[["Bias",trendText(ai.market_bias)],["Trend",trendText(ai.trend_state)],["Momentum",trendText(ai.momentum_state)],["Volatility",trendText(ai.volatility_risk)],["Liquidity",trendText(ai.liquidity_risk)],["News risk",trendText(ai.news_risk)]]:[];
+  const aiEvidence=ai?'<div class="chips">'+signals.map(([k,v])=>'<span class="chip">'+safe(k)+': '+safe(v)+'</span>').join("")+'</div><p>'+safe(ai.thesis||"AI thesis সংরক্ষিত হয়নি.")+'</p><div class="subheading">AI কী কী লক্ষ করেছে?</div>'+bulletItems(ai.observations)+'<div class="subheading">Risk flags</div>'+bulletItems(ai.risk_flags)+'<div class="subheading">Data gaps</div>'+bulletItems(ai.data_gaps):'<p>এই coin-এর জন্য AI assessment পাওয়া যায়নি।</p>';
+  const pyEvidence=py?'<div class="validation-row"><span>Python state</span><b>'+safe(py.state)+'</b></div><div class="validation-row"><span>News guard</span><b>'+safe(py.news_guard_state||"তথ্য নেই")+'</b></div><div class="validation-row"><span>Passing strategies</span><b>'+safe(arr(py.passing_strategies).join(", ")||"কোনো strategy pass করেনি")+'</b></div><div class="subheading">Python rejection checks</div>'+bulletItems(arr(py.rejection_reasons).map(reasonCodeText)):'<p>Python validation হয়নি। AI বা market-data safety gate-এর পরের ধাপে যায়নি।</p>';
+  const technical={audit_id:d.audit_id,pair,cycle_state:d.state,selection_status:d.selection_status,selected_pair:d.selected_pair,selected_strategy:d.selected_strategy,ai_assessment:ai,python_validation:py,pair_rejection_codes:reasons,cycle_rejection_codes:arr(d.rejection_reasons_json)};
+  return '<details class="decision" data-kind="pair" data-pair="'+safe(pair)+'"><summary><span class="tag '+kind+'">'+safe(headline)+'</span><div class="decision-main"><div class="decision-title">'+safe(pairLabel(pair))+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(ai?.model_used?providerText(ai.model_used):"AI model info নেই")+'</div></div><span class="decision-time tag blue">'+safe(d.selected_strategy||"No strategy")+'</span></summary><div class="decision-content"><div class="cycle-context">Cycle context: '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated · Audit '+safe(String(d.audit_id||"").slice(0,8))+'</div><div class="subheading">কেন এই সিদ্ধান্ত?</div>'+why.map((r,i)=>'<div class="reason-detail '+(filled?"good":"")+'">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Market scanner","Eligible",scannerDesc,"good")+stageRow("2","AI market review",aiBlock?"পরবর্তী ধাপ বন্ধ":ai?"Reviewed":"তথ্য নেই",aiDesc,aiBlock?"warn":ai?"good":"neutral")+stageRow("3","Python strategy",py?.state==="passed"?"Passed":py?.state==="rejected"?"Rejected":py?.state==="error"?"Error":"চালানো হয়নি",pyDesc,py?.state==="passed"?"good":pythonFailed?"warn":"neutral")+stageRow("4","Walk-forward নির্বাচন",passedPython?(selected?"Selected":"Not selected"):"চালানো হয়নি",wfDesc,selected?"good":"neutral")+stageRow("5","Paper execution",filled?"Simulated fill":executionBlocked?"Blocked":"কোনো order নয়",exDesc,filled?"good":executionBlocked?"warn":"neutral")+'</div><div class="decision-evidence"><div class="evidence-box"><h4>AI analysis evidence</h4>'+aiEvidence+'</div><div class="evidence-box"><h4>Independent Python check</h4>'+pyEvidence+'</div></div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
+}
+function renderCycleDecision(d,index){
+  const reasons=arr(d.rejection_reasons_json);
+  const isCapacity=reasons.some(r=>String(r).includes("eligible_universe_exceeds_research_capacity"));
+  const title=isCapacity?"এই cycle-এ coin comparison শুরু হয়নি":d.pairs_evaluated===0?"কোনো coin evaluate হয়নি":"Cycle-level decision";
+  const reasonText=reasons.map(cycleReasonText);
+  const technical={audit_id:d.audit_id,cycle_state:d.state,scanner_eligible_pairs:d.scanner_eligible_pairs,pairs_evaluated:d.pairs_evaluated,rejection_codes:reasons};
+  return '<details class="decision" data-kind="cycle"><summary><span class="tag warn">'+safe(stateText(d.state))+'</span><div class="decision-main"><div class="decision-title">'+safe(title)+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated</div></div><span class="decision-time tag blue">Cycle</span></summary><div class="decision-content"><div class="subheading">কেন কোনো coin কেনা হয়নি?</div>'+reasonText.map(r=>'<div class="reason-detail">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Scanner",d.scanner_eligible_pairs?"Eligible pairs found":"No eligible pair","Eligible pair: "+(d.scanner_eligible_pairs??0),"neutral")+stageRow("2","AI analysis",d.pairs_evaluated?"চালানো হয়েছে":"চালানো হয়নি","AI review-এ পাঠানো pair: "+(d.pairs_evaluated??0),"neutral")+stageRow("3","Python / execution",d.state==="filled"?"পরবর্তী ধাপ সম্পন্ন":"প্রয়োজন হয়নি","প্রয়োজনীয় আগের ধাপ পাস না করলে Python, selection বা paper order চলে না।","neutral")+'</div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
+}
+function buildDecisionRecords(rows){
+  const records=[];
+  for(const d of arr(rows)){
+    const aiRows=arr(d.gemini_assessments_json);
+    const pyRows=arr(d.python_validations_json);
+    const rawReasons=arr(d.rejection_reasons_json);
+    const pairs=new Set([...aiRows.map(x=>x?.pair),...pyRows.map(x=>x?.pair),d.selected_pair].filter(Boolean).map(x=>String(x).toLowerCase()));
+    for(const reason of rawReasons){
+      const match=String(reason).match(/:([a-z0-9]+_jpy)$/i);
+      if(match)pairs.add(match[1].toLowerCase());
+    }
+    if(!pairs.size){records.push({type:"cycle",d,search:(rawReasons.join(" ")+" "+stateText(d.state)).toLowerCase(),timestamp:Number(d.generated_at_ms)||0});continue}
+    for(const pair of pairs){
+      const ai=aiRows.find(x=>String(x?.pair||"").toLowerCase()===pair)||null;
+      const py=pyRows.find(x=>String(x?.pair||"").toLowerCase()===pair)||null;
+      const reasons=rawReasons.filter(r=>reasonBelongsToPair(r,pair));
+      const selected=d.selected_pair===pair;
+      const hasPython=!!py;
+      const blocked=!!reasons.length||py?.state==="rejected"||py?.state==="error"||d.state==="blocked"&&selected;
+      const search=[pair,stateText(d.state),...reasons,ai?.thesis,...arr(ai?.risk_flags),...arr(py?.rejection_reasons)].join(" ").toLowerCase();
+      records.push({type:"pair",d,pair,ai,py,reasons,selected,hasPython,hasAI:!!ai,blocked,search,timestamp:Number(d.generated_at_ms)||0});
+    }
+  }
+  return records;
+}
+function renderDecisionExplorer(){
+  const query=String($("decisionSearch")?.value||"").trim().toLowerCase();
+  const filter=$("decisionFilter")?.value||"all";
+  const sort=$("decisionSort")?.value||"newest";
+  let filtered=decisionRecords.filter(r=>{
+    if(query&&!r.search.includes(query))return false;
+    if(filter==="ai"&&!(r.type==="pair"&&r.hasAI))return false;
+    if(filter==="python"&&!(r.type==="pair"&&r.hasPython))return false;
+    if(filter==="rejected"&&!(r.type==="cycle"||r.blocked))return false;
+    if(filter==="selected"&&!(r.type==="pair"&&r.selected))return false;
+    if(filter==="not_evaluated"&&r.type!=="cycle")return false;
+    return true;
+  });
+  filtered.sort((a,b)=>sort==="oldest"?a.timestamp-b.timestamp:b.timestamp-a.timestamp);
+  setText("decisionTotal",decisionAuditRows.length+" cycles · "+decisionRecords.filter(r=>r.type==="pair").length+" coin records");
+  setText("decisionMatchCount",filtered.length+" দেখানো হচ্ছে");
+  if(!filtered.length){
+    $("activityList").innerHTML='<div class="decision-empty">এই filter-এ কোনো decision পাওয়া যায়নি। Search বা filter পরিবর্তন করে দেখো।</div>';
+    return;
+  }
+  $("activityList").innerHTML=filtered.map((r,i)=>r.type==="pair"?renderPairDecision(r.d,r.pair,r.ai,r.py,r.reasons,i):renderCycleDecision(r.d,i)).join("");
+}
 function renderDecisions(rows){
-  rows=arr(rows);setText("decisionTotal",rows.length+" decisions");
-  if(!rows.length){$("activityList").innerHTML='<div class="empty">এখনো কোনো decision audit save হয়নি। নতুন cycle হলে এখানে দেখা যাবে।</div>';return}
-  $("activityList").innerHTML=rows.slice(0,30).map((d,i)=>{
-    const ai=arr(d.gemini_assessments_json);
-    const py=arr(d.python_validations_json);
-    const reasons=arr(d.rejection_reasons_json);
-    const state=d.state||"unknown";
-    const pair=d.selected_pair||ai[0]?.pair||"Pair not selected";
-    const summary=state==="filled"?"Paper fill রেকর্ড হয়েছে":state==="no_trade"?"Entry হয়নি · market/rules gate":state==="blocked"?"Risk বা execution gate-এ blocked":"Cycle status";
-    const reasonsHtml=reasons.length?'<div class="reason-list">'+reasons.map(r=>'<div class="reason">'+safe(explainReason(r))+'</div>').join("")+'</div>':'<div class="reason good">এই audit-এ কোনো rejection reason লেখা নেই।</div>';
-    const aiHtml=ai.length?ai.map(a=>{
-      const chips=[["Bias",trendText(a.market_bias)],["Trend",trendText(a.trend_state)],["Momentum",trendText(a.momentum_state)],["Volatility",trendText(a.volatility_risk)],["Liquidity",trendText(a.liquidity_risk)],["News risk",trendText(a.news_risk)]];
-      return '<div class="ai-assessment"><div class="position-top"><b>'+safe(a.pair||pair)+'</b><span class="tag blue">'+safe(a.fallback_used?"Fallback model":"Primary model")+'</span></div><div class="chips">'+chips.map(([k,v])=>'<span class="chip">'+safe(k)+": "+safe(v)+'</span>').join("")+'</div><div class="assessment-copy">'+safe(a.thesis||"AI thesis সংরক্ষিত হয়নি.")+'</div><div class="assessment-copy">Model: '+safe(providerText(a.model_used))+' · '+(a.abstain?"AI abstain করেছে":"AI abstain করেনি")+'</div>'+
-      (arr(a.risk_flags).length?'<div class="assessment-copy">Risk: '+safe(arr(a.risk_flags).join(" · "))+'</div>':"")+
-      (arr(a.data_gaps).length?'<div class="assessment-copy warning-text">Data gaps: '+safe(arr(a.data_gaps).join(", "))+'</div>':"")+'</div>';
-    }).join(""):'<div class="empty">এই cycle-এ valid AI assessment পাওয়া যায়নি। Fallback ব্যর্থ হলে analysis এখানে অনুপস্থিত থাকতে পারে।</div>';
-    const pyHtml=py.length?py.map(p=>'<div class="validation-row"><span><b>'+safe(p.pair||"Python check")+'</b><br><span class="assessment-copy">News guard: '+safe(p.news_guard_state||"—")+' · Strategies: '+safe(arr(p.passing_strategies).join(", ")||"কোনো strategy pass করেনি")+'</span></span><span class="tag '+(p.state==="passed"?"good":"warn")+'">'+safe(p.state==="passed"?"Passed":"Rejected")+'</span></div>'+
-      (arr(p.rejection_reasons).length?'<div class="assessment-copy">কারণ: '+safe(arr(p.rejection_reasons).join(" · "))+'</div>':"")).join(""):'<div class="empty">এই cycle-এ Python validation stage পর্যন্ত যাওয়া হয়নি।</div>';
-    const technical={audit_id:d.audit_id,selection_status:d.selection_status,scanner_eligible_pairs:d.scanner_eligible_pairs,execution_summary:obj(d.execution_summary_json),raw_rejection_codes:reasons};
-    return '<details class="decision" '+(i===0?"open":"")+'><summary><span class="tag '+stateClass(state)+'">'+safe(stateText(state))+'</span><div class="decision-main"><div class="decision-title">'+safe(pair)+' · '+safe(summary)+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(d.pairs_evaluated??0)+' pair evaluated</div></div><span class="decision-time tag blue">'+safe(d.selected_strategy||"Strategy not selected")+'</span></summary><div class="decision-content"><div class="decision-grid"><div class="info-box"><small>Scanner-এ eligible pair</small><b>'+safe(d.scanner_eligible_pairs??0)+'</b></div><div class="info-box"><small>AI assessment</small><b>'+ai.length+'</b></div><div class="info-box"><small>Python validation</small><b>'+py.length+'</b></div></div><div class="subheading">কেন trade হলো না?</div>'+reasonsHtml+'<div class="subheading">AI market assessment</div>'+aiHtml+'<div class="subheading">Python-এর independent check</div>'+pyHtml+'<details class="technical"><summary>Technical details (developer view)</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
-  }).join("");
+  decisionAuditRows=arr(rows);
+  decisionRecords=buildDecisionRecords(decisionAuditRows);
+  renderDecisionExplorer();
 }
 async function refreshDashboard(){
   if(!connected||refreshing)return;
@@ -538,6 +729,11 @@ async function restoreSession(){
 $("connectBtn").addEventListener("click",connect);
 $("logoutBtn").addEventListener("click",logout);
 $("refreshBtn").addEventListener("click",refreshDashboard);
+$("decisionSearch").addEventListener("input",renderDecisionExplorer);
+$("decisionFilter").addEventListener("change",renderDecisionExplorer);
+$("decisionSort").addEventListener("change",renderDecisionExplorer);
+$("expandDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=true));
+$("collapseDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=false));
 $("dashboardPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
 $("confirmPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
 restoreSession();
