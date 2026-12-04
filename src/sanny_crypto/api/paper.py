@@ -1,6 +1,7 @@
 """Read-only paper account and virtual-ledger inspection endpoints."""
 
 import time
+import secrets
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -30,6 +31,12 @@ async def get_paper_activity(
     execution summaries are exposed. Raw prompts, provider payloads and credentials
     are never returned.
     """
+    configured_token = request.app.state.settings.paper_dashboard_token
+    supplied_token = request.headers.get("x-paper-dashboard-token", "")
+    if configured_token is None or not configured_token.get_secret_value():
+        raise HTTPException(status_code=503, detail="Paper dashboard access is not configured.")
+    if not secrets.compare_digest(supplied_token, configured_token.get_secret_value()):
+        raise HTTPException(status_code=401, detail="Invalid dashboard access token.")
     repository = request.app.state.paper_ledger_repository
     try:
         decisions = await repository.list_recent_auto_entry_decisions(limit=limit)
