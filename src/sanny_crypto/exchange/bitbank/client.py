@@ -139,14 +139,28 @@ class BitbankPublicClient:
                     continue
             if response.status_code >= 400:
                 # Public GET responses contain no credentials; retain only a short,
-                # single-line excerpt to distinguish edge blocks, rate limits and outages.
+                # single-line excerpt and the exchange's safe numeric error code.
                 excerpt = " ".join(response.text.split())[:240] or None
+                api_code = None
+                try:
+                    error_payload = response.json()
+                    error_data = (
+                        error_payload.get("data")
+                        if isinstance(error_payload, dict) else None
+                    )
+                    if isinstance(error_data, dict):
+                        api_code = error_data.get("code")
+                except ValueError:
+                    pass
                 detail = f"Bitbank public API returned HTTP {response.status_code}."
+                if api_code is not None:
+                    detail += f" API code: {api_code}."
                 if excerpt:
                     detail += f" Response: {excerpt}"
                 raise BitbankAPIError(
                     detail,
                     status_code=response.status_code,
+                    api_code=api_code,
                     response_excerpt=excerpt,
                 )
             try:
