@@ -2,9 +2,12 @@
 
 import asyncio
 import json
+import os
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+
+from sqlalchemy.engine import make_url
 
 from sanny_crypto.market_data.backfill import HistoricalCandleBackfill
 
@@ -19,6 +22,34 @@ def has_walk_forward_history(frames: dict) -> bool:
         len(frames.get(interval, [])) >= minimum
         for interval, minimum in MINIMUM_FRAME_COUNTS.items()
     )
+
+
+def database_target_diagnostics(database_url: str, expected_project_ref: str) -> dict:
+    """Return safe connection metadata without ever exposing credentials."""
+    try:
+        url = make_url(database_url)
+    except Exception as exc:
+        return {"parse_state": "invalid", "error_type": type(exc).__name__}
+
+    host = (url.host or "").lower()
+    username = url.username or ""
+    pooler = host.endswith(".pooler.supabase.com")
+    expected_user = f"postgres.{expected_project_ref}" if pooler else "postgres"
+    expected_host = None if pooler else host == f"db.{expected_project_ref}.supabase.co"
+    return {
+        "parse_state": "valid",
+        "driver": url.drivername,
+        "host": host,
+        "port": url.port,
+        "username": username,
+        "database": url.database,
+        "connection_type": "supabase_session_pooler" if pooler else "direct_or_other",
+        "pooler_host_detected": pooler,
+        "password_present": url.password is not None and url.password != "",
+        "username_matches_expected": username == expected_user,
+        "host_matches_expected_project": expected_host,
+        "expected_project_ref": expected_project_ref,
+    }
 
 
 def _validate_runtime(settings) -> None:
@@ -161,8 +192,16 @@ async def _refresh_market_data(application, *, now_ms: int) -> dict:
 
 
 async def run_paper_cycle() -> int:
-    # Import after GitHub Actions has supplied the environment variables.
+    # Emit safe URL metadata before application lifespan initializes the database.
+    from sanny_crypto.config import get_settings
     from sanny_crypto.main import app
+
+    settings = get_settings()
+    expected_ref = os.getenv("EXPECTED_SUPABASE_PROJECT_REF", "")
+    print(json.dumps({
+        "event": "database_connection_target_diagnostic",
+        "target": database_target_diagnostics(settings.database_url, expected_ref),
+    }, ensure_ascii=False))
 
     async with app.router.lifespan_context(app):
         settings = app.state.settings
