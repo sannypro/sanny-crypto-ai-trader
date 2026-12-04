@@ -12,3 +12,5 @@ User updated DATABASE_URL; validate current secret: 2026-12-04T03:46:35Z
 User updated DATABASE_URL again; validate latest secret: 2026-12-04T03:50:38Z
 
 User requested another confirmed DATABASE_URL validation: 2026-12-04T03:54:40Z
+
+Bitbank null best-bid/ask handling patched and regression tests passed; run paper-cycle validation: 2026-12-04T04:01:00Z
