@@ -77,3 +77,75 @@ def test_database_diagnostics_detect_unencoded_reserved_password_character():
     )
     assert result["password_contains_reserved_chars"] is True
     assert result["password_reserved_chars_percent_encoded"] is False
+
+
+@pytest.mark.asyncio
+async def test_postgres_metadata_initialization_skips_redundant_rls_ddl():
+    from sqlalchemy import Column, MetaData, Table
+    from sqlalchemy.dialects.postgresql.base import PGDialect
+
+    from sanny_crypto.database import initialize_metadata
+
+    class FakeConnection:
+        dialect = PGDialect()
+
+        def __init__(self):
+            self.calls = []
+
+        async def run_sync(self, callback, *args):
+            self.calls.append(("run_sync", None, None))
+
+        async def scalar(self, statement, params=None):
+            self.calls.append(("scalar", str(statement), params))
+            return True
+
+        async def execute(self, statement, params=None):
+            self.calls.append(("execute", str(statement), params))
+
+    metadata = MetaData()
+    Table("market_events", metadata, Column("event_id", __import__("sqlalchemy").String, primary_key=True))
+    connection = FakeConnection()
+
+    await initialize_metadata(connection, metadata)
+
+    assert [kind for kind, _, _ in connection.calls] == ["run_sync", "scalar"]
+    assert connection.calls[1][2] == {
+        "schema_name": "public",
+        "table_name": "market_events",
+    }
+
+
+@pytest.mark.asyncio
+async def test_postgres_metadata_initialization_enables_rls_when_missing():
+    from sqlalchemy import Column, MetaData, String, Table
+    from sqlalchemy.dialects.postgresql.base import PGDialect
+
+    from sanny_crypto.database import initialize_metadata
+
+    class FakeConnection:
+        dialect = PGDialect()
+
+        def __init__(self):
+            self.calls = []
+
+        async def run_sync(self, callback, *args):
+            self.calls.append(("run_sync", None, None))
+
+        async def scalar(self, statement, params=None):
+            self.calls.append(("scalar", str(statement), params))
+            return False
+
+        async def execute(self, statement, params=None):
+            self.calls.append(("execute", str(statement), params))
+
+    metadata = MetaData()
+    Table("market_events", metadata, Column("event_id", String, primary_key=True))
+    connection = FakeConnection()
+
+    await initialize_metadata(connection, metadata)
+
+    assert [kind for kind, _, _ in connection.calls] == [
+        "run_sync", "scalar", "execute"
+    ]
+    assert "ALTER TABLE" in connection.calls[2][1]
+    assert "ENABLE ROW LEVEL SECURITY" in connection.calls[2][1]
