@@ -417,11 +417,44 @@ async def run_paper_cycle() -> int:
         print(json.dumps({"event": "paper_scheduler_run_started"}), flush=True)
         ran = await scheduler.run_once(now_ms=int(time.time() * 1000))
         status = await scheduler.status()
+        report_generated_at_ms = int(time.time() * 1000)
+        report_data = {}
+        try:
+            portfolio_snapshot = await app.state.paper_ledger_repository.get_portfolio_snapshot(limit=20)
+            report_data["paper_portfolio"] = portfolio_snapshot.model_dump(mode="json")
+            report_data["performance_ledger"] = (
+                await app.state.paper_ledger_repository.get_performance_ledger_summary()
+            )
+        except Exception as exc:
+            report_data["account_snapshot_error_type"] = type(exc).__name__
+
+        try:
+            report_data["decision_analytics"] = (
+                await app.state.paper_ledger_repository.get_auto_entry_decision_analytics(
+                    now_ms=report_generated_at_ms,
+                    timezone_name=settings.default_timezone,
+                    sample_limit=500,
+                )
+            )
+        except Exception as exc:
+            report_data["decision_analytics_error_type"] = type(exc).__name__
+
+        try:
+            performance_report = await app.state.paper_performance_service.get_report(
+                now_ms=report_generated_at_ms
+            )
+            report_data["performance_report"] = performance_report.model_dump(mode="json")
+        except Exception as exc:
+            # A missing/stale market mark must not block the paper cycle or imply zero unrealized P&L.
+            report_data["performance_report_error_type"] = type(exc).__name__
+
         output = {
             "mode": "paper",
+            "generated_at_ms": report_generated_at_ms,
             "analysis_order": "gemini_then_python",
             "scheduler_ran": ran,
             "scheduler_state": "completed" if ran else "skipped_database_lease",
+            "auto_entry_interval_seconds": settings.paper_auto_entry_interval_seconds,
             "news_refresh": news_summary,
             "market_data_refresh": market_summary,
             "position_management": (
@@ -435,7 +468,29 @@ async def run_paper_cycle() -> int:
                 else scheduler.last_auto_entry_result
             ),
             "scheduler_status": status.model_dump(mode="json"),
+            **report_data,
         }
+        try:
+            from sanny_crypto.paper.run_summary import (
+                append_github_step_summary,
+                render_paper_run_summary,
+            )
+
+            markdown_summary = render_paper_run_summary(
+                output, timezone_name=settings.default_timezone
+            )
+            summary_written = append_github_step_summary(markdown_summary)
+            print(json.dumps({
+                "event": "paper_run_summary_written" if summary_written else "paper_run_summary_not_available",
+            }), flush=True)
+            if not summary_written:
+                print(markdown_summary, flush=True)
+        except Exception as exc:
+            # Reporting is best-effort: it must never interrupt paper execution or shutdown.
+            print(json.dumps({
+                "event": "paper_run_summary_error",
+                "error_type": type(exc).__name__,
+            }), flush=True)
         print(json.dumps(output, ensure_ascii=False, default=str))
     return 0
 
