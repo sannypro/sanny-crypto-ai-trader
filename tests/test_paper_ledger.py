@@ -1,4 +1,5 @@
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -353,3 +354,57 @@ async def test_profitable_realized_exit_clears_consecutive_loss_cooldown_timesta
     finally:
         await repository.close()
 
+
+
+@pytest.mark.asyncio
+async def test_decision_audit_persists_only_gemini_model_and_fallback_metadata():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        response = SimpleNamespace(
+            generated_at_ms=NOW + 1,
+            state="no_trade",
+            scanner_eligible_pairs=3,
+            pairs_evaluated=1,
+            selected_pair=None,
+            selected_strategy=None,
+            selection_status=None,
+            gemini_assessments=[{
+                "pair": "btc_jpy",
+                "market_bias": "neutral",
+                "trend_state": "range",
+                "momentum_state": "mixed",
+                "volatility_risk": "moderate",
+                "liquidity_risk": "low",
+                "news_risk": "low",
+                "abstain": True,
+                "model_used": "gemini-3.5-flash-lite",
+                "fallback_used": True,
+                "raw_response": "MUST_NOT_BE_STORED",
+            }],
+            python_validations=[],
+            rejection_reasons=["gemini_market_context_not_suitable_for_long_spot:btc_jpy"],
+            paper_execution=None,
+        )
+
+        audit_id = await repository.record_auto_entry_decision(response)
+        rows = await repository.list_recent_auto_entry_decisions(limit=5)
+        stored = next(row for row in rows if row["audit_id"] == audit_id)
+
+        assert stored["gemini_assessments_json"] == [{
+            "pair": "btc_jpy",
+            "market_bias": "neutral",
+            "trend_state": "range",
+            "momentum_state": "mixed",
+            "volatility_risk": "moderate",
+            "liquidity_risk": "low",
+            "news_risk": "low",
+            "abstain": True,
+            "model_used": "gemini-3.5-flash-lite",
+            "fallback_used": True,
+        }]
+        assert "MUST_NOT_BE_STORED" not in repr(stored)
+    finally:
+        await repository.close()
