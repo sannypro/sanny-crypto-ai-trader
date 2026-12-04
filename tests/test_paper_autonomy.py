@@ -446,3 +446,34 @@ async def test_gemini_provider_status_is_reported_without_running_python_or_exec
     assert selection.calls == []
     assert execution.requests == []
     assert calls == []
+
+
+
+@pytest.mark.asyncio
+async def test_gemini_validation_failure_reports_safe_field_path_without_response_value():
+    calls = []
+    service, gemini, selection, execution, market = make_service(calls=calls)
+    sensitive_value = "PRIVATE_GEMINI_RESPONSE_VALUE"
+
+    class FailingGemini:
+        is_configured = True
+
+        async def analyze_market(self, snapshot):
+            raise GeminiInterpretationError(
+                "Gemini primary market analysis failed.",
+                provider_error_type="ValidationError",
+                validation_error_fields=[
+                    {"field": "market_bias", "error_type": "literal_error"}
+                ],
+            )
+
+    service.gemini_interpreter = FailingGemini()
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_trade"
+    assert result.rejection_reasons == [
+        "gemini_primary_analysis_failed:GeminiInterpretationError:ValidationError:field_market_bias_literal_error"
+    ]
+    assert sensitive_value not in repr(result.rejection_reasons)
+    assert selection.calls == []
+    assert execution.requests == []
