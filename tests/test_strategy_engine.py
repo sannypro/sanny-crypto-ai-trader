@@ -36,7 +36,9 @@ def test_strategy_engine_returns_long_only_candidates_with_fee_hurdle():
     result = StrategyResearchEngine().evaluate(
         "btc_jpy", frames, news_guard=clear_news(), now_ms=now,
     )
-    assert len(result.candidates) == 2
+    assert {candidate.strategy for candidate in result.candidates} == {
+        "trend_pullback", "confirmed_breakout", "mean_reversion", "dip_buying",
+    }
     assert all(candidate.side == "long_spot_only" for candidate in result.candidates)
     assert all(candidate.estimated_round_trip_cost_bps == Decimal("44") for candidate in result.candidates)
     assert result.trade_execution_enabled is False
