@@ -69,6 +69,16 @@ def _safe_validation_error_fields(exc: ValidationError) -> list[dict[str, str]]:
     return diagnostics
 
 
+
+
+
+def _parse_structured_response(response: Any, schema: type[BaseModel], empty_message: str) -> BaseModel:
+    """Validate response text directly, avoiding SDK parsed-property side effects."""
+    response_text = getattr(response, "text", None)
+    if not isinstance(response_text, str) or not response_text.strip():
+        raise ValueError(empty_message)
+    return schema.model_validate_json(response_text)
+
 def _wrap_provider_error(message: str, exc: Exception) -> GeminiInterpretationError:
     provider_error_type, http_status_code = _provider_error_metadata(exc)
     validation_error_fields = (
@@ -196,15 +206,11 @@ class GeminiMarketInterpreter:
                 await async_client.aclose()
                 client.close()
 
-            parsed = getattr(response, "parsed", None)
-            if isinstance(parsed, GeminiMarketInterpretation):
-                return parsed
-            if isinstance(parsed, dict):
-                return GeminiMarketInterpretation.model_validate(parsed)
-            response_text = getattr(response, "text", None)
-            if not response_text:
-                raise ValueError("Gemini returned an empty response.")
-            return GeminiMarketInterpretation.model_validate_json(response_text)
+            return _parse_structured_response(
+                response,
+                GeminiMarketInterpretation,
+                "Gemini returned an empty response.",
+            )
         except GeminiNotConfiguredError:
             raise
         except Exception as exc:
@@ -291,15 +297,11 @@ class GeminiMarketInterpreter:
                         continue
                     raise
 
-            parsed = getattr(response, "parsed", None)
-            if isinstance(parsed, GeminiPrimaryMarketAnalysis):
-                return parsed
-            if isinstance(parsed, dict):
-                return GeminiPrimaryMarketAnalysis.model_validate(parsed)
-            response_text = getattr(response, "text", None)
-            if not response_text:
-                raise ValueError("Gemini returned an empty market analysis.")
-            return GeminiPrimaryMarketAnalysis.model_validate_json(response_text)
+            return _parse_structured_response(
+                response,
+                GeminiPrimaryMarketAnalysis,
+                "Gemini returned an empty market analysis.",
+            )
         except GeminiNotConfiguredError:
             raise
         except GeminiInterpretationError:
