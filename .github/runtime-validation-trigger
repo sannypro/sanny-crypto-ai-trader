@@ -22,3 +22,5 @@ Skip pair-specific missing candle history and continue to later eligible markets
 Continue resumable BTC JPY 15min candle backfill tasks after first 18-task batch: 2026-12-04T04:34:40Z
 
 All three pairs reached walk-forward history readiness; run hourly-due Gemini-first paper-entry evaluation: 2026-12-04T05:41:49Z
+
+Phase 6.10.1 merged; validate current paper runner without bypassing hourly entry cadence: 2026-12-04T06:09:30Z
