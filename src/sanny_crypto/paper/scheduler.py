@@ -57,6 +57,10 @@ class PaperPositionScheduler:
         self._pass_active = False
         self._shadow_task: asyncio.Task | None = None
         self._manual_entry_task: asyncio.Task | None = None
+        # A process-local lock is required in addition to the shared DB lease:
+        # multiple tasks in this worker share owner_id, so the DB lease alone
+        # cannot distinguish overlapping passes from the same process.
+        self._pass_lock = asyncio.Lock()
 
     async def _renew_until_stopped(self, stop_event: asyncio.Event) -> bool:
         """Heartbeat the shared lease; return False if ownership was lost."""
@@ -157,7 +161,7 @@ class PaperPositionScheduler:
             raise
         return result
 
-    async def run_once(
+    async def _run_once_with_lease(
         self, *, now_ms: int | None = None, force_auto_entry: bool = False
     ) -> bool:
         """Run one management pass if this worker acquires the shared lease."""
@@ -226,6 +230,21 @@ class PaperPositionScheduler:
             )
             if not released:
                 LOGGER.warning("Paper scheduler lease was no longer owned at release time")
+
+    async def run_once(
+        self, *, now_ms: int | None = None, force_auto_entry: bool = False
+    ) -> bool:
+        """Serialize this process's passes before acquiring the shared lease.
+
+        The database lease coordinates different workers. This local lock also
+        coordinates tasks that share this scheduler's owner_id, preventing one
+        task from releasing a lease while another task is still using it.
+        """
+        async with self._pass_lock:
+            return await self._run_once_with_lease(
+                now_ms=now_ms,
+                force_auto_entry=force_auto_entry,
+            )
 
     async def run_auto_entry_now(self) -> dict:
         """Start an immediate paper cycle in the background and return without waiting for AI."""
