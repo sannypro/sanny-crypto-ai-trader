@@ -12,7 +12,7 @@ def pair(name, quote="JPY", **kwargs):
 
 
 def test_selects_all_enabled_normal_jpy_pairs():
-    pairs = [pair("btc_jpy"), pair("eth_jpy"), pair("btc_usdt")]
+    pairs = [pair("btc_jpy"), pair("eth_jpy"), pair("btc_usdt", quote="USDT")]
     statuses = [
         BitbankPairStatus(pair="btc_jpy", status="NORMAL"),
         BitbankPairStatus(pair="eth_jpy", status="NORMAL"),
