@@ -1,3 +1,4 @@
+import asyncio
 import time
 from decimal import Decimal
 
@@ -15,20 +16,38 @@ from sanny_crypto.market_data.quality import DataQualityGate
 class MemoryRepository:
     def __init__(self):
         self.events = {}
+        self.active_writes = 0
+        self.max_active_writes = 0
+
+    async def _enter_write(self):
+        self.active_writes += 1
+        self.max_active_writes = max(self.max_active_writes, self.active_writes)
+        await asyncio.sleep(0.01)
+
+    async def _leave_write(self):
+        self.active_writes -= 1
 
     async def append_event(self, event):
-        if event.event_id in self.events:
-            return False
-        self.events[event.event_id] = event
-        return True
+        await self._enter_write()
+        try:
+            if event.event_id in self.events:
+                return False
+            self.events[event.event_id] = event
+            return True
+        finally:
+            await self._leave_write()
 
     async def append_events(self, events):
-        inserted = 0
-        for event in events:
-            if event.event_id not in self.events:
-                self.events[event.event_id] = event
-                inserted += 1
-        return inserted
+        await self._enter_write()
+        try:
+            inserted = 0
+            for event in events:
+                if event.event_id not in self.events:
+                    self.events[event.event_id] = event
+                    inserted += 1
+            return inserted
+        finally:
+            await self._leave_write()
 
     async def list_events(self, *, limit=100, pair=None, event_type=None):
         events = list(self.events.values())
@@ -147,6 +166,38 @@ async def test_processor_bulk_ingests_historical_candles_and_counts_duplicates()
     assert first.accepted == 2
     assert second.duplicates == 2
     assert len(repo.events) == 2
+
+
+@pytest.mark.asyncio
+async def test_processor_serializes_stream_and_bulk_candle_database_writes():
+    from sanny_crypto.exchange.bitbank.models import Candle
+
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    now_ms = int(time.time() * 1000)
+    ticker = _ticker(timestamp=now_ms)
+    candle = Candle(
+        pair="eth_jpy",
+        interval="1min",
+        open=Decimal("100"),
+        high=Decimal("101"),
+        low=Decimal("99"),
+        close=Decimal("100.5"),
+        volume=Decimal("10"),
+        timestamp=now_ms - 60_000,
+    )
+
+    await asyncio.gather(
+        processor.ingest_ticker(ticker, received_at_ms=now_ms),
+        processor.ingest_candles([candle], received_at_ms=now_ms),
+        processor.ingest_ticker(
+            _ticker(timestamp=now_ms + 1, last="101"),
+            received_at_ms=now_ms + 1,
+        ),
+    )
+
+    assert repo.max_active_writes == 1
+    assert repo.active_writes == 0
 
 
 @pytest.mark.asyncio
