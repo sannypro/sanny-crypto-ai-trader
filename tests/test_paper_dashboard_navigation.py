@@ -80,7 +80,7 @@ def test_categorized_menu_does_not_change_paper_trading_api_behavior():
         'request("portfolio?limit=20")',
         'setInterval(refreshDashboard,30000)',
         "LIVE ORDERS OFF",
-        "Dashboard read-only",
+        "This dashboard is read-only",
     ):
         assert feature in dashboard
 
