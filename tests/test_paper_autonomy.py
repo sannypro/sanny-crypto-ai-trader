@@ -667,11 +667,13 @@ async def test_python_rejection_creates_a_priceable_shadow_candidate():
 
 
 @pytest.mark.asyncio
-async def test_gemini_context_rejection_creates_shadow_candidate_without_python_review():
-    service, _, _, execution, _ = make_service(
-        gemini_data_gaps=["order_book_missing"]
-    )
+async def test_unavailable_order_book_creates_shadow_candidate_without_python_review():
+    service, _, _, execution, market = make_service()
 
+    async def missing_depth(pair):
+        raise RuntimeError("order book unavailable")
+
+    market.get_depth = missing_depth
     result = await service.run_cycle(now_ms=NOW)
 
     assert result.state == "no_trade"
