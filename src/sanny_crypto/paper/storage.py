@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    cast,
     Column,
     ForeignKey,
     Index,
@@ -1140,6 +1141,222 @@ class SQLAlchemyPaperLedgerRepository:
                 )
             )
         return result.rowcount == 1
+
+    async def get_shadow_trade_analytics(
+        self,
+        *,
+        now_ms: int,
+        sample_limit: int = 500,
+    ) -> dict:
+        """Aggregate shadow markout quality over all rows and a trailing seven-day window.
+
+        Counts and horizon return statistics are database aggregates over the full
+        requested scope. Rejection-reason rankings are sampled from the newest bounded
+        rows and expose their coverage so a partial sample is never presented as complete.
+        """
+        if not 1 <= sample_limit <= 2000:
+            raise ValueError("Shadow analytics sample limit must be between 1 and 2000.")
+
+        table = paper_shadow_trade_outcomes
+        seven_days_ago_ms = int(now_ms) - 7 * 24 * 60 * 60 * 1000
+        horizon_names = ("1h", "4h", "24h")
+
+        def horizon_expressions(horizon: str) -> dict[str, object]:
+            payload = table.c.horizon_results_json[horizon]
+            status = payload["status"].as_string()
+            outcome = payload["outcome"].as_string()
+            net_return = cast(payload["net_return_bps"].as_string(), Numeric(38, 18))
+            net_pnl = cast(payload["estimated_net_pnl_jpy"].as_string(), Numeric(38, 18))
+            return {
+                f"{horizon}_resolved": func.count().filter(status == "resolved"),
+                f"{horizon}_profitable": func.count().filter(
+                    (status == "resolved") & (outcome == "profitable")
+                ),
+                f"{horizon}_loss": func.count().filter(
+                    (status == "resolved") & (outcome == "loss")
+                ),
+                f"{horizon}_breakeven": func.count().filter(
+                    (status == "resolved") & (outcome == "breakeven")
+                ),
+                f"{horizon}_average_net_return_bps": func.avg(net_return).filter(
+                    status == "resolved"
+                ),
+                f"{horizon}_average_net_pnl_jpy": func.avg(net_pnl).filter(
+                    status == "resolved"
+                ),
+            }
+
+        aggregate_columns = [
+            func.count().label("total_candidates"),
+            func.count().filter(
+                table.c.all_horizons_resolved.is_(False)
+            ).label("tracking_candidates"),
+            func.count().filter(
+                table.c.all_horizons_resolved.is_(True)
+            ).label("fully_resolved_candidates"),
+        ]
+        for horizon in horizon_names:
+            aggregate_columns.extend(horizon_expressions(horizon).values())
+
+        def format_scope(row) -> dict:
+            raw = dict(row._mapping)
+            horizons = {}
+            for horizon in horizon_names:
+                resolved = int(raw[f"{horizon}_resolved"] or 0)
+                profitable = int(raw[f"{horizon}_profitable"] or 0)
+                losses = int(raw[f"{horizon}_loss"] or 0)
+                breakeven = int(raw[f"{horizon}_breakeven"] or 0)
+                average_return = raw[f"{horizon}_average_net_return_bps"]
+                average_pnl = raw[f"{horizon}_average_net_pnl_jpy"]
+                horizons[horizon] = {
+                    "resolved": resolved,
+                    "profitable": profitable,
+                    "loss": losses,
+                    "breakeven": breakeven,
+                    "win_rate_pct": (
+                        round(profitable * 100.0 / resolved, 2) if resolved else None
+                    ),
+                    "average_net_return_bps": (
+                        str(Decimal(average_return).quantize(Decimal("0.01")))
+                        if average_return is not None else None
+                    ),
+                    "average_estimated_net_pnl_jpy": (
+                        str(Decimal(average_pnl).quantize(Decimal("0.01")))
+                        if average_pnl is not None else None
+                    ),
+                }
+            return {
+                "total_candidates": int(raw["total_candidates"] or 0),
+                "tracking_candidates": int(raw["tracking_candidates"] or 0),
+                "fully_resolved_candidates": int(raw["fully_resolved_candidates"] or 0),
+                "horizons": horizons,
+            }
+
+        async def aggregate_scope(connection, *, since_ms: int | None) -> dict:
+            conditions = [table.c.generated_at_ms <= int(now_ms)]
+            if since_ms is not None:
+                conditions.append(table.c.generated_at_ms >= since_ms)
+            overall_row = (await connection.execute(
+                select(*aggregate_columns).select_from(table).where(*conditions)
+            )).one()
+            stage_columns = [
+                table.c.blocked_stage,
+                func.count().label("total_candidates"),
+                func.count().filter(
+                    table.c.all_horizons_resolved.is_(False)
+                ).label("tracking_candidates"),
+            ]
+            for horizon in horizon_names:
+                expressions = horizon_expressions(horizon)
+                stage_columns.extend([
+                    expressions[f"{horizon}_resolved"].label(f"{horizon}_resolved"),
+                    expressions[f"{horizon}_profitable"].label(f"{horizon}_profitable"),
+                    expressions[f"{horizon}_loss"].label(f"{horizon}_loss"),
+                ])
+            stage_rows = (await connection.execute(
+                select(*stage_columns)
+                .select_from(table)
+                .where(*conditions)
+                .group_by(table.c.blocked_stage)
+                .order_by(func.count().desc(), table.c.blocked_stage.asc())
+            )).mappings().all()
+            by_stage = []
+            for stage_row in stage_rows:
+                stage = dict(stage_row)
+                horizons = {}
+                for horizon in horizon_names:
+                    resolved = int(stage[f"{horizon}_resolved"] or 0)
+                    profitable = int(stage[f"{horizon}_profitable"] or 0)
+                    horizons[horizon] = {
+                        "resolved": resolved,
+                        "profitable": profitable,
+                        "loss": int(stage[f"{horizon}_loss"] or 0),
+                        "win_rate_pct": (
+                            round(profitable * 100.0 / resolved, 2)
+                            if resolved else None
+                        ),
+                    }
+                by_stage.append({
+                    "blocked_stage": str(stage["blocked_stage"]),
+                    "total_candidates": int(stage["total_candidates"] or 0),
+                    "tracking_candidates": int(stage["tracking_candidates"] or 0),
+                    "horizons": horizons,
+                })
+            return {
+                **format_scope(overall_row),
+                "by_stage": by_stage,
+            }
+
+        async with self.engine.connect() as connection:
+            all_time = await aggregate_scope(connection, since_ms=None)
+            last_7d = await aggregate_scope(
+                connection,
+                since_ms=seven_days_ago_ms,
+            )
+            sampled_rows = (await connection.execute(
+                select(
+                    table.c.blocked_stage,
+                    table.c.pair,
+                    table.c.rejection_reasons_json,
+                    table.c.generated_at_ms,
+                )
+                .where(table.c.generated_at_ms <= int(now_ms))
+                .order_by(
+                    table.c.generated_at_ms.desc(),
+                    table.c.shadow_id.desc(),
+                )
+                .limit(sample_limit)
+            )).mappings().all()
+
+        reason_counts: dict[tuple[str, str], int] = {}
+        pair_counts: dict[tuple[str, str], int] = {}
+        for row in sampled_rows:
+            stage = str(row["blocked_stage"])
+            pair = str(row["pair"])
+            pair_counts[(stage, pair)] = pair_counts.get((stage, pair), 0) + 1
+            reasons = row["rejection_reasons_json"] or []
+            if not isinstance(reasons, list):
+                continue
+            for reason in reasons[:20]:
+                normalized = str(reason).strip()[:200]
+                if normalized:
+                    key = (stage, normalized)
+                    reason_counts[key] = reason_counts.get(key, 0) + 1
+
+        sampled_reasons = [
+            {"blocked_stage": stage, "reason": reason, "count": count}
+            for (stage, reason), count in sorted(
+                reason_counts.items(),
+                key=lambda item: (-item[1], item[0][0], item[0][1]),
+            )[:20]
+        ]
+        sampled_pairs = [
+            {"blocked_stage": stage, "pair": pair, "count": count}
+            for (stage, pair), count in sorted(
+                pair_counts.items(),
+                key=lambda item: (-item[1], item[0][0], item[0][1]),
+            )[:20]
+        ]
+        total = all_time["total_candidates"]
+        sampled = len(sampled_rows)
+        return {
+            "generated_at_ms": int(now_ms),
+            "method": "database_aggregates_plus_bounded_recent_reason_sample",
+            "all_time": all_time,
+            "last_7d": last_7d,
+            "reason_sample": {
+                "limit": sample_limit,
+                "sampled_candidates": sampled,
+                "total_candidates": total,
+                "complete": sampled == total,
+                "top_reasons": sampled_reasons,
+                "top_pairs": sampled_pairs,
+            },
+            "interpretation_note": (
+                "Win rate uses resolved hypothetical net markouts only, after stored fee, "
+                "slippage and spread assumptions. It is not a live-fill win rate or a profit guarantee."
+            ),
+        }
 
     async def list_recent_shadow_trades(self, *, limit: int = 100) -> list[dict]:
         """Return newest shadow trade scenarios for the authenticated dashboard."""
