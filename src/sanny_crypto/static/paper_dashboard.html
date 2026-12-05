@@ -586,6 +586,8 @@ function renderCycleInsight(activity,scheduler){
   const evaluated=Number(latest.pairs_evaluated)||0;
   const passed=python.filter(x=>x?.state==="passed").length;
   const rejected=python.filter(x=>x?.state==="rejected"||x?.state==="error").length;
+  const aiVeto=ai.length>0&&ai.every(x=>x?.abstain===true);
+  const aiFailed=reasons.some(r=>String(r).includes("gemini_primary_analysis_failed"));
   const selected=latest.selected_pair||null;
   const headlineText=state==="filled"?"Paper trade simulated হয়েছে":state==="blocked"?"Safety gate cycle আটকে দিয়েছে":state==="no_trade"?"এই cycle-এ valid entry মেলেনি":state==="no_eligible_candidates"?"Scanner যোগ্য pair পায়নি":stateText(state);
   headline.textContent=headlineText;
@@ -598,7 +600,7 @@ function renderCycleInsight(activity,scheduler){
     ? "শেষ cycle-এ "+selectedText+" pair-এ simulated paper execution হয়েছে। ফলাফল Account ও Orders section-এ দেখো।"
     : "Bot "+eligible+"টি eligible pair পেয়েছে, "+evaluated+"টি pair evaluate করেছে। "+(reasons.length?"সর্বোচ্চ প্রভাবের rejection কারণ নিচে দেখানো হয়েছে।":"এই audit-এ নির্দিষ্ট rejection reason সংরক্ষিত নেই।");
   setText("cycleEligible",eligible);
-  setText("cycleAIReviewed",ai.length||evaluated);
+  setText("cycleAIReviewed",ai.length);
   setText("cyclePythonChecked",python.length);
   setText("cyclePythonNote",passed+" passed · "+rejected+" rejected");
   setText("cycleSelected",selectedText);
@@ -607,8 +609,8 @@ function renderCycleInsight(activity,scheduler){
   const selectedForExecution=state==="filled"||state==="blocked";
   const stages=[
     {name:"Scanner",ok:eligible>0,stop:eligible===0},
-    {name:"AI review",ok:ai.length>0||evaluated>0,stop:eligible>0&&evaluated===0},
-    {name:"Python",ok:passed>0,stop:evaluated>0&&(python.length===0||passed===0)},
+    {name:"AI review",ok:ai.length>0&&!aiVeto&&!aiFailed,stop:eligible>0&&(aiVeto||aiFailed||(evaluated>0&&ai.length===0)||evaluated===0)},
+    {name:"Python",ok:python.length>0&&passed>0,stop:python.length>0&&passed===0},
     {name:"Walk-forward",ok:hasSelection,stop:passed>0&&!hasSelection},
     {name:"Paper execution",ok:state==="filled",stop:selectedForExecution&&state!=="filled"}
   ];
