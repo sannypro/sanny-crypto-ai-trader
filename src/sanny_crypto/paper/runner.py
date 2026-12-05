@@ -7,7 +7,6 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 from sqlalchemy.engine import make_url
 
