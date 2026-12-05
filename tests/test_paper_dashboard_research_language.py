@@ -22,7 +22,7 @@ def test_research_section_explains_hypothetical_results_in_plain_bengali():
         "এগুলো আসল কেনাবেচা নয়",
         "এই হিসাব তোমার Paper balance",
         "Bot কেন কয়েন কেনেনি?",
-        "২৪ ঘণ্টা পরে লাভ হতো",
+        "২৪ ঘণ্টায় লাভ হতো",
         "এখনো পরের দামের অপেক্ষায়",
         "কেন কেনা হয়নি",
         "১ ঘণ্টা পরে",
