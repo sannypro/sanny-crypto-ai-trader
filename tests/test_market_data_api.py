@@ -18,8 +18,6 @@ def test_market_data_status_and_event_list_routes():
 
 def test_market_wide_readiness_reports_scanner_and_candle_blockers():
     from decimal import Decimal
-    from types import SimpleNamespace
-    import time
 
     from sanny_crypto.scanner.models import (
         MarketCandidate,
