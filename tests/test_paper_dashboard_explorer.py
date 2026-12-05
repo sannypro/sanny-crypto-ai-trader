@@ -26,6 +26,10 @@ def test_paper_dashboard_has_coin_level_decision_explorer_controls():
         "renderDecisionExplorer",
         "renderPairDecision",
         "renderCycleDecision",
+        "pairFromReason",
+        "market_snapshot_unavailable",
+        "market_snapshot_build_failed",
+        "Market data pending",
         "gemini_market_context_not_suitable_for_long_spot",
         "eligible_universe_exceeds_research_capacity",
         "Python পর্যন্ত গেছে",
@@ -49,3 +53,20 @@ def test_paper_dashboard_keeps_decision_history_read_only():
     assert 'request("scheduler")' in dashboard
     assert 'request("execute"' not in dashboard
     assert 'request("manage"' not in dashboard
+
+def test_paper_dashboard_maps_market_data_blockers_back_to_the_correct_pair():
+    dashboard = (
+        Path(__file__).parents[1]
+        / "src"
+        / "sanny_crypto"
+        / "static"
+        / "paper_dashboard.html"
+    ).read_text(encoding="utf-8")
+
+    assert "function pairFromReason(reason)" in dashboard
+    assert r"/^market_snapshot_unavailable:([a-z0-9]+_jpy):/" in dashboard
+    assert r"/^market_snapshot_build_failed:([a-z0-9]+_jpy):/" in dashboard
+    assert 'pairBelongsToReason' not in dashboard
+    assert "pairFromReason(reason)" in dashboard
+    assert "Market data pending · AI review হয়নি" in dashboard
+    assert "তাদের নাম সংরক্ষিত হয়নি" not in dashboard
