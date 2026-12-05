@@ -210,7 +210,7 @@ The paper ledger now has a dedicated FIFO lot per BUY. SELL fills allocate quant
 
 ## Phase 6.18 — Pair-priority multi-timeframe backfill
 
-The resumable historical-candle planner now prioritizes scanner-ranked pairs and interleaves 1m/5m/15m data per pair/date. This helps higher-ranked markets reach complete walk-forward readiness earlier while retaining the 18-task run budget, all freshness/continuity/quality gates and retry fairness. See [Phase 6.18 implementation](docs/PHASE_6_18_PAIR_PRIORITY_BACKFILL.md). This changes only historical-data scheduling; it does not relax trade gates or promise that a pair will qualify.
+The resumable historical-candle planner now prioritizes scanner-ranked pairs and interleaves 1m/5m/15m data per pair/date. This helps higher-ranked markets reach complete walk-forward readiness earlier while retaining the 18-task run budget, all freshness/continuity/quality gates and retry fairness. The runner also reads the full task checkpoint set in one database round-trip instead of issuing one query per candidate task. See [Phase 6.18 implementation](docs/PHASE_6_18_PAIR_PRIORITY_BACKFILL.md). This changes only historical-data scheduling; it does not relax trade gates or promise that a pair will qualify.
 
 ## Current production status — 2026-12-05
 
