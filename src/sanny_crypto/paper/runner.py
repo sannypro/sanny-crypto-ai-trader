@@ -5,7 +5,7 @@ import json
 import os
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote
 
 from sqlalchemy.engine import make_url
@@ -96,6 +96,13 @@ async def run_resumable_backfill_tasks(
             "tasks_skipped_completed": 0,
         })
 
+    # Prepare the full bounded task list before querying persisted candle coverage.
+    task_specs = []
+    for index, (raw_pair, task_date, interval) in enumerate(tasks):
+        pair = raw_pair.lower()
+        job_name = backfill_task_job_name(pair, task_date, interval)
+        task_specs.append((index, pair, task_date, interval, job_name))
+
     data_repository = getattr(market_data_processor, "repository", None)
     batch_counter = getattr(
         data_repository, "count_candle_events_by_utc_day", None
@@ -142,11 +149,6 @@ async def run_resumable_backfill_tasks(
     # Inspect all checkpoints in one database round-trip. A full universe can
     # create hundreds of pair/date/timeframe tasks; querying each key separately
     # adds avoidable latency before the bounded 18-task execution budget begins.
-    task_specs = []
-    for index, (raw_pair, task_date, interval) in enumerate(tasks):
-        pair = raw_pair.lower()
-        job_name = backfill_task_job_name(pair, task_date, interval)
-        task_specs.append((index, pair, task_date, interval, job_name))
     existing_by_name = await repository.get_scheduler_job_statuses(
         job_names=[item[4] for item in task_specs]
     )
