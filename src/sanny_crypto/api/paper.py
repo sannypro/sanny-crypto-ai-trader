@@ -5,7 +5,7 @@ import hmac
 import secrets
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -121,9 +121,22 @@ async def dashboard_auth_status(request: Request) -> dict[str, bool]:
 
 @router.post("/auth/setup")
 async def setup_dashboard_password(
-    request: Request, payload: DashboardLoginRequest, response: Response
+    request: Request,
+    payload: DashboardLoginRequest,
+    response: Response,
+    setup_token: str = Header(default="", alias="X-Dashboard-Setup-Token"),
 ) -> dict[str, bool]:
-    await _ensure_dashboard_credentials(request)
+    # Bootstrap is intentionally separate from the dashboard password. Without this
+    # one-time deployment secret, the first visitor could claim an uninitialized dashboard.
+    credential = await _get_dashboard_credential(request)
+    if credential is not None:
+        raise HTTPException(status_code=409, detail="Dashboard password is already set.")
+    configured_token = request.app.state.settings.paper_dashboard_setup_token
+    expected_token = (
+        configured_token.get_secret_value() if configured_token is not None else ""
+    )
+    if len(expected_token) < 32 or not secrets.compare_digest(setup_token, expected_token):
+        raise HTTPException(status_code=403, detail="Valid dashboard setup token required.")
     salt = secrets.token_bytes(24).hex()
     digest = _password_digest(payload.password, salt)
     engine = request.app.state.paper_ledger_repository.engine
