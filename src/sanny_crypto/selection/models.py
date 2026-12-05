@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from sanny_crypto.strategy.models import StrategyName
+from sanny_crypto.scanner.models import MarketCandidate
 
 FoldState = Literal["passed", "failed", "no_training_candidate", "insufficient_data"]
 SelectionState = Literal["selected", "no_strategy_passed", "insufficient_data"]
@@ -111,7 +112,7 @@ class SelectionDataReadinessResponse(BaseModel):
 
 
 class MarketWideReadinessCandidate(BaseModel):
-    scanner_candidate: "MarketCandidate"
+    scanner_candidate: MarketCandidate
     data_readiness: SelectionDataReadinessResponse | None = None
     readiness_error: str | None = None
 
