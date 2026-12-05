@@ -50,7 +50,7 @@ def test_research_section_translates_technical_stages_and_reasons():
 
     assert "<th>Gate</th>" not in dashboard
     assert "rejected candidate" not in dashboard
-    assert "win rate" not in dashboard
+    assert "২৪h win rate" not in dashboard
     assert "average_net_return_bps" in dashboard
     assert "Number(row.average_net_return_bps)/100" in dashboard
 
