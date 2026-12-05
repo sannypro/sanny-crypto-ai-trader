@@ -112,6 +112,12 @@ class BitbankPublicClient:
             follow_redirects=True,
         )
         self._retry_backoff_seconds = max(0.0, retry_backoff_seconds)
+        # Keep public REST traffic below Bitbank's documented query ceiling,
+        # even when candle refresh fans out across several pairs.
+        self._request_semaphore = asyncio.Semaphore(4)
+        self._request_start_lock = asyncio.Lock()
+        self._last_request_started_at = 0.0
+        self._minimum_request_interval_seconds = 0.30
 
     async def __aenter__(self) -> "BitbankPublicClient":
         return self
@@ -123,11 +129,23 @@ class BitbankPublicClient:
         if self._owns_http_client:
             await self._http.aclose()
 
+    async def _rate_limited_get(self, path: str) -> httpx.Response:
+        """Bound in-flight calls and pace request starts across this client."""
+        async with self._request_semaphore:
+            async with self._request_start_lock:
+                loop = asyncio.get_running_loop()
+                elapsed = loop.time() - self._last_request_started_at
+                wait_seconds = self._minimum_request_interval_seconds - elapsed
+                if wait_seconds > 0:
+                    await asyncio.sleep(wait_seconds)
+                self._last_request_started_at = loop.time()
+            return await self._http.get(path)
+
     async def _get(self, path: str) -> Any:
         retries = self.settings.bitbank_max_retries
         for attempt in range(retries + 1):
             try:
-                response = await self._http.get(path)
+                response = await self._rate_limited_get(path)
             except (httpx.TimeoutException, httpx.NetworkError) as exc:
                 if attempt >= retries:
                     raise BitbankAPIError("Could not reach Bitbank public API.") from exc
