@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -14,7 +14,7 @@
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:radial-gradient(900px 460px at 50% -190px,#21365a 0%,transparent 75%),var(--bg);color:var(--text);font:14px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,"Noto Sans Bengali","Hiragino Sans",sans-serif}
+body{margin:0;background:radial-gradient(900px 460px at 50% -190px,#21365a 0%,transparent 75%),var(--bg);color:var(--text);font:14px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,"Hiragino Sans",sans-serif}
 button,input{font:inherit}
 button{cursor:pointer}
 button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
@@ -327,6 +327,42 @@ input,select{max-width:100%}
 @media(prefers-reduced-motion:reduce){
   .category-tab{transition:none}
 }
+
+/* English-first visual refinement */
+:root{--radius:20px;--line:#2a3d58;--mint:#62e6bd;--blue:#9bc3ff}
+body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.005em}
+.shell{max-width:1480px;padding-top:28px}
+.header{padding-bottom:20px}
+.brand{font-size:20px;letter-spacing:.45px}
+.brand-sub{letter-spacing:.02em}
+.dashboard-layout{gap:18px}
+.dashboard-sidebar{border:1px solid #2a3d58;border-radius:20px;background:linear-gradient(180deg,rgba(17,29,47,.98),rgba(10,18,32,.98));box-shadow:0 18px 50px #0005}
+.menu-link{border-radius:12px;transition:all .18s ease}
+.menu-link:hover{transform:translateX(2px)}
+.menu-link.active{box-shadow:inset 3px 0 0 var(--mint),0 8px 22px #0002}
+.dashboard-mobile-toggle{border-radius:13px;min-height:46px}
+.category-intro{padding-bottom:15px}
+.category-intro h2{font-size:clamp(22px,2.5vw,29px);letter-spacing:-.65px}
+.category-intro p{max-width:760px;line-height:1.65}
+.panel,.hero-card,.metric-card,.cycle-insight{box-shadow:0 14px 38px rgba(0,0,0,.22)}
+.metric-card{transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+.metric-card:hover{transform:translateY(-3px);border-color:#46617f;box-shadow:0 18px 38px #0004}
+.btn{border-radius:12px;letter-spacing:.01em}
+.btn.primary{background:linear-gradient(135deg,#237a68,#245b78);border-color:#3d9b85}
+.btn.primary:hover{filter:brightness(1.12)}
+.dashboard-nav{border-radius:15px}
+table tbody tr:hover{background:#142238}
+th{letter-spacing:.75px}
+.tag,.mini-pill{letter-spacing:.25px}
+.empty{padding:26px 14px;line-height:1.6}
+@media(max-width:720px){
+ .shell{padding-top:14px}
+ .dashboard-layout{gap:10px}
+ .dashboard-sidebar{border-radius:0 18px 18px 0}
+ .category-intro h2{font-size:22px}
+ .cycle-insight{padding:15px}
+}
+
 </style>
 <script>
   tailwind.config = {
@@ -523,61 +559,61 @@ input,select{max-width:100%}
   <header class="header relative rounded-2xl border border-slate-700/70 bg-slate-950/80 px-3 py-3 shadow-2xl shadow-black/30 backdrop-blur-xl sm:px-5">
     <div class="brand-wrap">
       <div class="brand-mark ring-1 ring-emerald-300/25 shadow-lg shadow-emerald-500/15">S</div>
-      <div><div class="brand">SANNY <span>AI TRADER</span></div><div class="brand-sub">Crypto paper trading · নিয়ন্ত্রিত ডেমো অ্যাকাউন্ট</div></div>
+      <div><div class="brand">SANNY <span>AI TRADER</span></div><div class="brand-sub">Crypto paper trading · Controlled demo account</div></div>
     </div>
     <div class="header-right">
       <span class="mode-pill"><i class="dot"></i> PAPER MODE · LIVE ORDERS OFF</span>
-      <span class="status-pill neutral" id="connectionPill"><i class="dot"></i><span>সংযোগ হয়নি</span></span>
-      <div class="actions"><button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="refreshBtn">↻ রিফ্রেশ</button></div>
+      <span class="status-pill neutral" id="connectionPill"><i class="dot"></i><span>Not connected</span></span>
+      <div class="actions"><button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="refreshBtn">↻ Refresh</button></div>
     </div>
   </header>
 
   <section class="intro rounded-2xl border border-slate-800/70 bg-slate-900/30 px-4 py-5 shadow-xl shadow-black/10 sm:px-6" id="overview">
-    <div><div class="eyebrow">TRADING OVERVIEW</div><h1>তোমার Paper Trading Dashboard</h1><p>এক নজরে ব্যালান্স, লাভ-ক্ষতি, বটের অবস্থা এবং প্রতিটি সিদ্ধান্তের কারণ দেখো। এটি শুধু simulated trading—বাস্তব exchange order পাঠায় না।</p></div>
-    <div class="last-update" id="lastUpdated">সর্বশেষ আপডেট: অপেক্ষমাণ</div>
+    <div><div class="eyebrow">TRADING OVERVIEW</div><h1>Paper Trading Dashboard</h1><p>Monitor your balance, performance, bot status, and every decision. Paper trading only — no live exchange orders.</p></div>
+    <div class="last-update" id="lastUpdated">Last updated: Waiting</div>
   </section>
 
   <section class="auth rounded-2xl border-slate-700/80 shadow-xl shadow-black/20 backdrop-blur-xl" aria-label="Dashboard password setup and login">
-    <input id="dashboardPassword" type="password" autocomplete="current-password" placeholder="Dashboard password লিখো" aria-label="Dashboard password">
-    <button class="btn primary shadow-lg shadow-emerald-500/10 transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-emerald-300/60" id="connectBtn">🔐 Password সেট করো</button>
+    <input id="dashboardPassword" type="password" autocomplete="current-password" placeholder="Enter dashboard password" aria-label="Dashboard password">
+    <button class="btn primary shadow-lg shadow-emerald-500/10 transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-emerald-300/60" id="connectBtn">🔐 Set password</button>
     <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="logoutBtn" hidden>Logout</button>
-    <span class="auth-state" id="authState">প্রথমবার password সেট করতে হবে</span>
-    <div class="auth-note" id="authNote">প্রথমবার শুধু একটি password তৈরি করো। এরপর থেকে একই password দিয়ে Login করবে।</div>
+    <span class="auth-state" id="authState">Create your password to get started</span>
+    <div class="auth-note" id="authNote">Create a password once, then use it to log in.</div>
   </section>
 
   
 
   <main class="dashboard-content" id="dashboardMain">
   <div class="category-switcher shadow-xl shadow-black/30 ring-1 ring-white/5" id="dashboardCategoryTabs" role="tablist" aria-label="Dashboard categories">
-    <button class="category-tab active group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="true" data-category="overview"><span>◈</span><b>সারাংশ</b><small>Overview</small></button>
-    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="trading"><span>↗</span><b>ট্রেডিং</b><small>Trading</small></button>
-    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="decisions"><span>⌕</span><b>সিদ্ধান্ত</b><small>Decisions</small></button>
-    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="research"><span>◷</span><b>দামের ফল</b><small>পরে কী হলো</small></button>
-    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="system"><span>⚙</span><b>সিস্টেম</b><small>System</small></button>
+    <button class="category-tab active group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="true" data-category="overview"><span>◈</span><b>Overview</b><small>Overview</small></button>
+    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="trading"><span>↗</span><b>Trading</b><small>Trading</small></button>
+    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="decisions"><span>⌕</span><b>Decisions</b><small>Decisions</small></button>
+    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="research"><span>◷</span><b>Price Outcomes</b><small>What Happened Next</small></button>
+    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="system"><span>⚙</span><b>System</b><small>System</small></button>
   </div>
   <div class="category-views" id="dashboardCategoryViews"></div>
   <section class="hero-grid" id="bot-overview">
     <div class="hero-card rounded-2xl border-slate-700/70 shadow-terminal transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/25">
-      <div class="hero-top"><div class="hero-title">🤖 BOT STATUS · স্বয়ংক্রিয় কার্যক্রম</div><span class="status-pill neutral" id="botStatus">তথ্য আসেনি</span></div>
-      <div class="big-status" id="botHeadline">Dashboard connect করো</div>
-      <div class="hero-copy" id="botDescription">Connect করলে bot scheduler, সর্বশেষ সিদ্ধান্ত এবং পরবর্তী নিয়মিত check-এর তথ্য এখানে দেখাবে।</div>
+      <div class="hero-top"><div class="hero-title">🤖 BOT STATUS · Automated Operations</div><span class="status-pill neutral" id="botStatus">No data yet</span></div>
+      <div class="big-status" id="botHeadline">Connect your dashboard</div>
+      <div class="hero-copy" id="botDescription">Connect Details bot scheduler, Details Decisions at this stageDetails Details Details check-at this stageDetails Details at this stageDetails Details।</div>
       <div class="actions" style="margin-top:14px;flex-wrap:wrap">
-        <button class="btn primary shadow-lg shadow-emerald-500/10 transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-emerald-300/60" id="runNowBtn" type="button">▶ এখনই Bot চালাও</button>
-        <span class="hero-copy" id="runNowNote">৬০ মিনিটের schedule অপেক্ষা না করে একবার Paper trading cycle চালাবে।</span>
+        <button class="btn primary shadow-lg shadow-emerald-500/10 transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-emerald-300/60" id="runNowBtn" type="button">▶ Run Bot Now</button>
+        <span class="hero-copy" id="runNowNote">Run one paper-trading cycle now instead of waiting for the 60-minute schedule.</span>
       </div>
       <div class="hero-meta">
         <div class="meta-item"><span class="meta-label">Auto check</span><span class="meta-value" id="cycleInterval">—</span></div>
-        <div class="meta-item"><span class="meta-label">শেষ সিদ্ধান্ত</span><span class="meta-value" id="lastCycle">—</span></div>
-        <div class="meta-item"><span class="meta-label">চলমান position</span><span class="meta-value" id="heroPositions">—</span></div>
+        <div class="meta-item"><span class="meta-label">Details Decisions</span><span class="meta-value" id="lastCycle">—</span></div>
+        <div class="meta-item"><span class="meta-label">Open Positions</span><span class="meta-value" id="heroPositions">—</span></div>
       </div>
     </div>
     <div class="hero-card ai-flow rounded-2xl border-slate-700/70 shadow-terminal">
-      <h2>AI fallback sequence</h2><p>একটি AI সাড়া না দিলে পরের provider চেষ্টা হবে। Groq আপাতত বন্ধ।</p>
+      <h2>AI fallback sequence</h2><p>If one AI provider fails, the next provider is tried. Groq is currently disabled.</p>
       <div class="flow-list">
-        <div class="flow-step" id="flowGemini"><div class="flow-num">1</div><div><div class="flow-name">Gemini 3.8 Flash</div><div class="flow-sub">Primary analyst</div></div><span class="flow-state">প্রথম</span></div>
-        <div class="flow-step"><div class="flow-num">2</div><div><div class="flow-name">Gemini Flash-Lite</div><div class="flow-sub">Same-provider fallback</div></div><span class="flow-state">দ্বিতীয়</span></div>
-        <div class="flow-step" id="flowOpenRouter"><div class="flow-num">3</div><div><div class="flow-name">OpenRouter Free</div><div class="flow-sub">External fallback</div></div><span class="flow-state">সক্রিয় হবে key থাকলে</span></div>
-        <div class="flow-step disabled"><div class="flow-num">4</div><div><div class="flow-name">Groq</div><div class="flow-sub">পরবর্তী ধাপে যোগ হবে</div></div><span class="flow-state">বন্ধ</span></div>
+        <div class="flow-step" id="flowGemini"><div class="flow-num">1</div><div><div class="flow-name">Gemini 3.8 Flash</div><div class="flow-sub">Primary analyst</div></div><span class="flow-state">Primary</span></div>
+        <div class="flow-step"><div class="flow-num">2</div><div><div class="flow-name">Gemini Flash-Lite</div><div class="flow-sub">Same-provider fallback</div></div><span class="flow-state">Fallback</span></div>
+        <div class="flow-step" id="flowOpenRouter"><div class="flow-num">3</div><div><div class="flow-name">OpenRouter Free</div><div class="flow-sub">External fallback</div></div><span class="flow-state">Enabled when API key is configured</span></div>
+        <div class="flow-step disabled"><div class="flow-num">4</div><div><div class="flow-name">Groq</div><div class="flow-sub">Planned for a future update</div></div><span class="flow-state">Disabled</span></div>
       </div>
     </div>
   </section>
@@ -586,19 +622,19 @@ input,select{max-width:100%}
     <div class="cycle-insight-head">
       <div>
         <div class="eyebrow">LATEST DECISION · LIVE INTELLIGENCE</div>
-        <h2 id="cycleInsightHeadline">সর্বশেষ cycle-এর অপেক্ষায়</h2>
-        <p id="cycleInsightCopy">Dashboard connect করলে bot-এর শেষ scan, AI review এবং trade না হওয়ার কারণ এখানে সংক্ষেপে দেখাবে।</p>
+        <h2 id="cycleInsightHeadline">Waiting for the latest cycle</h2>
+        <p id="cycleInsightCopy">Connect to see the latest scan, AI review, and why no trade was placed.</p>
       </div>
       <div class="cycle-insight-meta">
-        <span class="tag blue" id="cycleInsightState">তথ্য আসেনি</span>
+        <span class="tag blue" id="cycleInsightState">No data yet</span>
         <span class="cycle-context" id="cycleInsightTime">—</span>
       </div>
     </div>
     <div class="cycle-stat-grid">
-      <article class="cycle-stat"><span>Scanner eligible</span><b id="cycleEligible">—</b><small>যোগ্য market pair</small></article>
-      <article class="cycle-stat"><span>AI reviewed</span><b id="cycleAIReviewed">—</b><small>AI assessment পাওয়া pair</small></article>
+      <article class="cycle-stat"><span>Scanner eligible</span><b id="cycleEligible">—</b><small>Eligible market pairs</small></article>
+      <article class="cycle-stat"><span>AI reviewed</span><b id="cycleAIReviewed">—</b><small>Pairs reviewed by AI</small></article>
       <article class="cycle-stat"><span>Python checked</span><b id="cyclePythonChecked">—</b><small id="cyclePythonNote">independent validation</small></article>
-      <article class="cycle-stat"><span>Selected candidate</span><b id="cycleSelected">—</b><small id="cycleStrategy">strategy নির্বাচন হয়নি</small></article>
+      <article class="cycle-stat"><span>Selected candidate</span><b id="cycleSelected">—</b><small id="cycleStrategy">No strategy selected</small></article>
     </div>
     <div class="cycle-insight-bottom">
       <div class="cycle-stage-wrap">
@@ -606,130 +642,130 @@ input,select{max-width:100%}
         <div class="cycle-stage-list" id="cycleStages">
           <span class="cycle-stage pending">1 · Scanner</span><span class="cycle-stage pending">2 · AI review</span><span class="cycle-stage pending">3 · Python</span><span class="cycle-stage pending">4 · Walk-forward</span><span class="cycle-stage pending">5 · Paper execution</span>
         </div>
-        <div class="cycle-next-run" id="cycleNextRun">পরবর্তী নিয়মিত scan: —</div>
+        <div class="cycle-next-run" id="cycleNextRun">Next scheduled scan: —</div>
       </div>
       <div class="cycle-reasons-wrap">
-        <div class="cycle-subtitle">এই cycle-এ কী হয়েছে?</div>
-        <div id="cycleTopReasons" class="cycle-reasons"><div class="empty">সর্বশেষ decision-এর জন্য অপেক্ষা করছে।</div></div>
+        <div class="cycle-subtitle">What happened in this cycle?</div>
+        <div id="cycleTopReasons" class="cycle-reasons"><div class="empty">Waiting for the latest decision.</div></div>
       </div>
     </div>
   </section>
 
-  <div class="section-head" id="account"><div><h2>অ্যাকাউন্টের সারাংশ</h2><p>Paper account-এর আসল ledger থেকে হিসাব করা</p></div><span class="mini-pill">JPY · Japanese Yen</span></div>
+  <div class="section-head" id="account"><div><h2>Details Overview</h2><p>Paper account-Calculated from the paper account ledger</p></div><span class="mini-pill">JPY · Japanese Yen</span></div>
   <section class="metric-grid">
-    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">মোট অ্যাকাউন্ট ভ্যালু</span><span class="metric-icon">◈</span></div><div class="metric-value" id="equity">—</div><div class="metric-foot">Cash + খোলা position-এর market value</div></article>
-    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Available cash</span><span class="metric-icon">¥</span></div><div class="metric-value" id="cash">—</div><div class="metric-foot">নতুন paper entry-এর আগে থাকা cash</div></article>
-    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">মোট লাভ / ক্ষতি</span><span class="metric-icon">↗</span></div><div class="metric-value" id="totalPnl">—</div><div class="metric-foot" id="totalReturn">শুরু থেকে মোট পরিবর্তন</div></article>
-    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">আজকের লাভ / ক্ষতি</span><span class="metric-icon">◷</span></div><div class="metric-value" id="dailyPnl">—</div><div class="metric-foot" id="dailyReturn">আজকের হিসাব · Japan time</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Total Account Value</span><span class="metric-icon">◈</span></div><div class="metric-value" id="equity">—</div><div class="metric-foot">Cash + Current value of open positions</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Available cash</span><span class="metric-icon">¥</span></div><div class="metric-value" id="cash">—</div><div class="metric-foot">Cash available before new paper entries</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Total P&L</span><span class="metric-icon">↗</span></div><div class="metric-value" id="totalPnl">—</div><div class="metric-foot" id="totalReturn">Overall change since start</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Today's P&L</span><span class="metric-icon">◷</span></div><div class="metric-value" id="dailyPnl">—</div><div class="metric-foot" id="dailyReturn">Today's result · Japan time</div></article>
   </section>
 
-  <div class="section-head" id="activity"><div><h2>Trading activity</h2><p>কতগুলো সিদ্ধান্ত হয়েছে এবং paper ledger-এ কী ঘটেছে</p></div></div>
+  <div class="section-head" id="activity"><div><h2>Trading activity</h2><p>Details Decisions Reviewed at this stageDetails paper ledger-at this stage Details Details</p></div></div>
   <section class="metric-grid">
-    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Open positions</span><span class="metric-icon">▣</span></div><div class="metric-value" id="openCount">—</div><div class="metric-foot" id="openNames">এখন খোলা position</div></article>
-    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">মোট paper fills</span><span class="metric-icon">⇄</span></div><div class="metric-value" id="fillCount">—</div><div class="metric-foot" id="orderCount">Simulated BUY / SELL</div></article>
-    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">সম্পন্ন exit-এর win rate</span><span class="metric-icon">✓</span></div><div class="metric-value" id="winRate">—</div><div class="metric-foot" id="exitCount">SELL fill-এর হিসাব</div></article>
-    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">AI fallback ব্যবহারের হার</span><span class="metric-icon">⚡</span></div><div class="metric-value" id="fallbackRate">—</div><div class="metric-foot" id="fallbackLabel">AI model usage audit</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Open positions</span><span class="metric-icon">▣</span></div><div class="metric-value" id="openCount">—</div><div class="metric-foot" id="openNames">Open Positions</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Total Paper Fills</span><span class="metric-icon">⇄</span></div><div class="metric-value" id="fillCount">—</div><div class="metric-foot" id="orderCount">Simulated BUY / SELL</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Win Rate on Closed Trades</span><span class="metric-icon">✓</span></div><div class="metric-value" id="winRate">—</div><div class="metric-foot" id="exitCount">SELL fill-Calculated from completed exits</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">AI fallback Fallback Usage Rate</span><span class="metric-icon">⚡</span></div><div class="metric-value" id="fallbackRate">—</div><div class="metric-foot" id="fallbackLabel">AI model usage audit</div></article>
   </section>
 
   <section class="two-col" style="margin-top:14px">
     <div class="panel rounded-2xl border-slate-700/70 shadow-terminal">
-      <div class="panel-head"><div><div class="panel-title">আজকের সিদ্ধান্ত</div><div class="panel-sub">Japan time অনুযায়ী</div></div><span class="tag blue" id="todayDate">—</span></div>
+      <div class="panel-head"><div><div class="panel-title">TodayDetails Decisions</div><div class="panel-sub">Japan time Based on</div></div><span class="tag blue" id="todayDate">—</span></div>
       <div class="metric-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-        <div class="info-box"><small>আজ মোট check</small><b id="todayChecks">—</b></div>
-        <div class="info-box"><small>আজ paper entry fill</small><b id="todayFilled">—</b></div>
+        <div class="info-box"><small>Checks Today</small><b id="todayChecks">—</b></div>
+        <div class="info-box"><small>Paper Entries Filled Today</small><b id="todayFilled">—</b></div>
         <div class="info-box"><small>No trade / blocked</small><b id="todayNoTrade">—</b></div>
-        <div class="info-box"><small>মোট pair evaluate</small><b id="todayEvaluated">—</b></div>
+        <div class="info-box"><small>Pairs Evaluated</small><b id="todayEvaluated">—</b></div>
       </div>
     </div>
     <div class="panel rounded-2xl border-slate-700/70 shadow-terminal">
-      <div class="panel-head"><div><div class="panel-title">লাভ-ক্ষতির breakdown</div><div class="panel-sub">Ledger-derived · fee অন্তর্ভুক্ত নয় যেখানে উল্লেখ নেই</div></div></div>
-      <div class="validation-row"><span>Realized P&amp;L · বন্ধ trade</span><b id="realizedPnl">—</b></div>
+      <div class="panel-head"><div><div class="panel-title">P&L Breakdown</div><div class="panel-sub">Ledger-derived · fee Fees excluded unless stated</div></div></div>
+      <div class="validation-row"><span>Realized P&amp;L · Disabled trade</span><b id="realizedPnl">—</b></div>
       <div class="validation-row"><span>Unrealized P&amp;L · open position</span><b id="unrealizedPnl">—</b></div>
-      <div class="validation-row"><span>মোট trading fees</span><b id="fees">—</b></div>
+      <div class="validation-row"><span>Total Trading Fees</span><b id="fees">—</b></div>
       <div class="validation-row"><span>Profit factor</span><b id="profitFactor">—</b></div>
     </div>
   </section>
 
-  <div class="section-head" id="strategy"><div><h2>Strategy attribution · strategy-wise P&amp;L</h2><p>FIFO entry lot অনুযায়ী actual paper fills-এর লাভ-ক্ষতি; shadow ফল এখানে মেশানো হয় না</p></div></div>
+  <div class="section-head" id="strategy"><div><h2>Strategy attribution · strategy-wise P&amp;L</h2><p>FIFO entry lot Based on actual paper fills-at this stageDetails Details-Details; shadow Details at this stageDetails Details Details Details</p></div></div>
   <section class="panel rounded-2xl border-slate-700/70 shadow-terminal">
-    <div class="decision-help">প্রতিটি BUY lot-এর metadata-তে থাকা strategy অনুযায়ী SELL-এর realized P&amp;L ভাগ করা হয়। এখনো বন্ধ না হওয়া lot-এর market value ও unrealized P&amp;L দেখানো হয়। পুরোনো বা metadata-বিহীন lot অনুমান করে কোনো strategy-র নামে বসানো হয় না।</div>
-    <div id="strategyAttribution"><div class="empty">Strategy attribution load হচ্ছে…</div></div>
+    <div class="decision-help">Details BUY lot-at this stageDetails metadata-Details Details strategy Based on SELL-at this stageDetails realized P&amp;L Details Details Details। at this stageDetails Disabled Details Details lot-at this stageDetails market value Details unrealized P&amp;L Details Details। Details Details metadata-Details lot Details Details Details strategy-Details Details Details Details Details।</div>
+    <div id="strategyAttribution"><div class="empty">Strategy attribution load Loading…</div></div>
   </section>
 
-  <div class="section-head" id="portfolio"><div><h2>Open positions</h2><p>যেসব coin এখনো paper account-এ রাখা আছে</p></div></div>
-  <section class="panel rounded-2xl border-slate-700/70 shadow-terminal"><div id="positionsList" class="position-list"><div class="empty">এখনো কোনো position data নেই।</div></div></section>
+  <div class="section-head" id="portfolio"><div><h2>Open positions</h2><p>Coins currently held in the paper account</p></div></div>
+  <section class="panel rounded-2xl border-slate-700/70 shadow-terminal"><div id="positionsList" class="position-list"><div class="empty">No position data yet.</div></div></section>
 
   <section class="two-col" style="margin-top:14px">
-    <div><div class="section-head" id="orders"><div><h2>সর্বশেষ paper orders</h2><p>শুধু simulated filled orders</p></div></div><div class="panel rounded-2xl border-slate-700/70 shadow-terminal"><div id="ordersList"><div class="empty">কোনো paper order নেই।</div></div></div></div>
-    <div><div class="section-head"><div><h2>Bot-এর সর্বশেষ অবস্থা</h2><p>Scheduler health এবং শেষ cycle</p></div></div><div class="panel" id="schedulerPanel"><div class="empty">Scheduler তথ্যের অপেক্ষায়।</div></div></div>
+    <div><div class="section-head" id="orders"><div><h2>Recent Paper Orders</h2><p>Simulated fills only</p></div></div><div class="panel rounded-2xl border-slate-700/70 shadow-terminal"><div id="ordersList"><div class="empty">No paper orders yet.</div></div></div></div>
+    <div><div class="section-head"><div><h2>Bot-Latest Bot Status</h2><p>Scheduler health Scheduler health and last cycle</p></div></div><div class="panel" id="schedulerPanel"><div class="empty">Scheduler Waiting for data.</div></div></div>
   </section>
 
-  <div class="section-head" id="bot-logs"><div><h2>Position activity timeline</h2><p>সর্বশেষ HOLD / SELL management check এবং ledger-এর BUY / SELL fills</p></div><span class="mini-pill" id="positionActivityCount">0 events</span></div>
+  <div class="section-head" id="bot-logs"><div><h2>Position activity timeline</h2><p>Latest HOLD / SELL management checks and BUY / SELL ledger fills</p></div><span class="mini-pill" id="positionActivityCount">0 events</span></div>
   <section class="panel rounded-2xl border-slate-700/70 shadow-terminal">
-    <div class="decision-help" id="positionActivityNote">Position manager-এর সর্বশেষ cycle এবং সাম্প্রতিক paper ledger event এখানে দেখাবে। এটি read-only; dashboard কোনো management action চালায় না।</div>
-    <div id="positionActivityList" class="position-timeline"><div class="empty">Activity timeline-এর অপেক্ষায়।</div></div>
+    <div class="decision-help" id="positionActivityNote">Position manager-Shows the latest position-management cycle and recent paper-ledger events. Read-only: this dashboard does not execute management actions.</div>
+    <div id="positionActivityList" class="position-timeline"><div class="empty">Activity timeline-Waiting for activity.</div></div>
   </section>
 
-  <div class="section-head" id="decisions"><div><h2>Coin-wise decision explorer</h2><p>প্রতিটি coin কোন ধাপে আটকাল, AI কী দেখেছে, Python কী যাচাই করেছে—একেকটি করে খুলে দেখো</p></div><span class="mini-pill" id="decisionTotal">0 cycles</span></div>
+  <div class="section-head" id="decisions"><div><h2>Coin-wise decision explorer</h2><p>Inspect each coin to see where it stopped, what the AI found, and what Python validated.</p></div><span class="mini-pill" id="decisionTotal">0 cycles</span></div>
   <section class="panel rounded-2xl border-slate-700/70 shadow-terminal">
     <div class="decision-tools">
-      <input id="decisionSearch" type="search" placeholder="Coin খুঁজো, যেমন BTC / ETH / XRP" aria-label="Search coin decisions">
+      <input id="decisionSearch" type="search" placeholder="Coin Search coins, e.g. BTC / ETH / XRP" aria-label="Search coin decisions">
       <select id="decisionFilter" aria-label="Filter decisions">
-        <option value="all">সব decision</option>
-        <option value="ai">AI review হয়েছে</option>
-        <option value="python">Python পর্যন্ত গেছে</option>
-        <option value="rejected">Reject / আটকে গেছে</option>
-        <option value="selected">Walk-forward নির্বাচিত</option>
-        <option value="not_evaluated">AI analysis হয়নি / data pending</option>
+        <option value="all">All decisions</option>
+        <option value="ai">AI review Reviewed</option>
+        <option value="python">Python Reached Python</option>
+        <option value="rejected">Reject / Rejected / Blocked</option>
+        <option value="selected">Walk-forward Selected</option>
+        <option value="not_evaluated">AI analysis Not analyzed / Data pending</option>
       </select>
-      <select id="decisionSort" aria-label="Sort decisions"><option value="newest">নতুন আগে</option><option value="oldest">পুরোনো আগে</option></select>
-      <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="expandDecisionsBtn" type="button">সব খুলুন</button>
-      <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="collapseDecisionsBtn" type="button">সব বন্ধ</button>
-      <span class="mini-pill" id="decisionMatchCount">0 দেখানো হচ্ছে</span>
+      <select id="decisionSort" aria-label="Sort decisions"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select>
+      <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="expandDecisionsBtn" type="button">Expand all</button>
+      <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="collapseDecisionsBtn" type="button">Details Disabled</button>
+      <span class="mini-pill" id="decisionMatchCount">0 shown</span>
     </div>
-    <div class="decision-help">সিদ্ধান্তের ধাপ: <b>Scanner → AI market review → Python strategy → Walk-forward test → Paper execution</b>। কোনো ধাপে প্রয়োজনীয় প্রমাণ না মিললে bot পরের ধাপে যায় না। "Not evaluated" মানে coin-টি বিশ্লেষণই হয়নি—এটিকে AI rejection হিসেবে ধরা যাবে না।</div>
-    <div id="activityList" class="activity-list"><div class="empty">Private decision log দেখতে dashboard password দিয়ে login করো।</div></div>
+    <div class="decision-help">DecisionsDetails Details: <b>Scanner → AI market review → Python strategy → Walk-forward test → Paper execution</b>। The bot only advances when each stage has the required evidence. "Not evaluated" Not evaluated means the coin was never analyzed; it is not an AI rejection.</div>
+    <div id="activityList" class="activity-list"><div class="empty">Private decision log Log in with your dashboard password to view the private decision log.</div></div>
   </section>
 
-  <div class="section-head" id="research"><div><h2>যে কয়েনগুলো Bot কেনেনি, পরে কী হয়েছিল?</h2><p>Bot কেনেনি এমন কয়েনের পরের দামের হিসাব—কেনা হলে লাভ হতো, নাকি ক্ষতি, তা সহজে বোঝার জন্য</p></div><span class="mini-pill" id="shadowTotal">এখনো রেকর্ড নেই</span></div>
+  <div class="section-head" id="research"><div><h2>What Happened to Coins the Bot Didn't Buy?</h2><p>Bot Hypothetical price tracking for coins the bot skipped — see whether buying would have gained or lost.</p></div><span class="mini-pill" id="shadowTotal">No records yet</span></div>
   <section class="panel rounded-2xl border-slate-700/70 shadow-terminal">
     <div class="decision-help">
-      <b>এই অংশে কী দেখানো হয়?</b><br>
-      Bot কোনো কয়েন না কিনলে, পরে সেই কয়েনের দাম কী হয়েছিল তা এখানে দেখা হয়। Bot যখন কেনার কথা ভেবেছিল, তখনকার দামে <b>¥10,000 দিয়ে কিনলে</b> ১, ৪ ও ২৪ ঘণ্টা পরে আনুমানিক কত লাভ বা ক্ষতি হতে পারত, সেটাই হিসাব করা হয়।<br><br>
-      <b>মনে রেখো:</b> এগুলো আসল কেনাবেচা নয়—শুধু পরে কী হতে পারত তার হিসাব। এই হিসাব তোমার Paper balance, কয়েন বা order বদলায় না। সম্ভাব্য ফি ও কেনা-বেচার দামের ফারাকের খরচ কেটে লাভ-ক্ষতি দেখানো হয়। পরের দামের তথ্য না এলে ফল দেখানো হবে না।
+      <b>What does this section show?</b><br>
+      Bot When the bot skips a coin, this section tracks what happened to its price. At the price when the bot made its decision, <b>¥10,000 if you had invested ¥10,000,</b> the dashboard estimates the gain or loss after 1, 4, and 24 hours.<br><br>
+      <b>Important:</b> These are hypothetical results, not real trades. They do not change your paper balance, holdings, or orders. Estimated fees and spread costs are deducted. Results appear only when later price data is available.
     </div>
     <div class="metric-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">
-      <div class="info-box"><small>২৪ ঘণ্টা পরের দাম জানা গেছে</small><b id="shadowResolved">—</b></div>
-      <div class="info-box"><small>২৪ ঘণ্টায় লাভ হতো (হিসাব পাওয়া কয়েনের মধ্যে)</small><b id="shadowPositive">—</b></div>
-      <div class="info-box"><small>এখনো পরের দামের অপেক্ষায়</small><b id="shadowTracking">—</b></div>
+      <div class="info-box"><small>24h Outcomes Available</small><b id="shadowResolved">—</b></div>
+      <div class="info-box"><small>Would Have Gained After 24h (Resolved Coins)</small><b id="shadowPositive">—</b></div>
+      <div class="info-box"><small>Awaiting Future Price Data</small><b id="shadowTracking">—</b></div>
     </div>
     <div class="metric-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">
-      <div class="info-box"><small>১ ঘণ্টা পরে কী হতো?</small><b id="shadow1hSummary">—</b></div>
-      <div class="info-box"><small>৪ ঘণ্টা পরে কী হতো?</small><b id="shadow4hSummary">—</b></div>
-      <div class="info-box"><small>২৪ ঘণ্টা পরে কী হতো?</small><b id="shadow24hSummary">—</b></div>
+      <div class="info-box"><small>1-Hour Outcome</small><b id="shadow1hSummary">—</b></div>
+      <div class="info-box"><small>4-Hour Outcome</small><b id="shadow4hSummary">—</b></div>
+      <div class="info-box"><small>Details4-Hour Outcome</small><b id="shadow24hSummary">—</b></div>
     </div>
-    <div class="subheading">Bot কেন কয়েন কেনেনি?</div>
-    <div id="shadowStageSummary"><div class="empty">এখনো কোনো হিসাব পাওয়া যায়নি।</div></div>
-    <div id="shadowReasonSummary" class="decision-help">কেন কয়েন কেনা হয়নি, সেই কারণগুলো এখানে সহজ ভাষায় দেখানো হবে।</div>
-    <div id="shadowTrades"><div class="empty">কোনো কয়েনের পরের দামের হিসাব এখনো পাওয়া যায়নি।</div></div>
+    <div class="subheading">Bot Why the Bot Skipped These Coins</div>
+    <div id="shadowStageSummary"><div class="empty">No results available yet.</div></div>
+    <div id="shadowReasonSummary" class="decision-help">Simple explanations for why each coin was not purchased will appear here.</div>
+    <div id="shadowTrades"><div class="empty">No later price outcomes are available yet.</div></div>
   </section>
 
-  <div class="section-head" id="guide"><div><h2>এই dashboard কীভাবে বুঝবে?</h2><p>AI signal, Python check এবং risk gate-এর সহজ মানে</p></div></div>
+  <div class="section-head" id="guide"><div><h2>Dashboard Guide</h2><p>AI signal, Python check Plain-English explanations of AI, Python checks, and risk controls</p></div></div>
   <section class="panel rounded-2xl border-slate-700/70 shadow-terminal">
     <div class="explain-grid">
-      <div class="explain-item"><b>মোট account value</b><span>হাতে থাকা cash + open coin-এর বর্তমান মূল্য।</span></div>
-      <div class="explain-item"><b>Realized P&amp;L</b><span>যে position-এর SELL fill হয়েছে, সেখান থেকে ledger-এ হিসাব করা লাভ/ক্ষতি।</span></div>
-      <div class="explain-item"><b>Unrealized P&amp;L</b><span>এখনো খোলা position বিক্রি না করেই বর্তমান market price দিয়ে আনুমানিক পরিবর্তন।</span></div>
-      <div class="explain-item"><b>No trade</b><span>বট market check করেছে, কিন্তু সব শর্ত মেলেনি—তাই কোনো order দেয়নি।</span></div>
-      <div class="explain-item"><b>AI assessment</b><span>AI-এর market context; এটি নিজে trade করার অনুমতি নয়।</span></div>
-      <div class="explain-item"><b>Python validation</b><span>Strategy, market data, news, risk এবং execution condition-এর আলাদা নিয়মভিত্তিক পরীক্ষা।</span></div>
+      <div class="explain-item"><b>Total Account Value</b><span>Available cash plus the current value of open positions.</span></div>
+      <div class="explain-item"><b>Realized P&amp;L</b><span>Details position-at this stageDetails SELL fill Reviewed, Details Details ledger-at this stage Details Details Details/Details।</span></div>
+      <div class="explain-item"><b>Unrealized P&amp;L</b><span>Estimated change in value using the current market price, before selling an open position.</span></div>
+      <div class="explain-item"><b>No trade</b><span>The bot checked the market, but not all conditions passed, so it placed no order.</span></div>
+      <div class="explain-item"><b>AI assessment</b><span>AI-AI market context; this is not permission to trade by itself.</span></div>
+      <div class="explain-item"><b>Python validation</b><span>Strategy, market data, news, risk Rule-based checks for strategy, market data, news, risk, and execution conditions.</span></div>
     </div>
-    <div class="notice">এটি Paper Trading। এখানে দেখা লাভ বা ক্ষতি simulated ফলাফল; বাস্তব লাভের নিশ্চয়তা নয়। Dashboard read-only—এখান থেকে কোনো BUY/SELL order পাঠানো যায় না।</div>
+    <div class="notice">Paper Trading only. Results are simulated and do not guarantee real-world returns. This dashboard is read-only and cannot place BUY or SELL orders.</div>
   </section>
 
   </main>
 
-  <footer class="footer"><span>Auto refresh: প্রতি ৩০ সেকেন্ড · Login session: সর্বোচ্চ ৭ দিন</span><span>Never paste exchange or AI API keys into this dashboard</span></footer>
+  <footer class="footer"><span>Auto refresh: Auto-refresh: every 30 seconds · Login session: up to 7 days</span><span>Never paste exchange or AI API keys into this dashboard</span></footer>
 </div>
 <script>
 let timer = null;
@@ -747,11 +783,11 @@ const obj = value => value && typeof value === "object" && !Array.isArray(value)
 const arr = value => Array.isArray(value) ? value : [];
 const setText = (id,value) => { $(id).textContent = value == null ? "—" : String(value); };
 const colorValue = (id,displayValue,signValue=displayValue) => { const el=$(id); el.textContent=displayValue==null?"—":displayValue; el.classList.remove("positive","negative","warning-text"); const n=Number(signValue); if(Number.isFinite(n)&&n>0)el.classList.add("positive"); if(Number.isFinite(n)&&n<0)el.classList.add("negative"); };
-const stateText = state => ({filled:"Paper fill সম্পন্ন",no_trade:"শর্ত মেলেনি · No trade",blocked:"Risk / safety gate-এ blocked",no_eligible_candidates:"যোগ্য pair পাওয়া যায়নি",disabled:"Bot বন্ধ",already_processed:"আগেই process হয়েছে"}[state] || state || "অজানা");
+const stateText = state => ({filled:"Paper fill Completed",no_trade:"Conditions not met · No trade",blocked:"Risk / safety gate-Blocked by risk / safety gate",no_eligible_candidates:"No eligible pairs found",disabled:"Bot Disabled",already_processed:"Details process Reviewed"}[state] || state || "Unknown");
 const stateClass = state => state==="filled"?"good":state==="no_trade"||state==="blocked"?"warn":state==="disabled"?"bad":"neutral";
-const trendText = value => ({uptrend:"ঊর্ধ্বমুখী",downtrend:"নিম্নমুখী",range:"দাম নির্দিষ্ট সীমায়",mixed:"মিশ্র",unclear:"অস্পষ্ট",bullish:"ক্রেতার পক্ষে",bearish:"বিক্রেতার পক্ষে",neutral:"নিরপেক্ষ",positive:"ইতিবাচক",negative:"নেতিবাচক",moderate:"মাঝারি",low:"কম",high:"উচ্চ",extreme:"অত্যন্ত বেশি",unknown:"অজানা"}[value] || value || "তথ্য নেই");
+const trendText = value => ({uptrend:"Uptrend",downtrend:"Downtrend",range:"Range-bound",mixed:"Mixed",unclear:"Unclear",bullish:"Bullish",bearish:"DetailsBullish",neutral:"Neutral",positive:"Positive",negative:"Negative",moderate:"Moderate",low:"Low",high:"High",extreme:"Very High",unknown:"Unknown"}[value] || value || "No data");
 const providerText = model => {
-  if(!model)return "Provider name পাওয়া যায়নি";
+  if(!model)return "Provider name Unavailable";
   const s=String(model);
   if(s.startsWith("openrouter:"))return "OpenRouter · "+s.slice(11);
   if(s.startsWith("groq:"))return "Groq · "+s.slice(5);
@@ -760,18 +796,18 @@ const providerText = model => {
 };
 function explainReason(raw){
   const s=String(raw||"");
-  if(s.includes("gemini_market_context_not_suitable_for_long_spot"))return "AI-এর market analysis অনুযায়ী এখন long/BUY entry-এর উপযুক্ত পরিবেশ পাওয়া যায়নি।";
-  if(s.includes("gemini_primary_analysis_failed"))return "Gemini এবং/অথবা configured fallback provider থেকে valid analysis পাওয়া যায়নি। নিরাপত্তার জন্য trade বন্ধ রাখা হয়েছে।";
-  if(s.includes("market_snapshot_unavailable")||s.includes("insufficient_closed_candles"))return "এই coin-এর প্রয়োজনীয় পুরোনো candle data যথেষ্ট নেই।";
-  if(s.includes("market_snapshot_build_failed"))return "Market snapshot তৈরি করতে সমস্যা হয়েছে।";
-  if(s.includes("python_strategy_analysis_failed"))return "Python strategy analysis চালানো যায়নি।";
-  if(s.includes("python_strategy_validation_failed"))return "AI review-এর পর Python-এর strategy rules পাস করেনি।";
-  if(s.includes("scanner_returned_no_eligible"))return "Market scanner কোনো যোগ্য JPY spot pair খুঁজে পায়নি।";
-  if(s.includes("ticker_missing"))return "এই pair-এর fresh ticker পাওয়া যায়নি।";
-  if(s.includes("news")||s.includes("regulatory")||s.includes("security_incident"))return "News safety filter ঝুঁকি শনাক্ত করেছে বা news condition clear নয়।";
-  if(s.includes("risk")||s.includes("exposure")||s.includes("cooldown")||s.includes("max_"))return "Portfolio risk limit বা safety rule order আটকে দিয়েছে।";
-  if(s.includes("microstructure")||s.includes("order_book")||s.includes("slippage"))return "Order book, liquidity বা সম্ভাব্য slippage-এর শর্ত পূরণ হয়নি।";
-  return "একটি data, strategy বা safety check trade অনুমোদন করেনি।";
+  if(s.includes("gemini_market_context_not_suitable_for_long_spot"))return "AI-at this stageDetails market analysis Based on at this stageDetails long/BUY entry-at this stageDetails Details Details Unavailable।";
+  if(s.includes("gemini_primary_analysis_failed"))return "Gemini at this stageDetails/Details configured fallback provider Details valid analysis Unavailable। Details Details trade Disabled Details Reviewed।";
+  if(s.includes("market_snapshot_unavailable")||s.includes("insufficient_closed_candles"))return "There is not enough historical candle data for this coin.";
+  if(s.includes("market_snapshot_build_failed"))return "Market snapshot Details Details Details Reviewed।";
+  if(s.includes("python_strategy_analysis_failed"))return "Python strategy analysis Could not run the Python strategy analysis.";
+  if(s.includes("python_strategy_validation_failed"))return "AI review-The coin did not pass Python strategy validation after AI review.";
+  if(s.includes("scanner_returned_no_eligible"))return "Market scanner The market scanner found no eligible JPY spot pairs.";
+  if(s.includes("ticker_missing"))return "at this stageDetails pair-at this stageDetails fresh ticker Unavailable।";
+  if(s.includes("news")||s.includes("regulatory")||s.includes("security_incident"))return "News safety filter The news safety filter detected a risk or could not verify the news conditions.";
+  if(s.includes("risk")||s.includes("exposure")||s.includes("cooldown")||s.includes("max_"))return "Portfolio risk limit A portfolio risk limit or safety rule blocked the order.";
+  if(s.includes("microstructure")||s.includes("order_book")||s.includes("slippage"))return "Order book, liquidity Order-book liquidity or slippage conditions were not acceptable.";
+  return "A data, strategy, or safety check did not approve the trade.";
 }
 async function request(path,options={}){
   const headers={...(options.headers||{})};
@@ -793,39 +829,39 @@ function updateRunNowControl(){
   if(!button)return;
   if(button.dataset.running==="true"){
     button.disabled=true;
-    button.textContent="⏳ Bot চলছে…";
+    button.textContent="⏳ Bot Running…";
     return;
   }
   const remaining=Math.max(0,manualRunCooldownUntil-Date.now());
   if(!connected){
     button.disabled=true;
-    button.textContent="🔒 Login প্রয়োজন";
+    button.textContent="🔒 Login Required";
     return;
   }
   if(remaining>0){
     const minutes=Math.ceil(remaining/60000);
     button.disabled=true;
-    button.textContent="⏱ আবার চালানো যাবে "+minutes+"m পরে";
-    setText("runNowNote","Server cooldown সক্রিয়। "+minutes+" মিনিট পর আবার manual paper cycle চালানো যাবে।");
+    button.textContent="⏱ Available again "+minutes+"m later";
+    setText("runNowNote","Server cooldown Active. "+minutes+" You can run another manual paper cycle in minutes.");
     return;
   }
   button.disabled=false;
-  button.textContent="▶ এখনই Bot চালাও";
-  setText("runNowNote","৬০ মিনিটের schedule অপেক্ষা না করে একবার Paper trading cycle চালাবে।");
+  button.textContent="▶ Run Bot Now";
+  setText("runNowNote","Run one paper-trading cycle now instead of waiting for the 60-minute schedule.");
 }
 function setAuthUI(loggedIn){
   updateRunNowControl();
   $("dashboardPassword").hidden=loggedIn;
   $("connectBtn").hidden=loggedIn;
   $("logoutBtn").hidden=!loggedIn;
-  $("connectBtn").textContent=passwordSetupRequired?"🔐 Password সেট করো":"🔐 Login";
+  $("connectBtn").textContent=passwordSetupRequired?"🔐 Set password":"🔐 Login";
   $("dashboardPassword").autocomplete=passwordSetupRequired?"new-password":"current-password";
-  setText("authState",loggedIn?"লগইন সক্রিয় · ৭ দিন":passwordSetupRequired?"প্রথমবার password সেট করো":"লগইন প্রয়োজন");
+  setText("authState",loggedIn?"Logged in · 7-day session":passwordSetupRequired?"PrimaryDetails password Details Details":"Details Required");
   $("authNote").textContent=loggedIn
-    ?"এই browser-এ secure login session সক্রিয়। Logout করলে session শেষ হবে।"
+    ?"at this stageDetails browser-at this stage secure login session Active. Logout Details session Details Details।"
     :passwordSetupRequired
-      ?"প্রথমবার একটি শক্তিশালী password (কমপক্ষে ১২ অক্ষর) তৈরি করো। এরপর থেকে শুধু password লাগবে।"
-      :"নিজের সেট করা password দিয়ে Login করো। Secure browser session ৭ দিন থাকবে।";
+      ?"PrimaryDetails at this stageDetails Details password (LowDetails Details Details) Details Details। at this stageDetails Details Details password Details।"
+      :"Log in with your password. The secure browser session lasts up to 7 days.";
 }
 function setConnection(label,kind){
   const el=$("connectionPill");
@@ -837,13 +873,13 @@ function renderCycleInsight(activity,scheduler){
   const headline=$("cycleInsightHeadline");
   const stateEl=$("cycleInsightState");
   if(!latest){
-    headline.textContent="সর্বশেষ cycle-এর অপেক্ষায়";
-    $("cycleInsightCopy").textContent="এখনো কোনো saved auto-entry decision পাওয়া যায়নি। Manual run বা পরবর্তী scheduled scan শেষ হলে এখানে বিস্তারিত দেখা যাবে।";
-    stateEl.className="tag blue";stateEl.textContent="কোনো audit নেই";
+    headline.textContent="Waiting for the latest cycle";
+    $("cycleInsightCopy").textContent="at this stageDetails Details saved auto-entry decision Unavailable। Manual run Details Details scheduled scan Details Details at this stageDetails Details Details Details।";
+    stateEl.className="tag blue";stateEl.textContent="No audit data";
     setText("cycleInsightTime","—");
     ["cycleEligible","cycleAIReviewed","cyclePythonChecked","cycleSelected","cyclePythonNote","cycleStrategy","cycleNextRun"].forEach(id=>setText(id,"—"));
     $("cycleStages").innerHTML=["Scanner","AI review","Python","Walk-forward","Paper execution"].map((name,i)=>'<span class="cycle-stage pending">'+(i+1)+" · "+name+"</span>").join("");
-    $("cycleTopReasons").innerHTML='<div class="empty">প্রথম auto-entry cycle শেষ হলে এখানে কারণ দেখাবে।</div>';
+    $("cycleTopReasons").innerHTML='<div class="empty">Primary auto-entry cycle Details Details at this stageDetails Details Details।</div>';
     return;
   }
   const state=String(latest.state||"unknown");
@@ -857,16 +893,16 @@ function renderCycleInsight(activity,scheduler){
   const aiVeto=ai.length>0&&ai.every(x=>x?.abstain===true);
   const aiFailed=reasons.some(r=>String(r).includes("gemini_primary_analysis_failed"));
   const selected=latest.selected_pair||null;
-  const headlineText=state==="filled"?"Paper trade simulated হয়েছে":state==="blocked"?"Safety gate cycle আটকে দিয়েছে":state==="no_trade"?"এই cycle-এ valid entry মেলেনি":state==="no_eligible_candidates"?"Scanner যোগ্য pair পায়নি":stateText(state);
+  const headlineText=state==="filled"?"Paper trade simulated Reviewed":state==="blocked"?"Safety gate cycle Blocked":state==="no_trade"?"No valid entry in this cycle":state==="no_eligible_candidates"?"Scanner No eligible pairs":stateText(state);
   headline.textContent=headlineText;
   stateEl.className="tag "+(state==="filled"?"good":state==="blocked"?"bad":state==="no_trade"?"warn":"blue");
   stateEl.textContent=stateText(state);
   setText("cycleInsightTime",dateTime(latest.generated_at_ms));
-  const selectedText=selected?String(selected).toUpperCase():"কেউ নয়";
-  const selectionText=selected?(latest.selected_strategy||"Strategy pending"):"কোনো candidate selected হয়নি";
+  const selectedText=selected?String(selected).toUpperCase():"None";
+  const selectionText=selected?(latest.selected_strategy||"Strategy pending"):"No candidate selected";
   $("cycleInsightCopy").textContent=state==="filled"
-    ? "শেষ cycle-এ "+selectedText+" pair-এ simulated paper execution হয়েছে। ফলাফল Account ও Orders section-এ দেখো।"
-    : "Bot "+eligible+"টি eligible pair পেয়েছে, "+evaluated+"টি pair evaluate করেছে। "+(reasons.length?"সর্বোচ্চ প্রভাবের rejection কারণ নিচে দেখানো হয়েছে।":"এই audit-এ নির্দিষ্ট rejection reason সংরক্ষিত নেই।");
+    ? "In the last cycle, "+selectedText+" pair-at this stage simulated paper execution Reviewed। Details Account Details Orders section-at this stage Details।"
+    : "Bot "+eligible+"eligible pairs found, "+evaluated+"pairs evaluated. "+(reasons.length?"Details Details rejection Details Details Details Reviewed।":"No specific rejection reason was saved in this audit.");
   setText("cycleEligible",eligible);
   setText("cycleAIReviewed",ai.length);
   setText("cyclePythonChecked",python.length);
@@ -890,23 +926,23 @@ function renderCycleInsight(activity,scheduler){
   const interval=Number(scheduler?.auto_entry_interval_seconds)||3600;
   const lastStarted=Number(scheduler?.last_auto_entry_started_at_ms||latest.generated_at_ms)||0;
   const next=lastStarted?dateTime(lastStarted+interval*1000):"—";
-  setText("cycleNextRun","পরবর্তী নিয়মিত scan আনুমানিক: "+next+" · Manual run হলে cadence নতুন করে গণনা হয়।");
+  setText("cycleNextRun","Next scheduled scan (estimated): "+next+" · Manual run The schedule is recalculated after completion.");
   const uniqueReasons=[...new Set(reasons.map(r=>cycleReasonText(r)))].filter(Boolean).slice(0,3);
   if(state==="filled"){
-    $("cycleTopReasons").innerHTML='<div class="cycle-reason good">Paper execution সফল। এটি simulated fill—বাস্তব exchange order নয়।</div>';
+    $("cycleTopReasons").innerHTML='<div class="cycle-reason good">Paper execution completed successfully. This is a simulated fill, not a live exchange order.</div>';
   }else if(uniqueReasons.length){
     $("cycleTopReasons").innerHTML=uniqueReasons.map((reason,i)=>'<div class="cycle-reason '+(i===0?"bad":"")+'">'+safe(reason)+'</div>').join("");
   }else if(state==="no_trade"){
-    $("cycleTopReasons").innerHTML='<div class="cycle-reason">সব প্রয়োজনীয় শর্তের audit reason পাওয়া যায়নি। Coin-wise Decision Explorer-এ বিস্তারিত records দেখো।</div>';
+    $("cycleTopReasons").innerHTML='<div class="cycle-reason">Details RequiredDetails Details audit reason Unavailable। Coin-wise Decision Explorer-at this stage Details records Details।</div>';
   }else{
-    $("cycleTopReasons").innerHTML='<div class="cycle-reason">এই cycle-এর জন্য অতিরিক্ত blocker সংরক্ষিত নেই।</div>';
+    $("cycleTopReasons").innerHTML='<div class="cycle-reason">No additional blockers were recorded for this cycle.</div>';
   }
 }
 function renderBot(scheduler,performance){
   if(!scheduler){
-    setText("botStatus","Scheduler পাওয়া যায়নি");
+    setText("botStatus","Scheduler Unavailable");
     setText("botHeadline","Bot status unavailable");
-    setText("botDescription","Scheduler API থেকে তথ্য পাওয়া যায়নি।");
+    setText("botDescription","Scheduler API Details Details Unavailable।");
     return;
   }
   const active=!!scheduler.enabled && !!scheduler.running && !!scheduler.auto_entry_enabled;
@@ -915,18 +951,18 @@ function renderBot(scheduler,performance){
   const startedAt=Number(scheduler.last_auto_entry_started_at_ms)||0;
   const elapsedSeconds=isEntryRunning&&startedAt?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):null;
   const elapsedLabel=elapsedSeconds==null?"—":elapsedSeconds<60?elapsedSeconds+" sec":Math.floor(elapsedSeconds/60)+"m "+(elapsedSeconds%60)+"s";
-  const label=active?"Auto paper bot চালু":scheduler.enabled?"Scheduler enabled · checking":"Scheduler বন্ধ";
+  const label=active?"Auto paper bot Enabled":scheduler.enabled?"Scheduler enabled · checking":"Scheduler Disabled";
   $("botStatus").className="status-pill "+(active?"good":scheduler.enabled?"warn":"bad");
-  setText("botStatus",active?"চালু":scheduler.enabled?"আংশিক চালু":"বন্ধ");
+  setText("botStatus",active?"Enabled":scheduler.enabled?"Details Enabled":"Disabled");
   setText("botHeadline",label);
-  const description=isEntryRunning?"বর্তমান auto-entry cycle চলছে · "+elapsedLabel+". AI review শেষ হলে decision ও shadow record সংরক্ষিত হবে।":
-    state==="filled"?"সর্বশেষ cycle-এ paper order fill হয়েছে।":
-    state==="no_trade"?"সর্বশেষ cycle হয়েছে, তবে entry-এর শর্ত মেলেনি।":
-    state==="blocked"?"সর্বশেষ cycle risk/safety gate-এ আটকে গেছে।":
-    scheduler.last_auto_entry_error?"সর্বশেষ auto-entry cycle-এ error হয়েছে।":
-    "Scheduler position monitor চালাচ্ছে; নতুন entry check নির্ধারিত interval অনুযায়ী হবে।";
+  const description=isEntryRunning?"The current auto-entry cycle is running · "+elapsedLabel+". AI review Decisions and research records will be saved when it finishes.":
+    state==="filled"?"DetailsIn the last cycle, paper order fill Reviewed।":
+    state==="no_trade"?"Details cycle Reviewed, Details entry-at this stageDetails Details Details।":
+    state==="blocked"?"Details cycle risk/safety gate-at this stage Rejected / Blocked।":
+    scheduler.last_auto_entry_error?"DetailsLast Auto-Entry Cycle-at this stage error Reviewed।":
+    "Scheduler position monitor Details; Details entry check Details interval Based on Details।";
   setText("botDescription",description);
-  setText("cycleInterval",scheduler.auto_entry_enabled?Math.round((scheduler.auto_entry_interval_seconds||3600)/60)+" মিনিটে একবার":"বন্ধ");
+  setText("cycleInterval",scheduler.auto_entry_enabled?Math.round((scheduler.auto_entry_interval_seconds||3600)/60)+" Once per minute":"Disabled");
   setText("lastCycle",dateTime(scheduler.last_auto_entry_completed_at_ms));
   const lastEntryStarted=Number(scheduler.last_auto_entry_started_at_ms)||0;
   if(lastEntryStarted)manualRunCooldownUntil=Math.max(manualRunCooldownUntil,lastEntryStarted+120000);
@@ -939,18 +975,18 @@ function renderBot(scheduler,performance){
     $("flowGemini").classList.toggle("active",!isOpen);
   }
   const lines=[
-    ["Position scheduler",scheduler.enabled?"সক্রিয়":"বন্ধ"],
-    ["Scheduler process",scheduler.running?"চলছে":"চলছে না"],
-    ["Auto entry",scheduler.auto_entry_enabled?"সক্রিয়":"বন্ধ"],
-    ["Entry check interval",scheduler.auto_entry_interval_seconds?Math.round(scheduler.auto_entry_interval_seconds/60)+" মিনিট":"—"],
-    ["শেষ auto-entry cycle",stateText(state)],
-    ["বর্তমান cycle elapsed",isEntryRunning?elapsedLabel:"—"],
-    ["শেষ cycle সম্পন্ন",dateTime(scheduler.last_auto_entry_completed_at_ms)],
+    ["Position scheduler",scheduler.enabled?"Active":"Disabled"],
+    ["Scheduler process",scheduler.running?"Details":"Not running"],
+    ["Auto entry",scheduler.auto_entry_enabled?"Active":"Disabled"],
+    ["Entry check interval",scheduler.auto_entry_interval_seconds?Math.round(scheduler.auto_entry_interval_seconds/60)+" min":"—"],
+    ["Last Auto-Entry Cycle",stateText(state)],
+    ["Current Cycle Elapsed",isEntryRunning?elapsedLabel:"—"],
+    ["Details cycle Completed",dateTime(scheduler.last_auto_entry_completed_at_ms)],
     ["Position monitor runs",scheduler.runs_completed??0],
     ["Lease status",scheduler.shared_lease_owner?"Worker lease held":"Free"]
   ];
   $("schedulerPanel").innerHTML=lines.map(([k,v])=>'<div class="validation-row"><span>'+safe(k)+'</span><b>'+safe(v)+'</b></div>').join("")+
-    (scheduler.last_auto_entry_error&&isEntryRunning?'<div class="decision-help">আগের run recover করা হয়েছে; নতুন cycle চলছে।</div>':scheduler.last_auto_entry_error?'<div class="error">শেষ error: '+safe(scheduler.last_auto_entry_error)+'</div>':"")+
+    (scheduler.last_auto_entry_error&&isEntryRunning?'<div class="decision-help">Details run recover Details Reviewed; Details cycle Details।</div>':scheduler.last_auto_entry_error?'<div class="error">Last error: '+safe(scheduler.last_auto_entry_error)+'</div>':"")+
     (scheduler.last_error?'<div class="error">Scheduler error: '+safe(scheduler.last_error)+'</div>':"");
 }
 function renderPerformance(perf,portfolio){
@@ -961,7 +997,7 @@ function renderPerformance(perf,portfolio){
     $("totalReturn").textContent="Performance API unavailable";
     setText("cash",yen(portfolio?.account?.cash_balance_jpy));
     setText("openCount",arr(portfolio?.open_positions).length);
-    setText("openNames",arr(portfolio?.open_positions).map(p=>p.pair).join(", ")||"এখন কোনো open position নেই");
+    setText("openNames",arr(portfolio?.open_positions).map(p=>p.pair).join(", ")||"No open positions");
     setText("fillCount",arr(portfolio?.recent_fills).length);
     setText("orderCount",arr(portfolio?.recent_orders).length+" orders");
     setText("heroPositions",arr(portfolio?.open_positions).length);
@@ -970,15 +1006,15 @@ function renderPerformance(perf,portfolio){
   setText("equity",yen(perf.equity_jpy));
   setText("cash",yen(perf.cash_balance_jpy ?? portfolio?.account?.cash_balance_jpy));
   colorValue("totalPnl",yen(perf.total_pnl_jpy),perf.total_pnl_jpy);
-  setText("totalReturn",pct(perf.total_return_pct)+" · শুরু থেকে");
+  setText("totalReturn",pct(perf.total_return_pct)+" · Since Start");
   colorValue("dailyPnl",yen(perf.daily_pnl_jpy),perf.daily_pnl_jpy);
-  setText("dailyReturn",pct(perf.daily_return_pct)+" · আজ");
+  setText("dailyReturn",pct(perf.daily_return_pct)+" · Today");
   colorValue("realizedPnl",yen(perf.realized_pnl_jpy),perf.realized_pnl_jpy);
   colorValue("unrealizedPnl",yen(perf.unrealized_pnl_jpy),perf.unrealized_pnl_jpy);
   setText("fees",yen(perf.total_fees_jpy));
   setText("profitFactor",perf.profit_factor==null?"—":fmt(perf.profit_factor));
   setText("openCount",perf.open_positions??portfolio?.open_positions?.length??0);
-  setText("openNames",arr(perf.active_positions).join(", ")||"এখন কোনো open position নেই");
+  setText("openNames",arr(perf.active_positions).join(", ")||"No open positions");
   setText("fillCount",perf.total_fills??0);
   setText("orderCount",(perf.total_orders??0)+" orders · BUY "+(perf.buy_orders??0)+" / SELL "+(perf.sell_orders??0));
   setText("winRate",pct(perf.win_rate_pct));
@@ -988,7 +1024,7 @@ function renderPerformance(perf,portfolio){
 function renderStrategyAttribution(perf){
   const root=$("strategyAttribution");
   if(!perf){
-    root.innerHTML='<div class="empty">Performance তথ্য পাওয়া যায়নি; strategy attribution দেখানো যাচ্ছে না।</div>';
+    root.innerHTML='<div class="empty">Performance Details Unavailable; strategy attribution Details Details Details।</div>';
     return;
   }
   const strategies=arr(perf.strategy_attribution);
@@ -996,13 +1032,13 @@ function renderStrategyAttribution(perf){
   const unknownPnl=Number(perf.unattributed_realized_pnl_jpy||0);
   const unknownOpen=arr(perf.unattributed_open_positions);
   if(!strategies.length&&!unknownExits&&!unknownOpen.length){
-    root.innerHTML='<div class="empty">এখনো কোনো paper entry fill হয়নি। Strategy-wise P&amp;L তৈরির মতো বাস্তব paper trade নেই।</div>';
+    root.innerHTML='<div class="empty">No paper entries have been filled yet. There are no completed paper trades for strategy-level P&amp;L.</div>';
     return;
   }
   const positionText=positions=>{
-    if(!positions.length)return '<span class="decision-caption">বর্তমানে open lot নেই</span>';
+    if(!positions.length)return '<span class="decision-caption">No open lots</span>';
     return positions.map(p=>{
-      const mark=p.marked_position_value_jpy==null?'Market mark নেই':yen(p.marked_position_value_jpy);
+      const mark=p.marked_position_value_jpy==null?'Market mark None':yen(p.marked_position_value_jpy);
       const unrealized=p.unrealized_pnl_jpy==null?'—':yen(p.unrealized_pnl_jpy);
       return '<div class="decision-caption"><b>'+safe(pairLabel(p.pair))+'</b> · qty '+safe(p.quantity)+
         ' · basis '+safe(yen(p.cost_basis_jpy))+' · value '+safe(mark)+' · unrealized '+safe(unrealized)+'</div>';
@@ -1024,11 +1060,11 @@ function renderStrategyAttribution(perf){
     (rows||'')+'</tbody></table></div>'+
     '<div class="decision-help">Unattributed realized exits: <b>'+unknownExits+'</b> · P&amp;L '+safe(yen(unknownPnl))+
     (unknownRows?'<div style="margin-top:6px">Unattributed open inventory:'+unknownRows+'</div>':'')+
-    '<br>Win rate ও profit factor কেবল originating strategy শনাক্ত করা realized SELL allocations থেকে; ছোট sample কোনো edge প্রমাণ করে না।</div>';
+    '<br>Win rate Win rate and profit factor use realized SELL allocations with a known originating strategy. A small sample does not prove an edge.</div>';
 }
 function renderToday(analytics){
   const today=obj(analytics?.today);
-  setText("todayDate",analytics?.local_date||"আজ");
+  setText("todayDate",analytics?.local_date||"Today");
   setText("todayChecks",today.total_decisions??0);
   setText("todayFilled",today.filled_decisions_count??0);
   setText("todayNoTrade",(today.no_trade_count??0)+(today.state_counts?.blocked??0));
@@ -1036,8 +1072,8 @@ function renderToday(analytics){
 }
 function renderPositions(portfolio){
   const positions=arr(portfolio?.open_positions);
-  if(!positions.length){$("positionsList").innerHTML='<div class="empty">এখন কোনো coin open নেই। পরবর্তী valid entry হলে এখানে দেখা যাবে।</div>';return}
-  $("positionsList").innerHTML=positions.map(p=>'<article class="position"><div class="position-top"><div class="pair">'+safe(p.pair)+'</div><span class="tag '+(p.controls_active?"good":"warn")+'">'+(p.controls_active?"Exit controls active":"Controls যাচাই")+'</span></div><div class="position-grid">'+
+  if(!positions.length){$("positionsList").innerHTML='<div class="empty">at this stageDetails Details coin open None। Details valid entry Details at this stageDetails Details Details।</div>';return}
+  $("positionsList").innerHTML=positions.map(p=>'<article class="position"><div class="position-top"><div class="pair">'+safe(p.pair)+'</div><span class="tag '+(p.controls_active?"good":"warn")+'">'+(p.controls_active?"Exit controls active":"Controls Checking")+'</span></div><div class="position-grid">'+
   '<div class="pos-stat"><small>Quantity</small><b>'+safe(p.quantity)+'</b></div>'+
   '<div class="pos-stat"><small>Average entry</small><b>'+yen(p.average_entry_price)+'</b></div>'+
   '<div class="pos-stat"><small>Cost basis</small><b>'+yen(p.cost_basis_jpy)+'</b></div>'+
@@ -1047,26 +1083,26 @@ function renderPositions(portfolio){
 }
 function renderOrders(portfolio){
   const orders=arr(portfolio?.recent_orders);
-  if(!orders.length){$("ordersList").innerHTML='<div class="empty">এখনো কোনো paper order fill হয়নি।</div>';return}
-  $("ordersList").innerHTML='<div class="table-wrap"><table><thead><tr><th>সময়</th><th>Pair</th><th>Side</th><th>Filled qty</th><th>Avg price</th></tr></thead><tbody>'+
+  if(!orders.length){$("ordersList").innerHTML='<div class="empty">No paper orders have been filled yet.</div>';return}
+  $("ordersList").innerHTML='<div class="table-wrap"><table><thead><tr><th>Time</th><th>Pair</th><th>Side</th><th>Filled qty</th><th>Avg price</th></tr></thead><tbody>'+
   orders.slice(0,8).map(o=>'<tr><td>'+safe(dateTime(o.created_at_ms))+'</td><td><b>'+safe(o.pair)+'</b></td><td><span class="tag '+(o.side==="buy"?"good":"blue")+'">'+safe(o.side?.toUpperCase())+'</span></td><td>'+safe(o.filled_quantity)+'</td><td>'+yen(o.average_fill_price)+'</td></tr>').join("")+
   '</tbody></table></div>';
 }
 
 function positionReasonText(reason){
   const labels={
-    no_exit_level_triggered:"Stop-loss বা take-profit level trigger হয়নি; position HOLD রাখা হয়েছে",
-    stop_loss:"দাম stop-loss level-এ নেমেছে",
-    trailing_stop:"দাম trailing-stop level-এ নেমেছে",
-    take_profit:"Take-profit target touch করেছে",
-    take_profit_partial:"Take-profit target touch করেছে; নিয়ম অনুযায়ী partial SELL হয়েছে",
-    exit_already_processed:"এই exit আগেই process হয়েছে",
-    ticker_unavailable:"Position-এর current ticker পাওয়া যায়নি",
-    ticker_stale_or_future_dated:"Ticker stale বা future-dated; নিরাপদে সিদ্ধান্ত নেওয়া যায়নি",
-    persisted_exit_controls_unavailable:"Position-এর persisted stop/target controls পাওয়া যায়নি",
-    position_control_update_failed:"Position control update ব্যর্থ হয়েছে"
+    no_exit_level_triggered:"Stop-loss Details take-profit level trigger Not completed; position HOLD Details Reviewed",
+    stop_loss:"Price reached the stop-loss level.",
+    trailing_stop:"Price reached the trailing-stop level.",
+    take_profit:"Take-profit target touch completed",
+    take_profit_partial:"Take-profit target touch completed; Details Based on partial SELL Reviewed",
+    exit_already_processed:"at this stageDetails exit Details process Reviewed",
+    ticker_unavailable:"Position-at this stageDetails current ticker Unavailable",
+    ticker_stale_or_future_dated:"Ticker stale Details future-dated; Details Decisions Details Details",
+    persisted_exit_controls_unavailable:"Position-at this stageDetails persisted stop/target controls Unavailable",
+    position_control_update_failed:"Position control update Failed Reviewed"
   };
-  return labels[String(reason||"")]||String(reason||"কারণ সংরক্ষিত নেই").replaceAll("_"," ");
+  return labels[String(reason||"")]||String(reason||"Details Details None").replaceAll("_"," ");
 }
 function renderPositionActivity(scheduler,portfolio){
   const root=$("positionActivityList");
@@ -1116,10 +1152,10 @@ function renderPositionActivity(scheduler,portfolio){
   const latest=Number(last?.generated_at_ms)||0;
   setText("positionActivityCount",events.length+" events");
   setText("positionActivityNote",latest
-    ?"সর্বশেষ position-manager check: "+dateTime(latest)+" · "+(last.checked_positions??actions.length)+" positions checked · HOLD "+(last.holding_count??0)+" · exit "+(last.exited_count??0)+" · blocked "+(last.blocked_count??0)+". এটি সর্বশেষ cycle-এর snapshot; পূর্ণ historical HOLD log নয়।"
-    :"Position-manager cycle-এর তথ্য এখনো পাওয়া যায়নি। সাম্প্রতিক BUY / SELL ledger fills থাকলে সেগুলো নিচে দেখাবে।");
+    ?"Latest position-manager check: "+dateTime(latest)+" · "+(last.checked_positions??actions.length)+" positions checked · HOLD "+(last.holding_count??0)+" · exit "+(last.exited_count??0)+" · blocked "+(last.blocked_count??0)+". at this stageDetails DetailsIn the last cycle,Details snapshot; Details historical HOLD log Details।"
+    :"Position-manager cycle-at this stageDetails Details at this stageDetails Unavailable। Details BUY / SELL ledger fills Details Details Details Details।");
   if(!events.length){
-    root.innerHTML='<div class="empty">এখনো কোনো position-management বা paper fill event নেই।</div>';
+    root.innerHTML='<div class="empty">at this stageDetails Details position-management Details paper fill event None।</div>';
     return;
   }
   root.innerHTML=events.slice(0,20).map(event=>
@@ -1138,35 +1174,35 @@ function pairLabel(pair){
 function reasonCodeText(code){
   const s=String(code||"");
   const exact={
-    "1min_ema_alignment_not_bullish":"১ মিনিটের চার্টে EMA trend bullish ছিল না।",
-    "5min_ema_alignment_not_bullish":"৫ মিনিটের চার্টে EMA trend bullish ছিল না।",
-    "15min_ema_alignment_not_bullish":"১৫ মিনিটের চার্টে EMA trend bullish ছিল না।",
-    "volume_below_confirmation":"দামের signal নিশ্চিত করার মতো trading volume পাওয়া যায়নি।",
-    "rsi_outside_entry_range":"RSI নির্ধারিত entry range-এর মধ্যে ছিল না।",
-    "scanner_universe_truncated_all_pairs_not_researched":"Exchange থেকে coin-এর পুরো তালিকা পাওয়া যায়নি। সব coin তুলনা করা সম্ভব না হওয়ায় bot নিরাপদে trade বন্ধ রেখেছে।",
-    "autonomous_paper_entry_disabled":"Auto paper entry বন্ধ ছিল।",
-    "gemini_primary_analyst_not_configured":"AI provider configure করা ছিল না; তাই কোনো coin বিশ্লেষণ হয়নি।",
-    "no_pair_passed_gemini_and_python_analysis":"কোনো coin AI এবং Python—দুই ধাপই পাস করেনি।"
+    "1min_ema_alignment_not_bullish":"Details minDetails Details EMA trend bullish Details Details।",
+    "5min_ema_alignment_not_bullish":"Details minDetails Details EMA trend bullish Details Details।",
+    "15min_ema_alignment_not_bullish":"Details minDetails Details EMA trend bullish Details Details।",
+    "volume_below_confirmation":"Details signal Details Details Details trading volume Unavailable।",
+    "rsi_outside_entry_range":"RSI Price was outside the configured entry range.",
+    "scanner_universe_truncated_all_pairs_not_researched":"Exchange Details coin-at this stageDetails Details Details Unavailable। Details coin Details Details Details Details Details bot Details trade Disabled Details।",
+    "autonomous_paper_entry_disabled":"Auto paper entry Disabled Details।",
+    "gemini_primary_analyst_not_configured":"AI provider configure was not run, so no coins were analyzed.",
+    "no_pair_passed_gemini_and_python_analysis":"No coin passed both the AI and Python stages."
   };
   if(exact[s])return exact[s];
-  if(s.includes("ema")&&s.includes("not_bullish"))return "EMA trend-এর শর্ত bullish ছিল না ("+s.replaceAll("_"," ")+")।";
-  if(s.includes("volume"))return "Trading volume strategy-র confirmation শর্ত পূরণ করেনি।";
-  if(s.includes("rsi"))return "RSI indicator strategy-র নির্ধারিত শর্ত পূরণ করেনি।";
-  if(s.includes("bollinger"))return "Bollinger Band-ভিত্তিক price condition মেলেনি।";
-  if(s.includes("news"))return "News safety filter clear signal দেয়নি।";
-  if(s.includes("candle")||s.includes("history")||s.includes("data"))return "প্রয়োজনীয় market candle/data যথেষ্ট বা fresh ছিল না।";
-  if(s.includes("volatility"))return "Price volatility strategy-র গ্রহণযোগ্য সীমার বাইরে ছিল।";
-  if(s.includes("liquidity")||s.includes("order_book")||s.includes("slippage"))return "Order-book liquidity বা সম্ভাব্য slippage-এর নিরাপদ শর্ত মেলেনি।";
+  if(s.includes("ema")&&s.includes("not_bullish"))return "EMA trend-was not bullish ("+s.replaceAll("_"," ")+")।";
+  if(s.includes("volume"))return "Trading volume strategy-confirmation conditions were not met.";
+  if(s.includes("rsi"))return "RSI indicator strategy-did not meet its configured conditions.";
+  if(s.includes("bollinger"))return "Bollinger Band-price-based conditions were not met.";
+  if(s.includes("news"))return "News safety filter clear signal did not approve the trade.";
+  if(s.includes("candle")||s.includes("history")||s.includes("data"))return "RequiredDetails market candle/data Details Details fresh Details Details।";
+  if(s.includes("volatility"))return "Price volatility strategy-was outside the acceptable range.";
+  if(s.includes("liquidity")||s.includes("order_book")||s.includes("slippage"))return "Order-book liquidity Details Details slippage-at this stageDetails Details Details Details।";
   return s.replaceAll("_"," ");
 }
 function cycleReasonText(raw){
   const s=String(raw||"");
   const cap=s.match(/eligible_universe_exceeds_research_capacity:(\d+):(\d+)/);
-  if(cap)return "এই cycle-এ "+cap[1]+"টি coin scanner-এ eligible ছিল, কিন্তু সেই সময় research limit ছিল "+cap[2]+"টি। Bot আংশিক coin তুলনা করে trade না করে cycle থামিয়েছে। এটি ওই পুরোনো cycle-এর সীমা; বর্তমান config আলাদা হতে পারে।";
+  if(cap)return "In this cycle, "+cap[1]+"Details coin scanner-at this stage eligible Details, Details Details Time research limit Details "+cap[2]+"The bot stopped without trading after a partial comparison. This was the limit for that historical cycle; the current configuration may differ.";
   if(s.includes("scanner_universe_truncated_all_pairs_not_researched"))return reasonCodeText(s);
-  if(s.includes("gemini_primary_analysis_failed"))return "AI provider থেকে valid response পাওয়া যায়নি। Fallback-সহ configured AI চেষ্টা ব্যর্থ হওয়ায় safety rule অনুযায়ী Python বা order execution চালানো হয়নি।";
+  if(s.includes("gemini_primary_analysis_failed"))return "AI provider Details valid response Unavailable। Fallback-Details configured AI Details Failed Details safety rule Based on Python Details order execution Details Not completed।";
   if(s.includes("gemini_primary_analyst_not_configured"))return reasonCodeText(s);
-  if(s.includes("python_strategy_analysis_failed"))return "Python strategy engine-এ error হয়েছে। বিস্তারিত technical log-এ শুধু error class রাখা হয়েছে; নিরাপত্তার জন্য coin-এ trade করা হয়নি।";
+  if(s.includes("python_strategy_analysis_failed"))return "Python strategy engine-at this stage error Reviewed। Details technical log-at this stage Details error class Details Reviewed; Details Details coin-at this stage trade Details Not completed।";
   if(s.includes("no_pair_passed_gemini_and_python_analysis"))return reasonCodeText(s);
   return reasonCodeText(s);
 }
@@ -1198,14 +1234,14 @@ function pairDecisionReason(reason,ai,py){
     if(ai?.volatility_risk)signals.push("volatility risk "+trendText(ai.volatility_risk));
     if(ai?.liquidity_risk&&ai.liquidity_risk!=="low")signals.push("liquidity risk "+trendText(ai.liquidity_risk));
     if(ai?.news_risk&&ai.news_risk!=="low")signals.push("news risk "+trendText(ai.news_risk));
-    const detail=signals.length?"AI market review-এ "+signals.join(", ")+" পাওয়া গেছে।":"AI market review / order-book safety gate pass করেনি।";
-    return detail+" এই bot long-only spot entry করে; তাই BUY-এর পক্ষে যথেষ্ট পরিষ্কার signal না থাকলে Python stage-এ পাঠায় না।";
+    const detail=signals.length?"AI market review-at this stage "+signals.join(", ")+" was found.":"AI market review / order-book safety gate pass did not proceed.";
+    return detail+" at this stageDetails bot long-only spot entry Details; Details BUY-at this stageDetails Details Details Details signal Details Details Python stage-at this stage Details Details।";
   }
   if(s.includes("python_strategy_validation_failed")){
     const checks=arr(py?.rejection_reasons);
-    return checks.length?"AI review-এর পর Python নিজস্ব indicator ও strategy rules যাচাই করে এই coin-কে reject করেছে। কারণ: "+checks.map(reasonCodeText).join(" "):"AI review পাস করলেও Python-এর independent strategy check pass করেনি।";
+    return checks.length?"AI review-at this stageDetails Details Python Details indicator Details strategy rules Checking Details at this stageDetails coin-Details reject completed। Details: "+checks.map(reasonCodeText).join(" "):"AI review Details Details Python-at this stageDetails independent strategy check pass did not proceed.";
   }
-  if(s.includes("python_strategy_analysis_failed"))return "AI review-এর পর Python strategy analysis চালাতে error হয়েছে। Error class: "+(py?.error_type||"তথ্য নেই")+"।";
+  if(s.includes("python_strategy_analysis_failed"))return "AI review-at this stageDetails Details Python strategy analysis Details error Reviewed। Error class: "+(py?.error_type||"No data")+"।";
   return cycleReasonText(s);
 }
 function stageRow(number,title,status,description,kind="neutral"){
@@ -1213,14 +1249,14 @@ function stageRow(number,title,status,description,kind="neutral"){
 }
 function bulletItems(items){
   const list=arr(items).filter(x=>x!=null&&String(x).trim()).slice(0,5);
-  return list.length?'<ul class="evidence-list">'+list.map(x=>'<li>'+safe(x)+'</li>').join("")+'</ul>':'<p>এই তথ্য audit-এ সংরক্ষিত নেই।</p>';
+  return list.length?'<ul class="evidence-list">'+list.map(x=>'<li>'+safe(x)+'</li>').join("")+'</ul>':'<p>at this stageDetails Details audit-at this stage Details None।</p>';
 }
 function auditCoverageNote(d){
   const eligible=Number(d.scanner_eligible_pairs)||0;
   const evaluated=Number(d.pairs_evaluated)||0;
   const missing=Math.max(0,eligible-evaluated);
   if(!missing)return "";
-  return '<div class="reason-detail">এই cycle-এ '+safe(eligible)+'টি eligible pair-এর মধ্যে '+safe(evaluated)+'টি pair-এ AI review চালানো হয়েছে। বাকি '+safe(missing)+'টি pair AI ধাপে যায়নি। নিচের coin-wise তালিকায় যাদের data বা ticker blocker সংরক্ষিত আছে, তাদের আলাদা করে দেখানো হয়েছে।</div>';
+  return '<div class="reason-detail">In this cycle, '+safe(eligible)+'Details eligible pair-at this stageDetails Details '+safe(evaluated)+'Details pair-at this stage AI review Details Reviewed। Details '+safe(missing)+'Details pair AI Details Details। Details coin-wise Details Details data Details ticker blocker Details Details, Details Details Details Details Reviewed।</div>';
 }
 function renderPairDecision(d,pair,ai,py,reasons,index){
   const aiBlock=reasons.some(r=>String(r).includes("gemini_market_context_not_suitable_for_long_spot"));
@@ -1232,61 +1268,61 @@ function renderPairDecision(d,pair,ai,py,reasons,index){
   const executionBlocked=selected&&["blocked","no_trade"].includes(d.state);
   let headline,kind;
   if(filled){headline="Paper BUY simulated";kind="good"}
-  else if(executionBlocked){headline="নির্বাচিত, কিন্তু execution blocked";kind="warn"}
+  else if(executionBlocked){headline="Selected, Details execution blocked";kind="warn"}
   else if(passedPython&&selected){headline="Python + Walk-forward selected";kind="good"}
-  else if(passedPython){headline="Python pass · অন্য candidate নির্বাচিত";kind="blue"}
+  else if(passedPython){headline="Python pass · Details candidate Selected";kind="blue"}
   else if(pythonFailed){headline="Python strategy reject";kind="warn"}
-  else if(aiBlock){headline="AI / market safety gate-এ থেমেছে";kind="warn"}
-  else if(dataBlock){headline="Market data pending · AI review হয়নি";kind="warn"}
-  else if(ai){headline="AI review হয়েছে";kind="neutral"}
-  else{headline="পূর্ণ coin-level evidence নেই";kind="neutral"}
+  else if(aiBlock){headline="AI / market safety gate-at this stage Details";kind="warn"}
+  else if(dataBlock){headline="Market data pending · AI review Not completed";kind="warn"}
+  else if(ai){headline="AI review Reviewed";kind="neutral"}
+  else{headline="Details coin-level evidence None";kind="neutral"}
   const why=reasons.map(r=>pairDecisionReason(r,ai,py));
   const executionSummary=obj(d.execution_summary_json);
   const riskSummary=obj(executionSummary.risk_summary_json);
   if(executionBlocked&&Object.keys(riskSummary).length){
     const riskReasons=arr(riskSummary.rejection_reasons).map(reasonCodeText);
-    if(riskReasons.length)why.push("Risk gate-এর নির্দিষ্ট কারণ: "+riskReasons.join(" "));
+    if(riskReasons.length)why.push("Risk gate-at this stageDetails Details Details: "+riskReasons.join(" "));
     why.push("Risk budget "+yen(riskSummary.risk_budget_jpy)+
-      " · সর্বোচ্চ position "+yen(riskSummary.maximum_position_notional_jpy)+
+      " · Maximum position "+yen(riskSummary.maximum_position_notional_jpy)+
       " · daily loss remaining "+yen(riskSummary.daily_loss_remaining_jpy)+
       " · estimated risk "+fmt(riskSummary.estimated_risk_pct_of_equity)+"%"+
       " · round-trip cost "+fmt(riskSummary.estimated_round_trip_cost_bps)+" bps.");
   }
   if(py?.state==="rejected")why.push(...arr(py.rejection_reasons).map(reasonCodeText));
-  if(py?.state==="error")why.push("Python error type: "+(py.error_type||"তথ্য নেই"));
-  if(filled)why.unshift("এই coin-টি সব প্রয়োজনীয় selection ও execution gate পেরিয়ে paper ledger-এ simulated BUY fill পেয়েছে। এটি real exchange order নয়।");
-  else if(passedPython&&!selected&&d.selection_status)why.unshift("এই coin Python strategy check পাস করেছিল, কিন্তু walk-forward comparison-এর শেষে অন্য coin/strategy নির্বাচিত হয়েছে বা selector no-trade জানিয়েছে।");
-  else if(executionBlocked)why.unshift("AI ও strategy selection-এর পর execution stage-এ একটি fresh-data, microstructure বা portfolio-risk gate trade আটকে দিয়েছে। নিচে সংরক্ষিত কারণগুলো দেখো।");
-  if(!why.length&&ai&&!py)why.push("AI market review সংরক্ষিত হয়েছে, কিন্তু Python validation record নেই। এর মানে Python stage-এ অগ্রসর হয়নি; exact stop condition audit-এ অনুপস্থিত।");
-  if(!why.length)why.push("এই coin-এর জন্য নির্দিষ্ট rejection reason audit-এ পাওয়া যায়নি। নিচের ধাপগুলোর status-ই সংরক্ষিত evidence।");
-  const scannerDesc="এই cycle-এ scanner-এ "+(d.scanner_eligible_pairs??0)+"টি eligible JPY pair ছিল; "+(d.pairs_evaluated??0)+"টি pair-এ AI analysis চালানো হয়েছে।";
+  if(py?.state==="error")why.push("Python error type: "+(py.error_type||"No data"));
+  if(filled)why.unshift("at this stageDetails coin-Details Details RequiredDetails selection Details execution gate Details paper ledger-at this stage simulated BUY fill Details। at this stageDetails real exchange order Details।");
+  else if(passedPython&&!selected&&d.selection_status)why.unshift("at this stageDetails coin Python strategy check Details Details, Details walk-forward comparison-at this stageDetails Details Details coin/strategy Selected Reviewed Details selector no-trade Details।");
+  else if(executionBlocked)why.unshift("AI Details strategy selection-at this stageDetails Details execution stage-at this stage at this stageDetails fresh-data, microstructure Details portfolio-risk gate trade Blocked। Details Details Details Details।");
+  if(!why.length&&ai&&!py)why.push("AI market review Details Reviewed, Details Python validation record None। at this stageDetails Details Python stage-at this stage Details Not completed; exact stop condition audit-at this stage Details।");
+  if(!why.length)why.push("at this stageDetails coin-at this stageDetails Details Details rejection reason audit-at this stage Unavailable। Details Details status-Details Details evidence।");
+  const scannerDesc="In this cycle, scanner-at this stage "+(d.scanner_eligible_pairs??0)+"eligible JPY pairs in this cycle; "+(d.pairs_evaluated??0)+"Details pair-at this stage AI analysis Details Reviewed।";
   const aiDesc=aiBlock?pairDecisionReason(reasons.find(r=>String(r).includes("gemini_market_context_not_suitable_for_long_spot")),ai,py):
-    dataBlock?"প্রয়োজনীয় closed-candle history বা fresh ticker পাওয়া যায়নি। তাই এই cycle-এ AI analysis শুরু হয়নি।": 
-    ai?"AI market snapshot review করেছে। Bias, trend, momentum ও risk level নিচে দেখানো হয়েছে.": "এই coin-এর AI assessment record পাওয়া যায়নি।";
-  const pyDesc=py?.state==="passed"?"Python rules pass করেছে। Passing strategies: "+arr(py.passing_strategies).join(", "):
-    py?.state==="rejected"?"Python validation reject করেছে। "+arr(py.rejection_reasons).map(reasonCodeText).join(" "):
+    dataBlock?"RequiredDetails closed-candle history Details fresh ticker Unavailable। Details In this cycle, AI analysis Details Not completed।": 
+    ai?"AI market snapshot review completed। Bias, trend, momentum Details risk level Details Details Reviewed.": "at this stageDetails coin-at this stageDetails AI assessment record Unavailable।";
+  const pyDesc=py?.state==="passed"?"Python rules pass completed। Passing strategies: "+arr(py.passing_strategies).join(", "):
+    py?.state==="rejected"?"Python validation reject completed। "+arr(py.rejection_reasons).map(reasonCodeText).join(" "):
     py?.state==="error"?"Python analysis error: "+(py.error_type||"unknown"):
-    aiBlock?"AI / market gate pass না করায় Python validation চালানো হয়নি.":
-    dataBlock?"Market-data readiness gate pass না করায় AI ও Python validation চালানো হয়নি.":"Python validation-এর evidence নেই।";
-  const wfDesc=passedPython?(selected?"এই coin walk-forward selector-এর chosen pair। Strategy: "+(d.selected_strategy||"তথ্য নেই"):
-    "Python pass হলেও এই cycle-এর final selection এই coin ছিল না। Selector status: "+(d.selection_status||"তথ্য নেই")):
-    "Python-approved candidate না থাকায় এই coin-এর জন্য walk-forward selection হয়নি।";
-  const exDesc=filled?"Paper ledger-এ simulated fill হয়েছে। Order ID: "+(obj(d.execution_summary_json).paper_order_id||"audit-এ অনুপস্থিত"):
-    selected&&executionBlocked?"Coin selected হয়েছিল, কিন্তু downstream execution gate trade আটকে দিয়েছে।":
-    "এই coin-এর জন্য কোনো paper BUY fill record হয়নি।";
+    aiBlock?"AI / market gate pass Details Details Python validation Details Not completed.":
+    dataBlock?"Market-data readiness gate pass Details Details AI Details Python validation Details Not completed.":"Python validation-at this stageDetails evidence None।";
+  const wfDesc=passedPython?(selected?"at this stageDetails coin walk-forward selector-at this stageDetails chosen pair। Strategy: "+(d.selected_strategy||"No data"):
+    "Python pass Details In this cycle,Details final selection at this stageDetails coin Details Details। Selector status: "+(d.selection_status||"No data")):
+    "Python-approved candidate Details Details at this stageDetails coin-at this stageDetails Details walk-forward selection Not completed।";
+  const exDesc=filled?"Paper ledger-at this stage simulated fill Reviewed। Order ID: "+(obj(d.execution_summary_json).paper_order_id||"audit-at this stage Details"):
+    selected&&executionBlocked?"Coin selected Details, Details downstream execution gate trade Blocked।":
+    "at this stageDetails coin-at this stageDetails Details Details paper BUY fill record Not completed।";
   const signals=ai?[["Bias",trendText(ai.market_bias)],["Trend",trendText(ai.trend_state)],["Momentum",trendText(ai.momentum_state)],["Volatility",trendText(ai.volatility_risk)],["Liquidity",trendText(ai.liquidity_risk)],["News risk",trendText(ai.news_risk)]]:[];
-  const aiEvidence=ai?'<div class="chips">'+signals.map(([k,v])=>'<span class="chip">'+safe(k)+': '+safe(v)+'</span>').join("")+'</div><p>'+safe(ai.thesis||"AI thesis সংরক্ষিত হয়নি.")+'</p><div class="subheading">AI কী কী লক্ষ করেছে?</div>'+bulletItems(ai.observations)+'<div class="subheading">Risk flags</div>'+bulletItems(ai.risk_flags)+'<div class="subheading">Data gaps</div>'+bulletItems(ai.data_gaps):'<p>এই coin-এর জন্য AI assessment পাওয়া যায়নি।</p>';
-  const pyEvidence=py?'<div class="validation-row"><span>Python state</span><b>'+safe(py.state)+'</b></div><div class="validation-row"><span>News guard</span><b>'+safe(py.news_guard_state||"তথ্য নেই")+'</b></div><div class="validation-row"><span>Passing strategies</span><b>'+safe(arr(py.passing_strategies).join(", ")||"কোনো strategy pass করেনি")+'</b></div><div class="subheading">Python rejection checks</div>'+bulletItems(arr(py.rejection_reasons).map(reasonCodeText)):'<p>Python validation হয়নি। AI বা market-data safety gate-এর পরের ধাপে যায়নি।</p>';
+  const aiEvidence=ai?'<div class="chips">'+signals.map(([k,v])=>'<span class="chip">'+safe(k)+': '+safe(v)+'</span>').join("")+'</div><p>'+safe(ai.thesis||"AI thesis Details Not completed.")+'</p><div class="subheading">AI Details Details Details completed?</div>'+bulletItems(ai.observations)+'<div class="subheading">Risk flags</div>'+bulletItems(ai.risk_flags)+'<div class="subheading">Data gaps</div>'+bulletItems(ai.data_gaps):'<p>at this stageDetails coin-at this stageDetails Details AI assessment Unavailable।</p>';
+  const pyEvidence=py?'<div class="validation-row"><span>Python state</span><b>'+safe(py.state)+'</b></div><div class="validation-row"><span>News guard</span><b>'+safe(py.news_guard_state||"No data")+'</b></div><div class="validation-row"><span>Passing strategies</span><b>'+safe(arr(py.passing_strategies).join(", ")||"No strategy passed")+'</b></div><div class="subheading">Python rejection checks</div>'+bulletItems(arr(py.rejection_reasons).map(reasonCodeText)):'<p>Python validation Not completed। AI Details market-data safety gate-at this stageDetails laterDetails Details Details।</p>';
   const technical={audit_id:d.audit_id,pair,cycle_state:d.state,selection_status:d.selection_status,selected_pair:d.selected_pair,selected_strategy:d.selected_strategy,ai_assessment:ai,python_validation:py,execution_summary:executionSummary,risk_summary:riskSummary,pair_rejection_codes:reasons,cycle_rejection_codes:arr(d.rejection_reasons_json)};
-  return '<details class="decision" data-kind="pair" data-pair="'+safe(pair)+'"><summary><span class="tag '+kind+'">'+safe(headline)+'</span><div class="decision-main"><div class="decision-title">'+safe(pairLabel(pair))+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(ai?.model_used?providerText(ai.model_used):"AI model info নেই")+'</div></div><span class="decision-time tag blue">'+safe(d.selected_strategy||"No strategy")+'</span></summary><div class="decision-content"><div class="cycle-context">Cycle context: '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated · Audit '+safe(String(d.audit_id||"").slice(0,8))+'</div>'+auditCoverageNote(d)+'<div class="subheading">কেন এই সিদ্ধান্ত?</div>'+why.map((r,i)=>'<div class="reason-detail '+(filled?"good":"")+'">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Market scanner","Eligible",scannerDesc,"good")+stageRow("2","AI market review",dataBlock?"Data gate":aiBlock?"পরবর্তী ধাপ বন্ধ":ai?"Reviewed":"তথ্য নেই",aiDesc,dataBlock||aiBlock?"warn":ai?"good":"neutral")+stageRow("3","Python strategy",py?.state==="passed"?"Passed":py?.state==="rejected"?"Rejected":py?.state==="error"?"Error":"চালানো হয়নি",pyDesc,py?.state==="passed"?"good":pythonFailed?"warn":"neutral")+stageRow("4","Walk-forward নির্বাচন",passedPython?(selected?"Selected":"Not selected"):"চালানো হয়নি",wfDesc,selected?"good":"neutral")+stageRow("5","Paper execution",filled?"Simulated fill":executionBlocked?"Blocked":"কোনো order নয়",exDesc,filled?"good":executionBlocked?"warn":"neutral")+'</div><div class="decision-evidence"><div class="evidence-box"><h4>AI analysis evidence</h4>'+aiEvidence+'</div><div class="evidence-box"><h4>Independent Python check</h4>'+pyEvidence+'</div></div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
+  return '<details class="decision" data-kind="pair" data-pair="'+safe(pair)+'"><summary><span class="tag '+kind+'">'+safe(headline)+'</span><div class="decision-main"><div class="decision-title">'+safe(pairLabel(pair))+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(ai?.model_used?providerText(ai.model_used):"AI model info None")+'</div></div><span class="decision-time tag blue">'+safe(d.selected_strategy||"No strategy")+'</span></summary><div class="decision-content"><div class="cycle-context">Cycle context: '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated · Audit '+safe(String(d.audit_id||"").slice(0,8))+'</div>'+auditCoverageNote(d)+'<div class="subheading">Details at this stageDetails Decisions?</div>'+why.map((r,i)=>'<div class="reason-detail '+(filled?"good":"")+'">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Market scanner","Eligible",scannerDesc,"good")+stageRow("2","AI market review",dataBlock?"Data gate":aiBlock?"Details Details Disabled":ai?"Reviewed":"No data",aiDesc,dataBlock||aiBlock?"warn":ai?"good":"neutral")+stageRow("3","Python strategy",py?.state==="passed"?"Passed":py?.state==="rejected"?"Rejected":py?.state==="error"?"Error":"Details Not completed",pyDesc,py?.state==="passed"?"good":pythonFailed?"warn":"neutral")+stageRow("4","Walk-forward Selection",passedPython?(selected?"Selected":"Not selected"):"Details Not completed",wfDesc,selected?"good":"neutral")+stageRow("5","Paper execution",filled?"Simulated fill":executionBlocked?"Blocked":"No order",exDesc,filled?"good":executionBlocked?"warn":"neutral")+'</div><div class="decision-evidence"><div class="evidence-box"><h4>AI analysis evidence</h4>'+aiEvidence+'</div><div class="evidence-box"><h4>Independent Python check</h4>'+pyEvidence+'</div></div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
 }
 function renderCycleDecision(d,index){
   const reasons=arr(d.rejection_reasons_json);
   const isCapacity=reasons.some(r=>String(r).includes("eligible_universe_exceeds_research_capacity"));
-  const title=isCapacity?"এই cycle-এ coin comparison শুরু হয়নি":d.pairs_evaluated===0?"কোনো coin evaluate হয়নি":"Cycle-level decision";
+  const title=isCapacity?"In this cycle, coin comparison Details Not completed":d.pairs_evaluated===0?"Details coin evaluate Not completed":"Cycle-level decision";
   const reasonText=reasons.map(cycleReasonText);
   const technical={audit_id:d.audit_id,cycle_state:d.state,scanner_eligible_pairs:d.scanner_eligible_pairs,pairs_evaluated:d.pairs_evaluated,rejection_codes:reasons};
-  return '<details class="decision" data-kind="cycle"><summary><span class="tag warn">'+safe(stateText(d.state))+'</span><div class="decision-main"><div class="decision-title">'+safe(title)+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated</div></div><span class="decision-time tag blue">Cycle</span></summary><div class="decision-content"><div class="subheading">কেন কোনো coin কেনা হয়নি?</div>'+reasonText.map(r=>'<div class="reason-detail">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Scanner",d.scanner_eligible_pairs?"Eligible pairs found":"No eligible pair","Eligible pair: "+(d.scanner_eligible_pairs??0),"neutral")+stageRow("2","AI analysis",d.pairs_evaluated?"চালানো হয়েছে":"চালানো হয়নি","AI review-এ পাঠানো pair: "+(d.pairs_evaluated??0),"neutral")+stageRow("3","Python / execution",d.state==="filled"?"পরবর্তী ধাপ সম্পন্ন":"প্রয়োজন হয়নি","প্রয়োজনীয় আগের ধাপ পাস না করলে Python, selection বা paper order চলে না।","neutral")+'</div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
+  return '<details class="decision" data-kind="cycle"><summary><span class="tag warn">'+safe(stateText(d.state))+'</span><div class="decision-main"><div class="decision-title">'+safe(title)+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated</div></div><span class="decision-time tag blue">Cycle</span></summary><div class="decision-content"><div class="subheading">Details Details coin Details Not completed?</div>'+reasonText.map(r=>'<div class="reason-detail">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Scanner",d.scanner_eligible_pairs?"Eligible pairs found":"No eligible pair","Eligible pair: "+(d.scanner_eligible_pairs??0),"neutral")+stageRow("2","AI analysis",d.pairs_evaluated?"Details Reviewed":"Details Not completed","AI review-at this stage Details pair: "+(d.pairs_evaluated??0),"neutral")+stageRow("3","Python / execution",d.state==="filled"?"Details Details Completed":"Required Not completed","RequiredDetails Details Details Details Details Details Python, selection Details paper order Details Details।","neutral")+'</div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
 }
 function buildDecisionRecords(rows){
   const records=[];
@@ -1328,79 +1364,79 @@ function renderDecisionExplorer(){
   });
   filtered.sort((a,b)=>sort==="oldest"?a.timestamp-b.timestamp:b.timestamp-a.timestamp);
   setText("decisionTotal",decisionAuditRows.length+" cycles · "+decisionRecords.filter(r=>r.type==="pair").length+" coin records");
-  setText("decisionMatchCount",filtered.length+" দেখানো হচ্ছে");
+  setText("decisionMatchCount",filtered.length+" shown");
   if(!filtered.length){
-    $("activityList").innerHTML='<div class="decision-empty">এই filter-এ কোনো decision পাওয়া যায়নি। Search বা filter পরিবর্তন করে দেখো।</div>';
+    $("activityList").innerHTML='<div class="decision-empty">at this stageDetails filter-at this stage Details decision Unavailable। Search Details filter Details Details Details।</div>';
     return;
   }
   $("activityList").innerHTML=filtered.map((r,i)=>r.type==="pair"?renderPairDecision(r.d,r.pair,r.ai,r.py,r.reasons,i):renderCycleDecision(r.d,i)).join("");
 }
 function shadowStageText(stage){
   return ({
-    provider:"AI সেবা থেকে উত্তর পাওয়া",
-    gemini:"AI দিয়ে বাজার যাচাই",
-    python:"Bot-এর নিয়ম যাচাই",
-    walk_forward:"ভালো কৌশল বেছে নেওয়া",
-    execution:"কেনার আগে শেষ নিরাপত্তা পরীক্ষা"
-  }[stage]||"অন্যান্য নিরাপত্তা পরীক্ষা");
+    provider:"AI AI provider response",
+    gemini:"AI Details Details Checking",
+    python:"Bot-at this stageDetails Details Checking",
+    walk_forward:"Strategy selection",
+    execution:"Final pre-trade safety check"
+  }[stage]||"Additional safety checks");
 }
 function shadowHorizonSummary(stats){
   const row=obj(stats);
   const resolved=Number(row.resolved)||0;
-  if(!resolved)return "এখনো ফল পাওয়া যায়নি";
+  if(!resolved)return "at this stageDetails Details Unavailable";
   const win=row.win_rate_pct==null?"—":fmt(row.win_rate_pct)+"%";
   const avg=row.average_net_return_bps==null?"—":fmt(Number(row.average_net_return_bps)/100)+"%";
-  return resolved+"টি ফল · লাভের হার "+win+" · গড় পরিবর্তন "+avg;
+  return resolved+"results · win rate "+win+" · Average Return "+avg;
 }
 function renderShadowAnalytics(analytics){
   const all=obj(analytics?.all_time);
   const stages=arr(all.by_stage);
   const reasons=obj(analytics?.reason_sample);
   if(!stages.length){
-    $("shadowStageSummary").innerHTML='<div class="empty">এখনো এমন কোনো কয়েন নেই যার পরের দামের হিসাব করা গেছে।</div>';
+    $("shadowStageSummary").innerHTML='<div class="empty">at this stageDetails at this stageDetails Details Coin None Details laterDetails Details Details Details Details।</div>';
   }else{
-    $("shadowStageSummary").innerHTML='<div class="table-wrap"><table><thead><tr><th>কেন কেনা হয়নি</th><th>কয়েনের সংখ্যা</th><th>১ ঘণ্টার ফল পাওয়া</th><th>৪ ঘণ্টার ফল পাওয়া</th><th>২৪ ঘণ্টায় লাভের হার</th></tr></thead><tbody>'+
+    $("shadowStageSummary").innerHTML='<div class="table-wrap"><table><thead><tr><th>Details Details Not completed</th><th>Coins Tracked</th><th>1h Outcomes Available</th><th>4h Outcomes Available</th><th>24h Win Rate</th></tr></thead><tbody>'+
       stages.map(stage=>{
         const h1=obj(obj(stage.horizons)["1h"]);
         const h4=obj(obj(stage.horizons)["4h"]);
         const h24=obj(obj(stage.horizons)["24h"]);
         const win=h24.win_rate_pct==null?"—":fmt(h24.win_rate_pct)+"%";
         return '<tr><td>'+safe(shadowStageText(stage.blocked_stage))+'</td>'+
-          '<td>'+safe(stage.total_candidates??0)+'টি<div class="decision-caption">আরও '+safe(stage.tracking_candidates??0)+'টির হিসাব বাকি</div></td>'+
-          '<td>'+safe(h1.resolved??0)+'টি</td><td>'+safe(h4.resolved??0)+'টি</td><td>'+safe(win)+'</td></tr>';
+          '<td>'+safe(stage.total_candidates??0)+'Details<div class="decision-caption">More '+safe(stage.tracking_candidates??0)+'outcomes pending</div></td>'+
+          '<td>'+safe(h1.resolved??0)+'Details</td><td>'+safe(h4.resolved??0)+'Details</td><td>'+safe(win)+'</td></tr>';
       }).join("")+'</tbody></table></div>';
   }
   const sampleSize=Number(reasons.sampled_candidates)||0;
   const total=Number(reasons.total_candidates)||0;
-  const coverage=reasons.complete?"সব রেকর্ড দেখা হয়েছে":total+"টির মধ্যে "+sampleSize+"টি রেকর্ড দেখা হয়েছে";
+  const coverage=reasons.complete?"Details Details Details Reviewed":total+"of "+sampleSize+"records Details Reviewed";
   const topReasons=arr(reasons.top_reasons).slice(0,5);
   const reasonHtml=topReasons.length
-    ?'<div class="subheading">কেন কেনা হয়নি? ('+safe(coverage)+')</div>'+topReasons.map(r=>
-      '<div class="validation-row"><span>'+safe(shadowStageText(r.blocked_stage))+'<div class="decision-caption">'+safe(shadowReasonText(r.reason))+'</div></span><b>'+safe(r.count)+'টি</b></div>'
+    ?'<div class="subheading">Details Details Not completed? ('+safe(coverage)+')</div>'+topReasons.map(r=>
+      '<div class="validation-row"><span>'+safe(shadowStageText(r.blocked_stage))+'<div class="decision-caption">'+safe(shadowReasonText(r.reason))+'</div></span><b>'+safe(r.count)+'Details</b></div>'
     ).join("")
-    :'এখনো কেনা না হওয়ার কোনো কারণ জমা হয়নি।';
-  $("shadowReasonSummary").innerHTML='সব মিলিয়ে '+safe(all.total_candidates??0)+'টি কেনা না হওয়ার রেকর্ড আছে। এর মধ্যে '+safe(all.fully_resolved_candidates??0)+'টির ১, ৪ ও ২৪ ঘণ্টার সব হিসাব পাওয়া গেছে। গত ৭ দিনে নতুন রেকর্ড: '+safe(obj(analytics?.last_7d).total_candidates??0)+'টি। '+reasonHtml;
+    :'at this stageDetails Details Details Details Details Details Details Not completed।';
+  $("shadowReasonSummary").innerHTML='Total '+safe(all.total_candidates??0)+'Details Details Details Details Details Details। at this stageDetails Details '+safe(all.fully_resolved_candidates??0)+'Details Details, Details Details Details Details Details Details was found. Details Details Details Details Details: '+safe(obj(analytics?.last_7d).total_candidates??0)+'Details। '+reasonHtml;
 }
 function shadowReasonText(raw){
   const code=String(raw||"");
-  if(code.includes("market_snapshot_unavailable"))return "এই কয়েনের আগের দামের তথ্য যথেষ্ট পাওয়া যায়নি।";
-  if(code.includes("market_snapshot_build_failed"))return "এই কয়েনের দামের তথ্য তৈরি করতে সমস্যা হয়েছে।";
-  if(code.includes("gemini_market_context_not_suitable_for_long_spot"))return "AI-এর মতে তখন কেনার মতো ভালো বাজার পরিস্থিতি ছিল না।";
-  if(code.includes("gemini_primary_analysis_failed"))return "AI থেকে ঠিকমতো বিশ্লেষণ পাওয়া যায়নি, তাই Bot কেনেনি।";
-  if(code.includes("scanner_returned_no_eligible"))return "Bot উপযুক্ত কয়েন খুঁজে পায়নি।";
-  if(code.includes("ticker_missing"))return "কেনার সময় কয়েনের নতুন দাম পাওয়া যায়নি।";
-  if(code.includes("news")||code.includes("security_incident")||code.includes("regulatory"))return "খবর বা নিরাপত্তা নিয়ে ঝুঁকি পাওয়া গিয়েছিল।";
-  if(code.includes("risk")||code.includes("exposure")||code.includes("cooldown")||code.includes("max_"))return "Bot-এর নির্ধারিত ঝুঁকির সীমা মেলেনি।";
-  if(code.includes("microstructure")||code.includes("order_book")||code.includes("slippage"))return "কেনার দাম বা কয়েনের কেনাবেচার সুবিধা নিরাপদ ছিল না।";
+  if(code.includes("market_snapshot_unavailable"))return "at this stageDetails CoinDetails Details Details Details Details Unavailable।";
+  if(code.includes("market_snapshot_build_failed"))return "at this stageDetails CoinDetails Details Details Details Details Details Reviewed।";
+  if(code.includes("gemini_market_context_not_suitable_for_long_spot"))return "AI-at this stageDetails Details Details Details Details Details Details Details Details Details।";
+  if(code.includes("gemini_primary_analysis_failed"))return "AI Details DetailsLowDetails Details Unavailable, Details Bot Details।";
+  if(code.includes("scanner_returned_no_eligible"))return "Bot The scanner found no eligible coin.";
+  if(code.includes("ticker_missing"))return "Details Time CoinDetails Details Details Unavailable।";
+  if(code.includes("news")||code.includes("security_incident")||code.includes("regulatory"))return "A news or security risk was detected.";
+  if(code.includes("risk")||code.includes("exposure")||code.includes("cooldown")||code.includes("max_"))return "Bot-at this stageDetails Details Details Details Details।";
+  if(code.includes("microstructure")||code.includes("order_book")||code.includes("slippage"))return "The entry price, liquidity, or trading conditions were not safe.";
   return explainReason(code);
 }
 function shadowHorizonText(item,horizon){
   const result=obj(obj(item.horizon_results_json)[horizon]);
-  if(result.status!=="resolved")return result.data_status==="awaiting_closed_future_candle"?"পরের দামের তথ্য এখনও পাওয়া যায়নি":"সময় পূর্ণ হলে হিসাব দেখা যাবে";
+  if(result.status!=="resolved")return result.data_status==="awaiting_closed_future_candle"?"laterDetails Details Details at this stageDetails Unavailable":"Time Details Details Details Details Details";
   const value=Number(result.net_return_bps);
   const pnl=result.estimated_net_pnl_jpy;
   const sign=value>0?"+":"";
-  return (Number.isFinite(value)?sign+fmt(value/100)+"%":"—")+" · আনুমানিক "+yen(pnl);
+  return (Number.isFinite(value)?sign+fmt(value/100)+"%":"—")+" · Estimated "+yen(pnl);
 }
 function renderShadowTrades(data){
   const items=arr(data?.items);
@@ -1408,24 +1444,24 @@ function renderShadowTrades(data){
   const analytics=obj(data?.analytics);
   const all=obj(analytics.all_time);
   const horizons=obj(all.horizons);
-  setText("shadowTotal",(all.total_candidates??summary.total??items.length)+"টি রেকর্ড");
-  setText("shadowResolved",(summary.resolved_24h??0)+"টি কয়েন");
-  setText("shadowPositive",(summary.profitable_24h??0)+"টি কয়েনে লাভ হতো"+(summary.win_rate_24h_pct==null?"":" · হিসাব পাওয়া কয়েনের "+fmt(summary.win_rate_24h_pct)+"%"));
-  setText("shadowTracking",(all.tracking_candidates??summary.tracking??0)+"টি কয়েন");
+  setText("shadowTotal",(all.total_candidates??summary.total??items.length)+"records");
+  setText("shadowResolved",(summary.resolved_24h??0)+"coins");
+  setText("shadowPositive",(summary.profitable_24h??0)+"coinsDetails Details Details"+(summary.win_rate_24h_pct==null?"":" · of coins with available outcomes "+fmt(summary.win_rate_24h_pct)+"%"));
+  setText("shadowTracking",(all.tracking_candidates??summary.tracking??0)+"coins");
   setText("shadow1hSummary",shadowHorizonSummary(horizons["1h"]));
   setText("shadow4hSummary",shadowHorizonSummary(horizons["4h"]));
   setText("shadow24hSummary",shadowHorizonSummary(horizons["24h"]));
   renderShadowAnalytics(analytics);
   if(!items.length){
-    $("shadowTrades").innerHTML='<div class="empty">এখনো কোনো কয়েনের পরের দামের হিসাব পাওয়া যায়নি। যেসব কয়েনের দাম সম্পর্কিত তথ্য পাওয়া যায়নি, সেগুলোকে ভুল হিসাব দেখানো এড়াতে এখানে রাখা হয় না। নতুন Bot cycle শেষ হলে তথ্য আসতে পারে।</div>';
+    $("shadowTrades").innerHTML='<div class="empty">at this stageDetails Details CoinDetails laterDetails Details Details Unavailable। Details CoinDetails Details Details Details Unavailable, Details Incorrect Details Details at this stageDetails at this stageDetails Details Details Details। Details Bot cycle Details Details Details Details Details।</div>';
     return;
   }
-  $("shadowTrades").innerHTML='<div class="table-wrap"><table><thead><tr><th>কয়েন</th><th>কেন কেনা হয়নি</th><th>তখনকার হিসাবের দাম</th><th>১ ঘণ্টা পরে</th><th>৪ ঘণ্টা পরে</th><th>২৪ ঘণ্টা পরে</th></tr></thead><tbody>'+
+  $("shadowTrades").innerHTML='<div class="table-wrap"><table><thead><tr><th>Coin</th><th>Details Details Not completed</th><th>Price at Decision</th><th>Details Details later</th><th>Details Details later</th><th>Details Details later</th></tr></thead><tbody>'+
     items.map(item=>{
       const reasons=arr(item.rejection_reasons_json).slice(0,2).map(shadowReasonText).join(" ");
-      return '<tr><td><b>'+safe(item.pair)+'</b><div class="decision-caption">'+safe(item.strategy||"নির্বাচিত কৌশল")+'</div></td>'+
-        '<td>'+safe(shadowStageText(item.blocked_stage))+'<div class="decision-caption">'+safe(reasons||"কারণ সংরক্ষিত নেই")+'</div></td>'+
-        '<td>'+safe(yen(item.entry_price_jpy))+'<div class="decision-caption">Bot-এর সিদ্ধান্তের সময়কার দাম</div></td>'+
+      return '<tr><td><b>'+safe(item.pair)+'</b><div class="decision-caption">'+safe(item.strategy||"Selected Details")+'</div></td>'+
+        '<td>'+safe(shadowStageText(item.blocked_stage))+'<div class="decision-caption">'+safe(reasons||"Details Details None")+'</div></td>'+
+        '<td>'+safe(yen(item.entry_price_jpy))+'<div class="decision-caption">Bot-at this stageDetails DecisionsDetails TimeDetails Details</div></td>'+
         '<td>'+safe(shadowHorizonText(item,"1h"))+'</td><td>'+safe(shadowHorizonText(item,"4h"))+'</td><td>'+safe(shadowHorizonText(item,"24h"))+'</td></tr>';
     }).join("")+'</tbody></table></div>';
 }
@@ -1451,29 +1487,29 @@ async function waitForManualAutoEntryCycle(previousStartedAt){
     }
     const elapsed=Math.floor((Date.now()-pollStartedAt)/1000);
     if(!observedStartedAt && elapsed>=30){
-      throw new Error("Server request পেয়েছে, কিন্তু ৩০ সেকেন্ডেও scheduler job claim হয়নি। Scheduler/System tab-এর lease ও error দেখো।");
+      throw new Error("Server request Details, Details Details Details scheduler job claim Not completed। Scheduler/System tab-at this stageDetails lease Details error Details।");
     }
     setText("runNowNote",observedStartedAt
-      ? "Paper cycle চলছে · "+elapsed+" sec · coin-wise audit তৈরি হলে dashboard নিজে refresh হবে।"
-      : "Server scheduler lease পাওয়ার অপেক্ষা · "+elapsed+" sec");
+      ? "Paper cycle Running · "+elapsed+" sec · coin-wise audit The dashboard will refresh automatically when the records are ready."
+      : "Server scheduler lease Waiting for scheduler lease · "+elapsed+" sec");
   }
-  throw new Error("১৫ মিনিটেও cycle completion পাওয়া যায়নি। Scheduler/System tab-এর job state ও error পরীক্ষা করো।");
+  throw new Error("Details minDetails cycle completion Unavailable। Scheduler/System tab-at this stageDetails job state Details error Details Details।");
 }
 async function runAutoEntryNow(){
   if(!connected)return;
   const button=$("runNowBtn");
   button.dataset.running="true";
   updateRunNowControl();
-  setText("runNowNote","তাৎক্ষণিক Paper cycle শুরু হচ্ছে। Risk ও strategy gate অপরিবর্তিত থাকবে।");
+  setText("runNowNote","Starting an immediate paper cycle. Risk and strategy gates remain unchanged.");
   try{
     const before=await request("scheduler");
     const previousStartedAt=Number(before.last_auto_entry_started_at_ms)||0;
     await request("scheduler/run-now",{method:"POST",body:JSON.stringify({})});
-    setText("runNowNote","Cycle request accepted · scheduler job claim ও completion-এর জন্য অপেক্ষা করছি।");
+    setText("runNowNote","Cycle request accepted · scheduler job claim Details completion-at this stageDetails Details Details Details।");
     const completed=await waitForManualAutoEntryCycle(previousStartedAt);
     const state=completed.last_auto_entry_state||"unknown";
-    const label=state==="filled"?"Paper BUY fill হয়েছে":state==="no_trade"?"Cycle শেষ · কোনো trade হয়নি":state==="blocked"?"Safety gate trade আটকে দিয়েছে":state==="error"?"Cycle error হয়েছে":"Cycle সম্পন্ন";
-    setText("runNowNote",label+" · নতুন coin-wise AI/Python decision reload করা হচ্ছে। Live trading বন্ধ।");
+    const label=state==="filled"?"Paper BUY fill Reviewed":state==="no_trade"?"Cycle Details · Details trade Not completed":state==="blocked"?"Safety gate trade Blocked":state==="error"?"Cycle error Reviewed":"Cycle Completed";
+    setText("runNowNote",label+" · Details coin-wise AI/Python decision reload Details Details। Live trading Disabled।");
     setConnection(label,state==="error"?"warn":"good");
     await refreshDashboard();
     if(state==="error" && completed.last_auto_entry_error){
@@ -1482,7 +1518,7 @@ async function runAutoEntryNow(){
   }catch(error){
     if(error.status===429)manualRunCooldownUntil=Math.max(manualRunCooldownUntil,Date.now()+120000);
     setText("runNowNote",error.message);
-    setConnection("Manual run হয়নি",error.status===409||error.status===429?"warn":"bad");
+    setConnection("Manual run Not completed",error.status===409||error.status===429?"warn":"bad");
   }finally{
     delete button.dataset.running;
     updateRunNowControl();
@@ -1493,7 +1529,7 @@ async function refreshDashboard(){
   if(refreshing){refreshPending=true;return}
   refreshing=true;
   $("refreshBtn").textContent="↻ Loading";
-  setConnection("আপডেট হচ্ছে","neutral");
+  setConnection("Updating","neutral");
   const [activity,performance,portfolio,scheduler,shadows]=await Promise.allSettled([
     request("activity?limit=100"),request("performance"),request("portfolio?limit=20"),request("scheduler"),request("shadow-trades?limit=100")
   ]);
@@ -1512,7 +1548,7 @@ async function refreshDashboard(){
   renderDecisions(act?.decisions||[]);
   renderShadowTrades(shadows.status==="fulfilled"?shadows.value:null);
   if(activity.status==="rejected"){
-    $("activityList").innerHTML='<div class="error">Private decision log load হয়নি: '+safe(activity.reason.message)+'</div>';
+    $("activityList").innerHTML='<div class="error">Private decision log load Not completed: '+safe(activity.reason.message)+'</div>';
     if(activity.reason.status===401){
       connected=false;
       if(timer)clearInterval(timer);
@@ -1523,19 +1559,19 @@ async function refreshDashboard(){
   if(performance.status==="rejected"){
     $("totalReturn").textContent="Fresh market mark/performance unavailable";
     $("equity").textContent=port?yen(port.account?.cash_balance_jpy):"Unavailable";
-    $("dailyReturn").textContent="Performance refresh ব্যর্থ";
+    $("dailyReturn").textContent="Performance refresh Failed";
   }
   if(portfolio.status==="rejected"){
-    $("positionsList").innerHTML='<div class="error">Portfolio load হয়নি: '+safe(portfolio.reason.message)+'</div>';
-    $("ordersList").innerHTML='<div class="error">Paper order history load হয়নি।</div>';
+    $("positionsList").innerHTML='<div class="error">Portfolio load Not completed: '+safe(portfolio.reason.message)+'</div>';
+    $("ordersList").innerHTML='<div class="error">Paper order history load Not completed।</div>';
   }
   if(scheduler.status==="rejected"){
-    $("schedulerPanel").innerHTML='<div class="error">Scheduler তথ্য পাওয়া যায়নি: '+safe(scheduler.reason.message)+'</div>';
+    $("schedulerPanel").innerHTML='<div class="error">Scheduler Details Unavailable: '+safe(scheduler.reason.message)+'</div>';
   }
   const failed=[activity,performance,portfolio,scheduler,shadows].filter(x=>x.status==="rejected").length;
-  setConnection(failed===0?"Connected · সব তথ্য ঠিক আছে":failed+"টি অংশ load হয়নি",failed===0?"good":"warn");
-  setText("lastUpdated","সর্বশেষ আপডেট: "+new Date().toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo"}));
-  $("refreshBtn").textContent="↻ রিফ্রেশ";
+  setConnection(failed===0?"Connected · All systems operational":failed+"Details Details load Not completed",failed===0?"good":"warn");
+  setText("lastUpdated","Last updated: "+new Date().toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo"}));
+  $("refreshBtn").textContent="↻ Refresh";
   refreshing=false;
   if(refreshPending&&connected){
     refreshPending=false;
@@ -1544,25 +1580,25 @@ async function refreshDashboard(){
 }
 async function connect(){
   const password=$("dashboardPassword").value;
-  if(!password){setText("authState","Password লিখতে হবে");return}
-  if(passwordSetupRequired&&password.length<12){setText("authState","প্রথমবারের password কমপক্ষে ১২ অক্ষরের হতে হবে");return}
-  $("connectBtn").disabled=true;$("connectBtn").textContent="অপেক্ষা করো…";
+  if(!password){setText("authState","Password is required");return}
+  if(passwordSetupRequired&&password.length<12){setText("authState","PrimaryDetails password LowDetails Details Details Details Details");return}
+  $("connectBtn").disabled=true;$("connectBtn").textContent="Please wait…";
   try{
     await request(passwordSetupRequired?"auth/setup":"auth/login",{
       method:"POST",
       body:JSON.stringify({password})
     });
     $("dashboardPassword").value="";
-    connected=true;setAuthUI(true);setConnection(passwordSetupRequired?"Password তৈরি হয়েছে":"Login সফল","good");
+    connected=true;setAuthUI(true);setConnection(passwordSetupRequired?"Password Details Reviewed":"Login Successful","good");
     await refreshDashboard();
     if(timer)clearInterval(timer);
     timer=setInterval(refreshDashboard,30000);
   }catch(error){
-    connected=false;setText("authState",error.status===401?"Password ভুল":error.message);
-    setConnection("Login হয়নি","bad");
+    connected=false;setText("authState",error.status===401?"Password Incorrect":error.message);
+    setConnection("Login Not completed","bad");
     $("activityList").innerHTML='<div class="error">'+safe(error.message)+'</div>';
   }finally{
-    $("connectBtn").disabled=false;$("connectBtn").textContent=passwordSetupRequired?"🔐 Password সেট করো":"🔐 Login";
+    $("connectBtn").disabled=false;$("connectBtn").textContent=passwordSetupRequired?"🔐 Set password":"🔐 Login";
   }
 }
 async function logout(){
@@ -1571,8 +1607,8 @@ async function logout(){
   if(timer)clearInterval(timer);
   timer=null;
   setAuthUI(false);
-  setConnection("Logout সম্পন্ন","neutral");
-  $("activityList").innerHTML='<div class="empty">Private decision log দেখতে dashboard password দিয়ে login করো।</div>';
+  setConnection("Logout Completed","neutral");
+  $("activityList").innerHTML='<div class="empty">Private decision log Log in with your dashboard password to view the private decision log.</div>';
 }
 function setupDashboardCategories(){
   const root=$("dashboardMain");
@@ -1581,11 +1617,11 @@ function setupDashboardCategories(){
   if(!root||!tabs||!viewsRoot||root.dataset.categoriesReady==="true")return;
 
   const definitions=[
-    {id:"overview",title:"এক নজরে",subtitle:"Bot-এর অবস্থা, সর্বশেষ cycle এবং account-এর মূল হিসাব"},
-    {id:"trading",title:"ট্রেডিং ও পোর্টফোলিও",subtitle:"খোলা coin, Paper BUY/SELL, লাভ-ক্ষতি এবং strategy"},
-    {id:"decisions",title:"কেন trade হলো বা হলো না",subtitle:"প্রতিটি coin-এর AI review, Python check ও আটকে যাওয়ার কারণ"},
-    {id:"research",title:"যে কয়েনগুলো কেনা হয়নি",subtitle:"পরে দাম বাড়ল নাকি কমল—সেই হিসাব"},
-    {id:"system",title:"সিস্টেম ও সহায়িকা",subtitle:"AI provider fallback এবং dashboard-এর সহজ ব্যাখ্যা"}
+    {id:"overview",title:"at this stageDetails Details",subtitle:"Bot-at this stageDetails Details, Details cycle at this stageDetails account-at this stageDetails Details Details"},
+    {id:"trading",title:"Trading Details Details",subtitle:"Details coin, Paper BUY/SELL, Details-Details at this stageDetails strategy"},
+    {id:"decisions",title:"Trade Decisions",subtitle:"Details coin-at this stageDetails AI review, Python check Details Details Details Details"},
+    {id:"research",title:"Details CoinDetails Details Not completed",subtitle:"later Details Details Details LowDetails—Details Details"},
+    {id:"system",title:"System Details Details",subtitle:"AI provider fallback at this stageDetails dashboard-at this stageDetails Details Details"}
   ];
   const views={};
   for(const item of definitions){
@@ -1655,7 +1691,7 @@ function setupDashboardCategories(){
       {label:"Coin-wise Decisions",detail:"AI, Python & risk gates",icon:"⌕",category:"decisions",target:"decisions"}
     ]},
     {title:"RESEARCH",items:[
-      {label:"পরে দাম কী হয়েছিল?",detail:"না কেনা কয়েনের পরের হিসাব",icon:"◌",category:"research",target:"research"}
+      {label:"later Details Details Details?",detail:"Details Details CoinDetails laterDetails Details",icon:"◌",category:"research",target:"research"}
     ]},
     {title:"SYSTEM",items:[
       {label:"AI Providers",detail:"Primary & fallback sequence",icon:"✧",category:"system",target:"flowGemini"},
@@ -1784,13 +1820,13 @@ async function restoreSession(){
     passwordSetupRequired=!!authStatus.setup_required;
     setAuthUI(false);
     await request("activity?limit=1");
-    connected=true;setAuthUI(true);setConnection("Login সক্রিয়","good");
+    connected=true;setAuthUI(true);setConnection("Login Active","good");
     await refreshDashboard();
     if(timer)clearInterval(timer);
     timer=setInterval(refreshDashboard,30000);
   }catch(error){
     connected=false;setAuthUI(false);
-    setConnection(error.status===401?"Login প্রয়োজন":"Dashboard unavailable",error.status===401?"neutral":"warn");
+    setConnection(error.status===401?"Login Required":"Dashboard unavailable",error.status===401?"neutral":"warn");
   }
 }
 $("connectBtn").addEventListener("click",connect);
