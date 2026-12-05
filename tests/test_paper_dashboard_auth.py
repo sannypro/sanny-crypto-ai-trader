@@ -4,6 +4,7 @@ import pytest
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from sanny_crypto.api.paper import _ensure_dashboard_credentials, router
@@ -23,19 +24,33 @@ class FakePaperRepository:
 def make_client():
     app = FastAPI()
     repository = FakePaperRepository()
-    app.state.settings = SimpleNamespace(default_timezone="Asia/Tokyo")
+    app.state.settings = SimpleNamespace(
+        default_timezone="Asia/Tokyo",
+        paper_dashboard_setup_token=SecretStr("test-setup-token-which-is-long-enough-123456"),
+    )
     app.state.paper_ledger_repository = repository
     app.include_router(router, prefix="/api/v1")
     return TestClient(app, base_url="https://testserver")
 
 
-def create_password(client, password="a-long-test-dashboard-password"):
-    return client.post("/api/v1/paper/auth/setup", json={"password": password})
+def create_password(client, password="a-long-test-dashboard-password", token="test-setup-token-which-is-long-enough-123456"):
+    return client.post(
+        "/api/v1/paper/auth/setup",
+        json={"password": password},
+        headers={"X-Dashboard-Setup-Token": token},
+    )
 
 
-def test_first_time_setup_creates_password_and_secure_session():
+def test_first_time_setup_requires_separate_bootstrap_token():
     client = make_client()
     assert client.get("/api/v1/paper/auth/status").json() == {"setup_required": True}
+    missing = client.post(
+        "/api/v1/paper/auth/setup",
+        json={"password": "a-long-test-dashboard-password"},
+    )
+    assert missing.status_code == 403
+    wrong = create_password(client, token="wrong-token")
+    assert wrong.status_code == 403
     setup = create_password(client)
     assert setup.status_code == 200
     assert setup.json() == {"authenticated": True, "password_created": True}
