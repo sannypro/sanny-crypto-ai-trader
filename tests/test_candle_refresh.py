@@ -4,7 +4,10 @@ from decimal import Decimal
 import pytest
 
 from sanny_crypto.exchange.bitbank.models import Candle
-from sanny_crypto.market_data.candle_refresh import refresh_recent_candles
+from sanny_crypto.market_data.candle_refresh import (
+    refresh_recent_candles,
+    run_candle_refresh_worker,
+)
 from sanny_crypto.market_data.models import IngestSummary
 
 
@@ -127,6 +130,41 @@ async def test_refresh_prioritizes_configured_pairs_and_bounds_pair_concurrency(
     assert 1 < max_active <= 2
     assert result["requests"] == 15
     assert result["failures"] == 0
+
+
+
+@pytest.mark.asyncio
+async def test_refresh_worker_forwards_priority_and_concurrency_settings(monkeypatch):
+    import sanny_crypto.market_data.candle_refresh as module
+
+    stop_event = asyncio.Event()
+    captured = {}
+
+    async def fake_refresh(client, processor, pairs, **kwargs):
+        captured.update(kwargs)
+        stop_event.set()
+        return {
+            "requests": 0,
+            "candles_received": 0,
+            "candles_selected": 0,
+            "accepted": 0,
+            "duplicates": 0,
+            "failures": 0,
+        }
+
+    monkeypatch.setattr(module, "refresh_recent_candles", fake_refresh)
+    await run_candle_refresh_worker(
+        object(),
+        object(),
+        ["btc_jpy", "eth_jpy"],
+        stop_event=stop_event,
+        interval_seconds=30,
+        priority_pairs=["eth_jpy", "btc_jpy"],
+        pair_concurrency=3,
+    )
+
+    assert captured["priority_pairs"] == ["eth_jpy", "btc_jpy"]
+    assert captured["pair_concurrency"] == 3
 
 
 @pytest.mark.asyncio
