@@ -5,9 +5,8 @@ import json
 import os
 import re
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 from sqlalchemy.engine import make_url
 
@@ -97,14 +96,59 @@ async def run_resumable_backfill_tasks(
             "tasks_skipped_completed": 0,
         })
 
-    # Inspect all checkpoints in one database round-trip. A full universe can
-    # create hundreds of pair/date/timeframe tasks; querying each key separately
-    # adds avoidable latency before the bounded 18-task execution budget begins.
+    # Prepare the full bounded task list before querying persisted candle coverage.
     task_specs = []
     for index, (raw_pair, task_date, interval) in enumerate(tasks):
         pair = raw_pair.lower()
         job_name = backfill_task_job_name(pair, task_date, interval)
         task_specs.append((index, pair, task_date, interval, job_name))
+
+    data_repository = getattr(market_data_processor, "repository", None)
+    batch_counter = getattr(
+        data_repository, "count_candle_events_by_utc_day", None
+    )
+    single_counter = getattr(
+        data_repository, "count_candle_events_for_range", None
+    )
+    persisted_counts_by_day = None
+    if task_specs and callable(batch_counter):
+        first_day = min(item[2] for item in task_specs)
+        last_day = max(item[2] for item in task_specs)
+        range_start = datetime.combine(
+            first_day, datetime.min.time(), tzinfo=timezone.utc
+        )
+        range_end = datetime.combine(
+            last_day + timedelta(days=1),
+            datetime.min.time(),
+            tzinfo=timezone.utc,
+        )
+        persisted_counts_by_day = await batch_counter(
+            pairs=sorted({item[1] for item in task_specs}),
+            start_timestamp_ms=int(range_start.timestamp() * 1000),
+            end_timestamp_ms=int(range_end.timestamp() * 1000),
+        )
+
+    async def persisted_count_for_task(pair: str, task_date, interval: str) -> int | None:
+        if persisted_counts_by_day is not None:
+            utc_day_bucket = (task_date - date(1970, 1, 1)).days
+            return persisted_counts_by_day.get((pair, interval, utc_day_bucket), 0)
+        if not callable(single_counter):
+            return None
+        day_start = datetime.combine(
+            task_date, datetime.min.time(), tzinfo=timezone.utc
+        )
+        start_ms = int(day_start.timestamp() * 1000)
+        end_ms = start_ms + 24 * 60 * 60 * 1000
+        return await single_counter(
+            pair=pair,
+            interval=interval,
+            start_timestamp_ms=start_ms,
+            end_timestamp_ms=end_ms,
+        )
+
+    # Inspect all checkpoints in one database round-trip. A full universe can
+    # create hundreds of pair/date/timeframe tasks; querying each key separately
+    # adds avoidable latency before the bounded 18-task execution budget begins.
     existing_by_name = await repository.get_scheduler_job_statuses(
         job_names=[item[4] for item in task_specs]
     )
@@ -117,9 +161,16 @@ async def run_resumable_backfill_tasks(
         stats = pair_stats(pair)
         existing = existing_by_name.get(job_name)
         if existing and existing.get("last_state") == "completed":
-            aggregate["tasks_skipped_completed"] += 1
-            stats["tasks_skipped_completed"] += 1
-            continue
+            # A historical task is only truly complete when its candles still exist in
+            # persistent storage. Older runners could mark duplicate-only responses
+            # complete even when the requested date/timeframe was never written.
+            persisted_count = await persisted_count_for_task(
+                pair, task_date, interval
+            )
+            if persisted_count is None or persisted_count > 0:
+                aggregate["tasks_skipped_completed"] += 1
+                stats["tasks_skipped_completed"] += 1
+                continue
 
         last_started_at_ms = (
             int(existing.get("last_started_at_ms") or 0)
@@ -147,6 +198,7 @@ async def run_resumable_backfill_tasks(
             break
 
         claimed_at_ms = now_ms + aggregate["tasks_attempted"] * 1_000
+        persisted_count = None
         claimed = await repository.claim_scheduler_job(
             job_name=job_name,
             now_ms=claimed_at_ms,
@@ -183,20 +235,65 @@ async def run_resumable_backfill_tasks(
                 accepted = ingest.accepted
                 duplicates = ingest.duplicates
                 rejected = ingest.stale + ingest.out_of_order + ingest.future_timestamp
-                task_state = "completed" if rejected == 0 else "partial"
+                received = len(candles)
+
+                utc_day_start = datetime.combine(
+                    task_date, datetime.min.time(), tzinfo=timezone.utc
+                )
+                start_ms = int(utc_day_start.timestamp() * 1000)
+                end_ms = start_ms + 24 * 60 * 60 * 1000
+                candle_timestamps = []
+                date_scope_matches = True
+                for candle in candles:
+                    value = candle.get("timestamp") if isinstance(candle, dict) else getattr(candle, "timestamp", None)
+                    candle_pair = candle.get("pair") if isinstance(candle, dict) else getattr(candle, "pair", None)
+                    candle_interval = candle.get("interval") if isinstance(candle, dict) else getattr(candle, "interval", None)
+                    try:
+                        timestamp_ms = int(value)
+                    except (TypeError, ValueError):
+                        date_scope_matches = False
+                        continue
+                    candle_timestamps.append(timestamp_ms)
+                    if (
+                        str(candle_pair).lower() != pair
+                        or candle_interval != interval
+                        or not start_ms <= timestamp_ms < end_ms
+                    ):
+                        date_scope_matches = False
+
+                unique_received = len(set(candle_timestamps))
+                if unique_received != len(candles):
+                    date_scope_matches = False
+
+                persisted_count = await persisted_count_for_task(
+                    pair, task_date, interval
+                )
+                persistence_matches = (
+                    persisted_count is None
+                    or persisted_count >= unique_received
+                )
+                if rejected:
+                    task_error = f"{rejected} candle quality rejections"
+                elif not date_scope_matches:
+                    task_error = "Bitbank candle response did not match the requested UTC date/timeframe."
+                elif not persistence_matches:
+                    task_error = (
+                        f"Persisted candle coverage shortfall: "
+                        f"{persisted_count} of {unique_received} requested candles."
+                    )
+                else:
+                    task_error = None
+
+                task_state = "completed" if task_error is None else "partial"
                 await repository.complete_scheduler_job(
                     job_name=job_name,
                     now_ms=claimed_at_ms + 1,
                     success=task_state == "completed",
                     state=task_state,
-                    error=(
-                        f"{rejected} candle quality rejections"
-                        if rejected else None
-                    ),
+                    error=task_error,
                 )
                 aggregate[f"tasks_{task_state}"] += 1
                 stats[f"tasks_{task_state}"] += 1
-                received = len(candles)
         except Exception as exc:
             await repository.complete_scheduler_job(
                 job_name=job_name,
@@ -220,6 +317,7 @@ async def run_resumable_backfill_tasks(
             "accepted": accepted,
             "duplicates": duplicates,
             "rejected": rejected,
+            "persisted": persisted_count,
         }), flush=True)
 
     return aggregate
@@ -283,9 +381,11 @@ def _validate_runtime(settings) -> None:
 
 async def _refresh_market_data(application, *, now_ms: int) -> dict:
     settings = application.state.settings
-    zone = ZoneInfo(settings.default_timezone)
-    local_now = datetime.fromtimestamp(now_ms / 1000, zone)
-    today = local_now.date()
+    # Bitbank's candlestick date segment is UTC-keyed. Use UTC for both the
+    # current-day refresh and the completed-day backfill plan; JST remains the
+    # display/risk timezone elsewhere in the application.
+    utc_now = datetime.fromtimestamp(now_ms / 1000, timezone.utc)
+    today = utc_now.date()
     today_text = today.strftime("%Y%m%d")
 
     pairs, statuses, tickers = await asyncio.gather(

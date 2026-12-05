@@ -604,3 +604,26 @@ async def test_auto_entry_fails_closed_when_scanner_does_not_return_full_catalog
     assert gemini.calls == []
     assert selection.calls == []
     assert execution.requests == []
+
+
+
+@pytest.mark.asyncio
+async def test_successful_gemini_fallback_diagnostic_is_attached_to_pair_assessment():
+    service, gemini, selection, execution, market = make_service()
+    gemini.model = "gemini-3.8-flash"
+    gemini.last_provider_errors = [{
+        "provider": "gemini",
+        "model": "gemini-3.8-flash",
+        "error_type": "ServerError",
+        "http_status_code": 503,
+    }]
+
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "filled"
+    assessment = result.gemini_assessments[0]
+    assert assessment["model_used"] == "gemini-test-model"
+    assert assessment["fallback_used"] is False
+    assert assessment["primary_error_type"] == "ServerError"
+    assert assessment["primary_http_status_code"] == 503
+    assert execution.requests

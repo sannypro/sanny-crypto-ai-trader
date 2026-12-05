@@ -24,3 +24,17 @@ The existing 18-task budget per run is unchanged. Each task remains one pair, on
 A regression test checks that scanner-ranked pairs receive a sequence interleaving dates and all three timeframes. Existing tests continue to verify that completed tasks are skipped, retryable failures recover and never-attempted work is not starved. CI must pass before release.
 
 This change improves how quickly complete research evidence is gathered for early-ranked markets; it does not guarantee that any strategy will qualify or become profitable.
+
+
+## Phase 6.20 verification hardening
+
+A later production verification found that a task could be marked `completed` after a duplicate-only ingest even when the requested pair/timeframe/day had no corresponding persisted candles. The resumable worker now:
+
+- Validates every returned candle belongs to the exact pair, timeframe and requested UTC calendar day.
+- Rejects duplicate timestamps within one API response.
+- Checks the event store for the persisted unique candle timestamps before marking a task complete.
+- Reopens legacy `completed` checkpoints when the requested UTC day has no persisted candle coverage.
+- Uses UTC, matching Bitbank's candle-date endpoint, for current-day refresh and historical task planning.
+- Keeps the existing 18-task execution budget, retry interval, nine-day lookback, scanner ordering and all selector readiness thresholds.
+
+A completed checkpoint is still not equivalent to pair readiness: the walk-forward gate independently enforces 9,600 closed 1m, 1,920 closed 5m and 640 closed 15m candles, data continuity, OHLC validity, freshness and timeframe overlap.

@@ -148,6 +148,7 @@ class GeminiMarketInterpreter:
         self.client_factory = client_factory
         self.last_model_used: str | None = None
         self.last_fallback_used = False
+        self.last_provider_errors: list[dict[str, Any]] = []
 
     def _secret(self) -> str | None:
         if self.api_key is None:
@@ -171,6 +172,19 @@ class GeminiMarketInterpreter:
         if not self.fallback_model or self.fallback_model == self.model:
             raise _wrap_provider_error(message, primary_error) from primary_error
 
+        primary_type, primary_status = _provider_error_metadata(primary_error)
+        if isinstance(primary_error, GeminiInterpretationError):
+            primary_type = primary_error.provider_error_type or primary_type
+            primary_status = primary_error.http_status_code or primary_status
+        primary_diagnostic = {
+            "provider": "gemini",
+            "model": self.model[:80],
+            "error_type": str(primary_type)[:80],
+        }
+        if primary_status is not None:
+            primary_diagnostic["http_status_code"] = primary_status
+        self.last_provider_errors = [primary_diagnostic]
+
         fallback = GeminiMarketInterpreter(
             self.api_key,
             model=self.fallback_model,
@@ -182,11 +196,19 @@ class GeminiMarketInterpreter:
         except GeminiNotConfiguredError:
             raise
         except Exception as fallback_error:
+            fallback_type, fallback_status = _provider_error_metadata(fallback_error)
             if isinstance(fallback_error, GeminiInterpretationError):
-                primary_type, primary_status = _provider_error_metadata(primary_error)
-                if isinstance(primary_error, GeminiInterpretationError):
-                    primary_type = primary_error.provider_error_type or primary_type
-                    primary_status = primary_error.http_status_code or primary_status
+                fallback_type = fallback_error.provider_error_type or fallback_type
+                fallback_status = fallback_error.http_status_code or fallback_status
+            fallback_diagnostic = {
+                "provider": "gemini",
+                "model": self.fallback_model[:80],
+                "error_type": str(fallback_type)[:80],
+            }
+            if fallback_status is not None:
+                fallback_diagnostic["http_status_code"] = fallback_status
+            self.last_provider_errors = [primary_diagnostic, fallback_diagnostic]
+            if isinstance(fallback_error, GeminiInterpretationError):
                 fallback_error.primary_model = self.model
                 fallback_error.primary_provider_error_type = primary_type
                 fallback_error.primary_http_status_code = primary_status
@@ -204,6 +226,7 @@ class GeminiMarketInterpreter:
     async def interpret(
         self, analysis: MarketIntelligenceResponse
     ) -> GeminiMarketInterpretation:
+        self.last_provider_errors = []
         secret = self._secret()
         if not secret:
             raise GeminiNotConfiguredError("GEMINI_API_KEY is not configured.")
@@ -274,6 +297,7 @@ class GeminiMarketInterpreter:
         self, market_snapshot: dict[str, Any]
     ) -> GeminiPrimaryMarketAnalysis:
         """Run Gemini as the first-stage analyst on a bounded raw market snapshot."""
+        self.last_provider_errors = []
         secret = self._secret()
         if not secret:
             raise GeminiNotConfiguredError("GEMINI_API_KEY is not configured.")
