@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from decimal import Decimal
 
 from sanny_crypto.paper.models import PaperAutoEntryCycleResponse, PaperEntryRequest
 
@@ -28,6 +29,9 @@ class PaperAutoEntryService:
         entry_interval_seconds: int = 3600,
         enabled: bool = True,
         audit_repository=None,
+        shadow_fee_bps_per_side: Decimal = Decimal('12'),
+        shadow_slippage_bps_per_side: Decimal = Decimal('5'),
+        shadow_spread_cost_bps: Decimal = Decimal('10'),
     ) -> None:
         if not 1 <= max_pairs <= 200:
             raise ValueError("Autonomous selector research capacity must be between one and 200 pairs.")
@@ -48,7 +52,50 @@ class PaperAutoEntryService:
         self.entry_interval_seconds = entry_interval_seconds
         self.enabled = enabled
         self.audit_repository = audit_repository
+        self.shadow_fee_bps_per_side = Decimal(shadow_fee_bps_per_side)
+        self.shadow_slippage_bps_per_side = Decimal(shadow_slippage_bps_per_side)
+        self.shadow_spread_cost_bps = Decimal(shadow_spread_cost_bps)
         self.last_audit_error: str | None = None
+
+    def _append_shadow_candidate(
+        self,
+        target: list[dict],
+        *,
+        pair: str,
+        ticker,
+        now_ms: int,
+        blocked_stage: str,
+        rejection_reasons: list[str],
+        strategy: str | None = None,
+    ) -> None:
+        """Record a priceable rejected candidate; never infer candidates from missing data."""
+        price = getattr(ticker, "sell", None)
+        source = "best_ask"
+        try:
+            entry_price = Decimal(str(price))
+        except (InvalidOperation, TypeError, ValueError):
+            entry_price = Decimal("0")
+        if not entry_price.is_finite() or entry_price <= 0:
+            source = "last"
+            try:
+                entry_price = Decimal(str(getattr(ticker, "last", "0")))
+            except (InvalidOperation, TypeError, ValueError):
+                return
+        if not entry_price.is_finite() or entry_price <= 0:
+            return
+        target.append({
+            "pair": pair,
+            "strategy": strategy,
+            "blocked_stage": blocked_stage,
+            "rejection_reasons": [str(value)[:200] for value in rejection_reasons[:20]],
+            "entry_price_jpy": str(entry_price),
+            "entry_price_source": source,
+            "generated_at_ms": int(now_ms),
+            "fee_bps_per_side": str(self.shadow_fee_bps_per_side),
+            "slippage_bps_per_side": str(self.shadow_slippage_bps_per_side),
+            "spread_cost_bps": str(self.shadow_spread_cost_bps),
+            "reference_notional_jpy": "10000",
+        })
 
     @staticmethod
     def _candle_payload(candle) -> dict:
@@ -267,6 +314,7 @@ class PaperAutoEntryService:
         python_approved_pairs = []
         python_approved_strategies = {}
         rejections = []
+        shadow_candidates = []
 
         # Stage 1: Gemini sees the bounded raw snapshot before Python strategy analysis.
         for item in eligible:
@@ -353,6 +401,14 @@ class PaperAutoEntryService:
                     if isinstance(status, int) and 100 <= status <= 599:
                         provider_part += f"_http_{status}"
                     failure_parts.append(provider_part)
+                self._append_shadow_candidate(
+                    shadow_candidates,
+                    pair=pair,
+                    ticker=ticker,
+                    now_ms=now_ms,
+                    blocked_stage="provider",
+                    rejection_reasons=[":".join(failure_parts)],
+                )
                 return PaperAutoEntryCycleResponse(
                     state="no_trade",
                     generated_at_ms=now_ms,
@@ -361,6 +417,7 @@ class PaperAutoEntryService:
                     analysis_order="gemini_then_python",
                     gemini_assessments=gemini_assessments,
                     python_validations=python_validations,
+                    shadow_candidates=shadow_candidates,
                     rejection_reasons=[":".join(failure_parts)],
                 )
 
@@ -402,7 +459,16 @@ class PaperAutoEntryService:
                 not self._gemini_allows_python_review(gemini_result)
                 or snapshot["order_book"].get("state") != "available"
             ):
-                rejections.append(f"gemini_market_context_not_suitable_for_long_spot:{pair}")
+                reason = f"gemini_market_context_not_suitable_for_long_spot:{pair}"
+                rejections.append(reason)
+                self._append_shadow_candidate(
+                    shadow_candidates,
+                    pair=pair,
+                    ticker=ticker,
+                    now_ms=now_ms,
+                    blocked_stage="gemini",
+                    rejection_reasons=[reason],
+                )
                 continue
 
             # Stage 2: Python independently recomputes multi-timeframe indicators and strategy rules.
@@ -417,7 +483,16 @@ class PaperAutoEntryService:
                     "error_type": type(exc).__name__,
                     "passing_strategies": [],
                 })
-                rejections.append(f"python_strategy_analysis_failed:{pair}")
+                reason = f"python_strategy_analysis_failed:{pair}"
+                rejections.append(reason)
+                self._append_shadow_candidate(
+                    shadow_candidates,
+                    pair=pair,
+                    ticker=ticker,
+                    now_ms=now_ms,
+                    blocked_stage="python",
+                    rejection_reasons=[reason],
+                )
                 continue
 
             passing = [
@@ -442,7 +517,18 @@ class PaperAutoEntryService:
                 python_approved_pairs.append(pair)
                 python_approved_strategies[pair] = set(passing)
             else:
-                rejections.append(f"python_strategy_validation_failed:{pair}")
+                reason = f"python_strategy_validation_failed:{pair}"
+                rejections.append(reason)
+                self._append_shadow_candidate(
+                    shadow_candidates,
+                    pair=pair,
+                    ticker=ticker,
+                    now_ms=now_ms,
+                    blocked_stage="python",
+                    rejection_reasons=(
+                        python_validations[-1]["rejection_reasons"] or [reason]
+                    ),
+                )
 
         if not python_approved_pairs:
             return PaperAutoEntryCycleResponse(
@@ -453,6 +539,7 @@ class PaperAutoEntryService:
                 analysis_order="gemini_then_python",
                 gemini_assessments=gemini_assessments,
                 python_validations=python_validations,
+                shadow_candidates=shadow_candidates,
                 rejection_reasons=rejections or ["no_pair_passed_gemini_and_python_analysis"],
             )
 
@@ -483,6 +570,20 @@ class PaperAutoEntryService:
             and selected_strategy in python_approved_strategies[selected_pair]
         )
         if not selection_is_approved:
+            for approved_pair in python_approved_pairs:
+                approved_ticker = ticker_by_pair.get(approved_pair.lower())
+                for approved_strategy in sorted(python_approved_strategies[approved_pair]):
+                    self._append_shadow_candidate(
+                        shadow_candidates,
+                        pair=approved_pair,
+                        ticker=approved_ticker,
+                        now_ms=now_ms,
+                        blocked_stage="walk_forward",
+                        rejection_reasons=[
+                            "walk_forward_selector_recommended_no_trade_or_strategy_not_selected"
+                        ],
+                        strategy=approved_strategy,
+                    )
             return PaperAutoEntryCycleResponse(
                 state="no_trade",
                 generated_at_ms=now_ms,
@@ -492,10 +593,26 @@ class PaperAutoEntryService:
                 analysis_order="gemini_then_python",
                 gemini_assessments=gemini_assessments,
                 python_validations=python_validations,
+                shadow_candidates=shadow_candidates,
                 rejection_reasons=rejections + [
                     "walk_forward_selector_recommended_no_trade_or_strategy_not_python_approved"
                 ],
             )
+
+        for approved_pair in python_approved_pairs:
+            if approved_pair == selected_pair:
+                continue
+            approved_ticker = ticker_by_pair.get(approved_pair.lower())
+            for approved_strategy in sorted(python_approved_strategies[approved_pair]):
+                self._append_shadow_candidate(
+                    shadow_candidates,
+                    pair=approved_pair,
+                    ticker=approved_ticker,
+                    now_ms=now_ms,
+                    blocked_stage="walk_forward",
+                    rejection_reasons=["walk_forward_selected_another_pair_or_strategy"],
+                    strategy=approved_strategy,
+                )
 
         interval_ms = self.entry_interval_seconds * 1000
         cycle_bucket = now_ms // interval_ms
@@ -510,6 +627,16 @@ class PaperAutoEntryService:
             ),
             now_ms=now_ms,
         )
+        if execution.state == "blocked":
+            self._append_shadow_candidate(
+                shadow_candidates,
+                pair=selected_pair,
+                ticker=ticker_by_pair.get(selected_pair.lower()),
+                now_ms=now_ms,
+                blocked_stage="execution",
+                rejection_reasons=execution.rejection_reasons,
+                strategy=selected_strategy,
+            )
         if execution.state == "filled":
             state = "filled"
         elif execution.state == "already_processed":
@@ -528,5 +655,6 @@ class PaperAutoEntryService:
             analysis_order="gemini_then_python",
             gemini_assessments=gemini_assessments,
             python_validations=python_validations,
+            shadow_candidates=shadow_candidates,
             rejection_reasons=rejections + execution.rejection_reasons,
         )
