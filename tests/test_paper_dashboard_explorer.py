@@ -69,4 +69,6 @@ def test_paper_dashboard_maps_market_data_blockers_back_to_the_correct_pair():
     assert 'pairBelongsToReason' not in dashboard
     assert "pairFromReason(reason)" in dashboard
     assert "Market data pending · AI review হয়নি" in dashboard
+    assert "AI analysis হয়নি / data pending" in dashboard
+    assert 'r.type==="pair"&&!r.hasAI' in dashboard
     assert "তাদের নাম সংরক্ষিত হয়নি" not in dashboard
