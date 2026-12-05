@@ -403,7 +403,7 @@ async def test_manual_run_now_bypasses_hourly_cadence_but_has_persistent_cooldow
         )
         assert job["last_state"] == "no_trade"
 
-        with pytest.raises(RuntimeError, match="Another scheduler pass"):
+        with pytest.raises(RuntimeError, match="cooldown"):
             await scheduler.run_auto_entry_now()
         assert auto_entry.calls == 1
     finally:
