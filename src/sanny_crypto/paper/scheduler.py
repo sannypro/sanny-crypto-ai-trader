@@ -115,7 +115,7 @@ class PaperPositionScheduler:
         due = await self.paper_ledger_repository.claim_scheduler_job(
             job_name="autonomous-paper-entry",
             now_ms=now_ms,
-            interval_ms=(600_000 if force_auto_entry else self.auto_entry_interval_seconds * 1000),
+            interval_ms=(120_000 if force_auto_entry else self.auto_entry_interval_seconds * 1000),
             # The shared worker lease prevents concurrent active scheduler passes.
             # Recover a crashed entry cycle well before its normal one-hour cadence.
             stale_timeout_ms=AUTO_ENTRY_STALE_TIMEOUT_MS,
@@ -260,10 +260,10 @@ class PaperPositionScheduler:
         if (
             last_started
             and now_ms >= last_started
-            and now_ms - last_started < 600_000
+            and now_ms - last_started < 120_000
             and job.get("last_state") != "interrupted"
         ):
-            raise RuntimeError("Manual run cooldown active; try again in ten minutes.")
+            raise RuntimeError("Manual run cooldown active; try again in two minutes.")
         self._manual_entry_task = asyncio.create_task(
             self.run_once(force_auto_entry=True),
             name="paper-manual-auto-entry-cycle",
