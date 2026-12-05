@@ -50,11 +50,11 @@ def test_backfill_plan_is_round_robin_and_excludes_today():
     )
 
     assert len(tasks) == 12
-    assert tasks[:4] == [
-        ("btc_jpy", date(2026, 12, 2), "1min"),
-        ("eth_jpy", date(2026, 12, 2), "1min"),
-        ("btc_jpy", date(2026, 12, 3), "1min"),
-        ("eth_jpy", date(2026, 12, 3), "1min"),
+    assert tasks == [
+        (pair, task_date, interval)
+        for pair in ("btc_jpy", "eth_jpy")
+        for task_date in (date(2026, 12, 2), date(2026, 12, 3))
+        for interval in ("1min", "5min", "15min")
     ]
     assert all(task_date < today for _, task_date, _ in tasks)
     assert backfill_task_job_name("btc_jpy", today, "1min") == (
