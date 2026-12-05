@@ -14,7 +14,7 @@ The existing 18-task budget per run is unchanged. Each task remains one pair, on
 
 - Today's closed-candle refresh still runs before historical backfill.
 - Backfill covers the previous nine completed calendar days.
-- The walk-forward selector still requires at least 9,600 closed 1m, 1,800 closed 5m and 600 closed 15m candles, plus continuity, freshness, OHLC and overlap validation.
+- The walk-forward selector still requires at least 9,600 closed 1m, 1,920 closed 5m and 640 closed 15m candles, plus continuity, freshness, OHLC and overlap validation. These counts provide 9,600 minutes of data across each timeframe.
 - No readiness threshold is reduced. A pair with an incomplete timeframe, stale candles or any other selector failure remains NO TRADE.
 - The persisted one-hour entry cadence, Gemini-first context, independent Python validation, microstructure checks, portfolio-risk controls and paper ledger are unchanged.
 - No forced paper order, live order, leverage or exchange private API is introduced. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
