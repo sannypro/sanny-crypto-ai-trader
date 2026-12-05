@@ -14,6 +14,11 @@ def test_default_and_paper_runner_research_capacity_stay_aligned():
     env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
 
     assert settings.paper_auto_entry_max_pairs == 200
+    assert settings.market_data_candle_refresh_pair_concurrency == 1
+    assert settings.market_data_backfill_readiness_concurrency == 1
+    main_source = (ROOT / "src" / "sanny_crypto" / "main.py").read_text(encoding="utf-8")
+    assert "pair_concurrency=settings.market_data_candle_refresh_pair_concurrency" in main_source
+    assert "readiness_concurrency=settings.market_data_backfill_readiness_concurrency" in main_source
     assert 'PAPER_AUTO_ENTRY_MAX_PAIRS: "200"' in workflow
     assert "PAPER_AUTO_ENTRY_MAX_PAIRS=200" in env_example
     assert 'PAPER_AUTO_ENTRY_MAX_PAIRS: "3"' not in workflow
