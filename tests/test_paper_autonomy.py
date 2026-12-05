@@ -691,3 +691,42 @@ async def test_execution_block_creates_shadow_candidate_but_no_paper_fill():
     assert result.shadow_candidates[0]["blocked_stage"] == "execution"
     assert result.shadow_candidates[0]["pair"] == "btc_jpy"
     assert execution.requests
+
+
+@pytest.mark.asyncio
+async def test_walkforward_records_same_pair_strategy_that_was_not_selected():
+    service, _, _, execution, _ = make_service()
+
+    async def research_two_strategies(pair, *, limit, now_ms):
+        return SimpleNamespace(
+            news_guard=SimpleNamespace(state="clear"),
+            candidates=[
+                SimpleNamespace(
+                    strategy="trend_pullback",
+                    state="research_candidate",
+                    rejection_reasons=[],
+                ),
+                SimpleNamespace(
+                    strategy="dip_buying",
+                    state="research_candidate",
+                    rejection_reasons=[],
+                ),
+            ],
+        )
+
+    service.strategy_research_service.research = research_two_strategies
+
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "filled"
+    assert result.selected_pair == "btc_jpy"
+    assert result.selected_strategy == "trend_pullback"
+    assert len(execution.requests) == 1
+    assert len(result.shadow_candidates) == 1
+    alternative = result.shadow_candidates[0]
+    assert alternative["pair"] == "btc_jpy"
+    assert alternative["strategy"] == "dip_buying"
+    assert alternative["blocked_stage"] == "walk_forward"
+    assert alternative["rejection_reasons"] == [
+        "walk_forward_selected_another_strategy_for_same_pair"
+    ]
