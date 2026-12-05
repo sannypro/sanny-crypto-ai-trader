@@ -34,7 +34,7 @@ def test_dashboard_has_professional_categorized_sidebar_navigation():
         'Scheduler Health',
         'Position Timeline',
         'Coin-wise Decisions',
-        'Shadow Outcomes',
+        'পরে দাম কী হয়েছিল?',
         'AI Providers',
         'User Guide',
     ):
