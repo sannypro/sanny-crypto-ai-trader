@@ -72,3 +72,34 @@ def test_paper_dashboard_maps_market_data_blockers_back_to_the_correct_pair():
     assert "AI analysis হয়নি / data pending" in dashboard
     assert 'r.type==="pair"&&!r.hasAI' in dashboard
     assert "তাদের নাম সংরক্ষিত হয়নি" not in dashboard
+
+def test_paper_dashboard_shows_position_manager_activity_without_triggering_actions():
+    dashboard = (
+        Path(__file__).parents[1]
+        / "src"
+        / "sanny_crypto"
+        / "static"
+        / "paper_dashboard.html"
+    ).read_text(encoding="utf-8")
+
+    for element_id in (
+        "positionActivityCount",
+        "positionActivityNote",
+        "positionActivityList",
+    ):
+        assert f'id="{element_id}"' in dashboard
+
+    for feature in (
+        "function renderPositionActivity(scheduler,portfolio)",
+        "scheduler?.last_result",
+        "no_exit_level_triggered",
+        "take_profit_partial",
+        "effective_stop_price_jpy",
+        "remaining_quantity",
+        "renderPositionActivity(sched,port)",
+        "সর্বশেষ cycle-এর snapshot",
+    ):
+        assert feature in dashboard
+
+    assert 'request("manage"' not in dashboard
+    assert 'request("execute"' not in dashboard
