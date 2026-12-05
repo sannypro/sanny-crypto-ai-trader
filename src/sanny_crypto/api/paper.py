@@ -1,5 +1,6 @@
 """Read-only paper account and virtual-ledger inspection endpoints."""
 
+import asyncio
 import hashlib
 import hmac
 import secrets
@@ -26,6 +27,9 @@ router = APIRouter(prefix="/paper", tags=["paper-trading"])
 
 DASHBOARD_SESSION_COOKIE = "paper_dashboard_session"
 DASHBOARD_SESSION_SECONDS = 7 * 24 * 60 * 60
+DASHBOARD_AUTH_FAILURE_LIMIT = 5
+DASHBOARD_AUTH_WINDOW_SECONDS = 15 * 60
+DASHBOARD_AUTH_BLOCK_SECONDS = 15 * 60
 
 
 class DashboardLoginRequest(BaseModel):
@@ -82,6 +86,63 @@ async def _get_dashboard_credential(request: Request):
     return dict(row) if row else None
 
 
+async def _dashboard_auth_is_limited(request: Request) -> int:
+    """Return remaining lockout seconds for this client, or zero when allowed."""
+    state = request.app.state
+    if not hasattr(state, "dashboard_auth_attempts"):
+        state.dashboard_auth_attempts = {}
+        state.dashboard_auth_attempts_lock = asyncio.Lock()
+    client_key = request.client.host if request.client else "unknown"
+    now = time.time()
+    async with state.dashboard_auth_attempts_lock:
+        attempt = state.dashboard_auth_attempts.get(client_key)
+        if not attempt:
+            return 0
+        blocked_until = attempt.get("blocked_until", 0.0)
+        if blocked_until > now:
+            return max(1, int(blocked_until - now))
+        if now - attempt.get("window_started", now) >= DASHBOARD_AUTH_WINDOW_SECONDS:
+            state.dashboard_auth_attempts.pop(client_key, None)
+    return 0
+
+
+async def _record_dashboard_auth_failure(request: Request) -> int:
+    """Record a failed bootstrap/login and return lockout seconds when threshold is reached."""
+    state = request.app.state
+    if not hasattr(state, "dashboard_auth_attempts"):
+        state.dashboard_auth_attempts = {}
+        state.dashboard_auth_attempts_lock = asyncio.Lock()
+    client_key = request.client.host if request.client else "unknown"
+    now = time.time()
+    async with state.dashboard_auth_attempts_lock:
+        attempt = state.dashboard_auth_attempts.get(client_key)
+        if not attempt or now - attempt.get("window_started", now) >= DASHBOARD_AUTH_WINDOW_SECONDS:
+            attempt = {"failures": 0, "window_started": now, "blocked_until": 0.0}
+            state.dashboard_auth_attempts[client_key] = attempt
+        attempt["failures"] += 1
+        if attempt["failures"] >= DASHBOARD_AUTH_FAILURE_LIMIT:
+            attempt["blocked_until"] = now + DASHBOARD_AUTH_BLOCK_SECONDS
+            return DASHBOARD_AUTH_BLOCK_SECONDS
+    return 0
+
+
+async def _clear_dashboard_auth_failures(request: Request) -> None:
+    state = request.app.state
+    if not hasattr(state, "dashboard_auth_attempts"):
+        return
+    client_key = request.client.host if request.client else "unknown"
+    async with state.dashboard_auth_attempts_lock:
+        state.dashboard_auth_attempts.pop(client_key, None)
+
+
+def _raise_dashboard_auth_rate_limit(retry_after: int) -> None:
+    raise HTTPException(
+        status_code=429,
+        detail="Too many dashboard authentication attempts. Try again later.",
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
 def _password_digest(password: str, salt_hex: str) -> str:
     return hashlib.pbkdf2_hmac(
         "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), 310_000
@@ -128,6 +189,9 @@ async def setup_dashboard_password(
 ) -> dict[str, bool]:
     # Bootstrap is intentionally separate from the dashboard password. Without this
     # one-time deployment secret, the first visitor could claim an uninitialized dashboard.
+    retry_after = await _dashboard_auth_is_limited(request)
+    if retry_after:
+        _raise_dashboard_auth_rate_limit(retry_after)
     credential = await _get_dashboard_credential(request)
     if credential is not None:
         raise HTTPException(status_code=409, detail="Dashboard password is already set.")
@@ -136,6 +200,9 @@ async def setup_dashboard_password(
         configured_token.get_secret_value() if configured_token is not None else ""
     )
     if len(expected_token) < 32 or not secrets.compare_digest(setup_token, expected_token):
+        retry_after = await _record_dashboard_auth_failure(request)
+        if retry_after:
+            _raise_dashboard_auth_rate_limit(retry_after)
         raise HTTPException(status_code=403, detail="Valid dashboard setup token required.")
     salt = secrets.token_bytes(24).hex()
     digest = _password_digest(payload.password, salt)
@@ -149,6 +216,7 @@ async def setup_dashboard_password(
             """), {"salt": salt, "digest": digest, "updated": int(time.time() * 1000)})
     except IntegrityError as exc:
         raise HTTPException(status_code=409, detail="Dashboard password is already set.") from exc
+    await _clear_dashboard_auth_failures(request)
     expires_at = int(time.time()) + DASHBOARD_SESSION_SECONDS
     signature = _dashboard_session_signature(digest, expires_at)
     response.set_cookie(
@@ -163,12 +231,19 @@ async def setup_dashboard_password(
 async def login_dashboard(
     request: Request, payload: DashboardLoginRequest, response: Response
 ) -> dict[str, bool]:
+    retry_after = await _dashboard_auth_is_limited(request)
+    if retry_after:
+        _raise_dashboard_auth_rate_limit(retry_after)
     credential = await _get_dashboard_credential(request)
     if credential is None:
         raise HTTPException(status_code=409, detail="Create a dashboard password first.")
     supplied = _password_digest(payload.password, credential["password_salt"])
     if not secrets.compare_digest(supplied, credential["password_hash"]):
+        retry_after = await _record_dashboard_auth_failure(request)
+        if retry_after:
+            _raise_dashboard_auth_rate_limit(retry_after)
         raise HTTPException(status_code=401, detail="Incorrect dashboard password.")
+    await _clear_dashboard_auth_failures(request)
     expires_at = int(time.time()) + DASHBOARD_SESSION_SECONDS
     signature = _dashboard_session_signature(credential["password_hash"], expires_at)
     response.set_cookie(
