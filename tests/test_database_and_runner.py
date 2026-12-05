@@ -13,7 +13,7 @@ async def test_supabase_postgres_uri_is_normalized_for_asyncpg_and_ssl():
     try:
         assert engine.sync_engine.url.drivername == "postgresql+asyncpg"
         assert "sslmode" not in engine.sync_engine.url.query
-        assert engine.pool.size() == 3
+        assert engine.pool.size() == 2
         assert engine.pool._max_overflow == 0
         assert engine.pool._timeout == 15
     finally:
