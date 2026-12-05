@@ -864,7 +864,7 @@ class SQLAlchemyPaperLedgerRepository:
         audit_id = uuid4().hex
 
         gemini_items = []
-        for item in response.gemini_assessments[:3]:
+        for item in response.gemini_assessments[:200]:
             if not isinstance(item, dict):
                 continue
             allowed = (
@@ -887,7 +887,7 @@ class SQLAlchemyPaperLedgerRepository:
             gemini_items.append(safe_item)
 
         python_items = []
-        for item in response.python_validations[:3]:
+        for item in response.python_validations[:200]:
             if not isinstance(item, dict):
                 continue
             safe_item = {}
@@ -955,7 +955,7 @@ class SQLAlchemyPaperLedgerRepository:
             "gemini_assessments_json": gemini_items,
             "python_validations_json": python_items,
             "rejection_reasons_json": [
-                str(value)[:240] for value in response.rejection_reasons[:100]
+                str(value)[:240] for value in response.rejection_reasons[:400]
             ],
             "execution_summary_json": execution_summary,
         }
