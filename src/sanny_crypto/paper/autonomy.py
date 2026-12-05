@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from sanny_crypto.paper.models import PaperAutoEntryCycleResponse, PaperEntryRequest
 
