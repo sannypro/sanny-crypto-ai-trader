@@ -4,6 +4,7 @@ import asyncio
 import logging
 from decimal import Decimal, InvalidOperation
 
+from sanny_crypto.news.service import NewsRefreshCooldownError
 from sanny_crypto.paper.models import PaperAutoEntryCycleResponse, PaperEntryRequest
 
 LOGGER = logging.getLogger(__name__)
@@ -24,6 +25,7 @@ class PaperAutoEntryService:
         gemini_interpreter,
         backtest_service,
         strategy_research_service,
+        news_intelligence_service=None,
         max_pairs: int = 3,
         candle_limit: int = 12000,
         entry_interval_seconds: int = 3600,
@@ -47,6 +49,7 @@ class PaperAutoEntryService:
         self.gemini_interpreter = gemini_interpreter
         self.backtest_service = backtest_service
         self.strategy_research_service = strategy_research_service
+        self.news_intelligence_service = news_intelligence_service
         self.max_pairs = max_pairs
         self.candle_limit = candle_limit
         self.entry_interval_seconds = entry_interval_seconds
@@ -132,9 +135,11 @@ class PaperAutoEntryService:
 
     @staticmethod
     def _gemini_allows_python_review(analysis) -> bool:
-        # Gemini supplies descriptive context, not a bullish-only entry veto.
-        # Bearish/ranging markets may contain valid range-reversion or dip-buy setups;
-        # deterministic Python research, walk-forward qualification and risk gates decide.
+        # Gemini supplies descriptive context, not a standalone execution veto.
+        # Free-text data_gaps can describe non-critical caveats (for example, no
+        # asset-specific headline). Actual missing order-book data is checked below,
+        # and Python, walk-forward, and portfolio-risk gates remain authoritative.
+        # Bearish/ranging markets may also contain valid reversion or dip-buy setups.
         return (
             analysis.market_bias in {"bullish", "bearish", "neutral"}
             and analysis.trend_state in {"uptrend", "downtrend", "range", "mixed"}
@@ -143,7 +148,6 @@ class PaperAutoEntryService:
             and analysis.liquidity_risk in {"low", "moderate"}
             and analysis.news_risk in {"low", "moderate"}
             and analysis.abstain is False
-            and not analysis.data_gaps
         )
 
     async def _build_market_snapshot(self, pair: str, ticker, *, now_ms: int):
@@ -228,7 +232,24 @@ class PaperAutoEntryService:
         return snapshot
 
     async def run_cycle(self, *, now_ms: int) -> PaperAutoEntryCycleResponse:
-        """Run one decision cycle and persist its bounded, private audit record."""
+        """Refresh news, run one decision cycle, and persist its private audit record."""
+        if self.enabled and self.news_intelligence_service is not None:
+            try:
+                news_result = await self.news_intelligence_service.refresh()
+                if news_result.failed_source_count:
+                    LOGGER.warning(
+                        "Paper-entry news refresh completed with failed_sources=%d",
+                        news_result.failed_source_count,
+                    )
+            except NewsRefreshCooldownError:
+                # Another refresh (for example the scheduled runner) just completed.
+                pass
+            except Exception as exc:
+                # The strategy service still fails closed if stored news is stale.
+                LOGGER.warning(
+                    "Paper-entry news refresh failed (%s)",
+                    type(exc).__name__,
+                )
         response = await self._run_cycle(now_ms=now_ms)
         self.last_audit_error = None
         if self.audit_repository is not None:
