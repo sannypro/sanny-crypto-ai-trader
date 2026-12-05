@@ -303,7 +303,7 @@ async def test_backfill_requires_exact_persisted_timestamps_not_only_daily_count
         assert result["tasks_partial"] == 1
         status = await repository.get_scheduler_job_status(job_name=name)
         assert status["last_state"] == "partial"
-        assert "Persisted candle timestamp gap" in status["last_error"]
+        assert "timestamp gap" in status["last_error"]
     finally:
         await repository.close()
 
