@@ -261,7 +261,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
         <option value="python">Python পর্যন্ত গেছে</option>
         <option value="rejected">Reject / আটকে গেছে</option>
         <option value="selected">Walk-forward নির্বাচিত</option>
-        <option value="not_evaluated">কোনো coin evaluate হয়নি</option>
+        <option value="not_evaluated">AI analysis হয়নি / data pending</option>
       </select>
       <select id="decisionSort" aria-label="Sort decisions"><option value="newest">নতুন আগে</option><option value="oldest">পুরোনো আগে</option></select>
       <button class="btn ghost" id="expandDecisionsBtn" type="button">সব খুলুন</button>
@@ -646,7 +646,7 @@ function renderDecisionExplorer(){
     if(filter==="python"&&!(r.type==="pair"&&r.hasPython))return false;
     if(filter==="rejected"&&!(r.type==="cycle"||r.blocked))return false;
     if(filter==="selected"&&!(r.type==="pair"&&r.selected))return false;
-    if(filter==="not_evaluated"&&r.type!=="cycle")return false;
+    if(filter==="not_evaluated"&&!(r.type==="cycle"||(r.type==="pair"&&!r.hasAI)))return false;
     return true;
   });
   filtered.sort((a,b)=>sort==="oldest"?a.timestamp-b.timestamp:b.timestamp-a.timestamp);
