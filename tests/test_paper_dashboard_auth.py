@@ -141,3 +141,37 @@ async def test_postgres_dashboard_credentials_are_private_and_initialized_once()
     assert "revoke all privileges on table public.paper_dashboard_credentials" in sql
     assert "from anon, authenticated, public" in sql
     assert engine.begin_calls == 1
+
+
+def test_dashboard_login_is_rate_limited_after_repeated_failures():
+    client = make_client()
+    assert create_password(client).status_code == 200
+    client.post("/api/v1/paper/auth/logout")
+
+    for _ in range(5):
+        response = client.post(
+            "/api/v1/paper/auth/login",
+            json={"password": "incorrect-dashboard-password"},
+        )
+        assert response.status_code == 401
+
+    blocked = client.post(
+        "/api/v1/paper/auth/login",
+        json={"password": "a-long-test-dashboard-password"},
+    )
+    assert blocked.status_code == 429
+    assert int(blocked.headers["retry-after"]) > 0
+    assert blocked.json()["detail"] == (
+        "Too many dashboard authentication attempts. Try again later."
+    )
+
+
+def test_dashboard_setup_is_rate_limited_after_invalid_bootstrap_tokens():
+    client = make_client()
+    for _ in range(5):
+        response = create_password(client, token="incorrect-bootstrap-token")
+        assert response.status_code == 403
+
+    blocked = create_password(client)
+    assert blocked.status_code == 429
+    assert int(blocked.headers["retry-after"]) > 0
