@@ -189,3 +189,19 @@ async def test_postgres_metadata_initialization_enables_rls_when_missing():
     ]
     assert "ALTER TABLE" in connection.calls[2][1]
     assert "ENABLE ROW LEVEL SECURITY" in connection.calls[2][1]
+
+
+@pytest.mark.asyncio
+async def test_news_repository_can_share_market_database_engine():
+    from sanny_crypto.news.storage import SQLAlchemyNewsRepository
+
+    engine = create_database_engine("sqlite+aiosqlite:///:memory:")
+    news_repository = SQLAlchemyNewsRepository(
+        "sqlite+aiosqlite:///:memory:", engine=engine
+    )
+    try:
+        assert news_repository.engine is engine
+        assert news_repository._owns_engine is False
+    finally:
+        await news_repository.close()
+        await engine.dispose()
