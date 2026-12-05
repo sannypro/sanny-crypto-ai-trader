@@ -1,5 +1,6 @@
 """Central market-data ingestion and quality-control pipeline."""
 
+import asyncio
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Protocol
@@ -44,6 +45,10 @@ class MarketDataProcessor:
         self.repository = repository
         self.quality_gate = quality_gate or DataQualityGate()
         self.candle_aggregator = candle_aggregator or CandleAggregator()
+        # Render's shared PostgreSQL engine uses a small connection pool.
+        # Serialize market-data writes so candle batches cannot starve live
+        # Socket.IO writes, scheduler work, or dashboard reads.
+        self._write_semaphore = asyncio.Semaphore(1)
         self.metrics: Counter[str] = Counter()
 
     async def ingest_event(
@@ -60,7 +65,8 @@ class MarketDataProcessor:
             self.metrics[decision.status] += 1
             return decision.status
 
-        inserted = await self.repository.append_event(event)
+        async with self._write_semaphore:
+            inserted = await self.repository.append_event(event)
         if not inserted:
             self.metrics["duplicate"] += 1
             return "duplicate"
@@ -115,7 +121,8 @@ class MarketDataProcessor:
 
         append_many = getattr(self.repository, "append_events", None)
         if callable(append_many):
-            inserted = await append_many(accepted_events)
+            async with self._write_semaphore:
+                inserted = await append_many(accepted_events)
             duplicates = len(accepted_events) - inserted
             summary.accepted += inserted
             summary.duplicates += duplicates
@@ -125,7 +132,8 @@ class MarketDataProcessor:
 
         # Compatibility fallback for repositories implementing only append_event.
         for event in accepted_events:
-            inserted = await self.repository.append_event(event)
+            async with self._write_semaphore:
+                inserted = await self.repository.append_event(event)
             result = "accepted" if inserted else "duplicate"
             self._add_result(summary, result)
             self.metrics[result] += 1
