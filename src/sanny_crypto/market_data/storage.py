@@ -85,6 +85,32 @@ class SQLAlchemyMarketEventRepository:
             result = await connection.execute(statement, values)
         return max(0, int(result.rowcount or 0))
 
+    async def count_candle_events_for_range(
+        self,
+        *,
+        pair: str,
+        interval: str,
+        start_timestamp_ms: int,
+        end_timestamp_ms: int,
+    ) -> int:
+        """Count persisted unique candle timestamps for one pair/timeframe/range."""
+        if interval not in {"1min", "5min", "15min"}:
+            raise ValueError("Unsupported candle interval.")
+        if start_timestamp_ms < 0 or end_timestamp_ms <= start_timestamp_ms:
+            raise ValueError("Candle timestamp range is invalid.")
+        statement = select(
+            func.count(func.distinct(market_events.c.event_timestamp_ms))
+        ).where(
+            market_events.c.pair == pair.strip().lower(),
+            market_events.c.event_type == "candle",
+            market_events.c.payload["interval"].as_string() == interval,
+            market_events.c.event_timestamp_ms >= start_timestamp_ms,
+            market_events.c.event_timestamp_ms < end_timestamp_ms,
+        )
+        async with self.engine.connect() as connection:
+            result = await connection.scalar(statement)
+        return int(result or 0)
+
     async def list_events(
         self,
         *,
