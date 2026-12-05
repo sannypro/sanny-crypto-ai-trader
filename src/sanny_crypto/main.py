@@ -231,7 +231,14 @@ async def lifespan(application: FastAPI):
         gemini_interpreter=application.state.gemini_market_interpreter,
         backtest_service=application.state.backtest_service,
         strategy_research_service=application.state.strategy_research_service,
-        news_intelligence_service=application.state.news_intelligence_service,
+        # Refresh feeds from the long-running production service. The one-shot
+        # GitHub runner performs its own explicit refresh before scheduler.run_once();
+        # keeping development/test app startup offline avoids unexpected network I/O.
+        news_intelligence_service=(
+            application.state.news_intelligence_service
+            if settings.app_env == "production"
+            else None
+        ),
         max_pairs=settings.paper_auto_entry_max_pairs,
         candle_limit=settings.paper_auto_entry_candle_limit,
         entry_interval_seconds=settings.paper_auto_entry_interval_seconds,
