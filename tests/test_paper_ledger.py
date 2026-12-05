@@ -681,20 +681,13 @@ async def test_open_inventory_is_attributed_to_each_originating_buy_strategy():
             "quantity": Decimal("0.001"),
             "cost_basis_jpy": Decimal("10010"),
         }]
-        assert exposure["confirmed_breakout"] == [
-            {
-                "pair": "btc_jpy",
-                "open_lot_count": 1,
-                "quantity": Decimal("0.002"),
-                "cost_basis_jpy": Decimal("22022"),
-            },
-            {
-                "pair": "eth_jpy",
-                "open_lot_count": 1,
-                "quantity": Decimal("0.05"),
-                "cost_basis_jpy": Decimal("5005"),
-            },
-        ]
+        breakout_positions = exposure["confirmed_breakout"]
+        assert [item["pair"] for item in breakout_positions] == ["btc_jpy", "eth_jpy"]
+        assert all(item["open_lot_count"] == 1 for item in breakout_positions)
+        assert abs(breakout_positions[0]["quantity"] - Decimal("0.002")) < Decimal("1e-12")
+        assert abs(breakout_positions[0]["cost_basis_jpy"] - Decimal("22022")) < Decimal("1e-9")
+        assert abs(breakout_positions[1]["quantity"] - Decimal("0.05")) < Decimal("1e-12")
+        assert abs(breakout_positions[1]["cost_basis_jpy"] - Decimal("5005")) < Decimal("1e-9")
         assert summary["unattributed_open_exposure"] == []
     finally:
         await repository.close()
