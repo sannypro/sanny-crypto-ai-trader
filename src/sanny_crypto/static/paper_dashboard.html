@@ -709,7 +709,7 @@ th{letter-spacing:.75px}
         <option value="python">Reached Python</option>
         <option value="rejected">Rejected / Blocked</option>
         <option value="selected">Walk-forward selected</option>
-        <option value="not_evaluated">Not analyzed / Data pending</option>
+        <option value="not_evaluated">AI analysis not run / data pending</option>
       </select>
       <select id="decisionSort" aria-label="Sort decisions"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select>
       <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="expandDecisionsBtn" type="button">Expand all</button>
@@ -1359,7 +1359,7 @@ function renderDecisionExplorer(){
   setText("decisionTotal",decisionAuditRows.length+" cycles · "+decisionRecords.filter(r=>r.type==="pair").length+" coin records");
   setText("decisionMatchCount",filtered.length+" Unknown");
   if(!filtered.length){
-    $("activityList").innerHTML='<div class="decision-empty">No decisions match this filter. Try changing your search or filters.</div>';
+    $("activityList").innerHTML='<div class="decision-empty">No decisions match this filter. No coins were evaluated in this view. Try changing your search or filters.</div>';
     return;
   }
   $("activityList").innerHTML=filtered.map((r,i)=>r.type==="pair"?renderPairDecision(r.d,r.pair,r.ai,r.py,r.reasons,i):renderCycleDecision(r.d,i)).join("");
