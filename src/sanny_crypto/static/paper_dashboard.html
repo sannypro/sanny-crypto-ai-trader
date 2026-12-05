@@ -494,6 +494,7 @@ input,select{max-width:100%}
 let timer = null;
 let connected = false;
 let refreshing = false;
+let manualRunCooldownUntil = 0;
 const $ = id => document.getElementById(id);
 const fmt = value => value == null || value === "" ? "—" : Number(value).toLocaleString("en-US",{maximumFractionDigits:2});
 const yen = value => value == null || value === "" ? "—" : "¥" + fmt(value);
@@ -545,8 +546,33 @@ async function request(path,options={}){
   return body;
 }
 let passwordSetupRequired=true;
+function updateRunNowControl(){
+  const button=$("runNowBtn");
+  if(!button)return;
+  if(button.dataset.running==="true"){
+    button.disabled=true;
+    button.textContent="⏳ Bot চলছে…";
+    return;
+  }
+  const remaining=Math.max(0,manualRunCooldownUntil-Date.now());
+  if(!connected){
+    button.disabled=true;
+    button.textContent="🔒 Login প্রয়োজন";
+    return;
+  }
+  if(remaining>0){
+    const minutes=Math.ceil(remaining/60000);
+    button.disabled=true;
+    button.textContent="⏱ আবার চালানো যাবে "+minutes+"m পরে";
+    setText("runNowNote","Server cooldown সক্রিয়। "+minutes+" মিনিট পর আবার manual paper cycle চালানো যাবে।");
+    return;
+  }
+  button.disabled=false;
+  button.textContent="▶ এখনই Bot চালাও";
+  setText("runNowNote","৬০ মিনিটের schedule অপেক্ষা না করে একবার Paper trading cycle চালাবে।");
+}
 function setAuthUI(loggedIn){
-  $("runNowBtn").disabled=!loggedIn;
+  updateRunNowControl();
   $("dashboardPassword").hidden=loggedIn;
   $("connectBtn").hidden=loggedIn;
   $("logoutBtn").hidden=!loggedIn;
@@ -660,6 +686,9 @@ function renderBot(scheduler,performance){
   setText("botDescription",description);
   setText("cycleInterval",scheduler.auto_entry_enabled?Math.round((scheduler.auto_entry_interval_seconds||3600)/60)+" মিনিটে একবার":"বন্ধ");
   setText("lastCycle",dateTime(scheduler.last_auto_entry_completed_at_ms));
+  const lastEntryStarted=Number(scheduler.last_auto_entry_started_at_ms)||0;
+  if(lastEntryStarted)manualRunCooldownUntil=Math.max(manualRunCooldownUntil,lastEntryStarted+600000);
+  updateRunNowControl();
   setText("heroPositions",performance?performance.open_positions:"—");
   const model=scheduler.last_auto_entry_result?.gemini_assessments?.[0]?.model_used;
   if(model){
@@ -1147,22 +1176,25 @@ function renderDecisions(rows){
 async function runAutoEntryNow(){
   if(!connected)return;
   const button=$("runNowBtn");
-  button.disabled=true;
-  button.textContent="⏳ Bot চলছে…";
+  button.dataset.running="true";
+  updateRunNowControl();
   setText("runNowNote","তাৎক্ষণিক Paper cycle শুরু হচ্ছে। Risk ও strategy gate অপরিবর্তিত থাকবে।");
   try{
     const outcome=await request("scheduler/run-now",{method:"POST",body:JSON.stringify({})});
+    const startedAt=Number(outcome.scheduler?.last_auto_entry_started_at_ms)||Date.now();
+    manualRunCooldownUntil=Math.max(manualRunCooldownUntil,startedAt+600000);
     const state=outcome.state||"unknown";
     const label=state==="filled"?"Paper BUY fill হয়েছে":state==="no_trade"?"Cycle শেষ · কোনো trade হয়নি":state==="blocked"?"Safety gate trade আটকে দিয়েছে":"Cycle সম্পন্ন";
     setText("runNowNote",label+" · Live trading বন্ধ, শুধু Paper account।");
     setConnection(label,"good");
     await refreshDashboard();
   }catch(error){
+    if(error.status===429)manualRunCooldownUntil=Math.max(manualRunCooldownUntil,Date.now()+600000);
     setText("runNowNote",error.message);
-    setConnection("Manual run হয়নি",error.status===409?"warn":"bad");
+    setConnection("Manual run হয়নি",error.status===409||error.status===429?"warn":"bad");
   }finally{
-    button.disabled=false;
-    button.textContent="▶ এখনই Bot চালাও";
+    delete button.dataset.running;
+    updateRunNowControl();
   }
 }
 async function refreshDashboard(){
