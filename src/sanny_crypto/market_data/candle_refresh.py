@@ -134,6 +134,8 @@ async def run_candle_refresh_worker(
     stop_event: asyncio.Event,
     interval_seconds: int = 60,
     lookback_seconds: int = 14_400,
+    priority_pairs: Sequence[str] = (),
+    pair_concurrency: int = 4,
 ) -> None:
     """Refresh recent candles immediately, then at a conservative fixed cadence."""
     if interval_seconds < 30:
@@ -146,6 +148,8 @@ async def run_candle_refresh_worker(
                 processor,
                 pairs,
                 lookback_seconds=lookback_seconds,
+                priority_pairs=priority_pairs,
+                pair_concurrency=pair_concurrency,
             )
             LOGGER.info(
                 "Recent candle refresh: requests=%d received=%d selected=%d "
