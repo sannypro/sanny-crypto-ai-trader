@@ -218,6 +218,22 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
 .cycle-reason{padding:9px 10px;border:1px solid #3f4d61;border-left:3px solid var(--amber);border-radius:9px;background:#171f2b;color:#d9e1ee;font-size:10px;line-height:1.55}
 .cycle-reason.good{border-left-color:var(--mint);background:#10251f}
 .cycle-reason.bad{border-left-color:var(--red);background:#2a1d26}
+.btn{min-height:40px}
+.btn:disabled{opacity:.58;cursor:not-allowed;transform:none}
+input,select{max-width:100%}
+@media(max-width:720px){
+  .shell{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right));padding-bottom:max(42px,env(safe-area-inset-bottom))}
+  .auth{grid-template-columns:minmax(0,1fr) auto}
+  .auth .btn{min-height:44px}
+  .header-right .btn{min-height:42px}
+}
+@media(max-width:420px){
+  .auth{grid-template-columns:1fr}
+  .auth-state{text-align:left}
+  .cycle-insight-head{gap:10px}
+  .cycle-stat{overflow:hidden}
+  .cycle-stat b{overflow-wrap:anywhere}
+}
 @media(max-width:900px){
   .cycle-insight-bottom{grid-template-columns:1fr}
   .cycle-stage-list{grid-template-columns:repeat(5,minmax(0,1fr))}
@@ -592,8 +608,8 @@ function renderCycleInsight(activity,scheduler){
   const stages=[
     {name:"Scanner",ok:eligible>0,stop:eligible===0},
     {name:"AI review",ok:ai.length>0||evaluated>0,stop:eligible>0&&evaluated===0},
-    {name:"Python",ok:python.length>0,stop:evaluated>0&&python.length===0},
-    {name:"Walk-forward",ok:hasSelection,stop:python.length>0&&!hasSelection},
+    {name:"Python",ok:passed>0,stop:evaluated>0&&(python.length===0||passed===0)},
+    {name:"Walk-forward",ok:hasSelection,stop:passed>0&&!hasSelection},
     {name:"Paper execution",ok:state==="filled",stop:selectedForExecution&&state!=="filled"}
   ];
   const firstStop=stages.findIndex(x=>x.stop);
