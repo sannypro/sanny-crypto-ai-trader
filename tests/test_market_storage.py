@@ -203,3 +203,36 @@ async def test_candle_history_deduplicates_revisions_before_applying_limit():
     finally:
         await repository.close()
 
+
+
+
+@pytest.mark.asyncio
+async def test_sqlite_repository_counts_persisted_candles_by_pair_interval_and_utc_day():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        start = 1_800_000_000_000
+        rows = (
+            _candle_event("btc_jpy", "5min", start, start + 10),
+            _candle_event("btc_jpy", "5min", start + 300_000, start + 20),
+            _candle_event("btc_jpy", "1min", start, start + 30),
+            _candle_event("eth_jpy", "5min", start, start + 40),
+            _candle_event("btc_jpy", "5min", start + 86_400_000, start + 50),
+        )
+        for event in rows:
+            assert await repository.append_event(event)
+
+        assert await repository.count_candle_events_for_range(
+            pair="BTC_JPY",
+            interval="5min",
+            start_timestamp_ms=start,
+            end_timestamp_ms=start + 86_400_000,
+        ) == 2
+        assert await repository.count_candle_events_for_range(
+            pair="btc_jpy",
+            interval="1min",
+            start_timestamp_ms=start,
+            end_timestamp_ms=start + 86_400_000,
+        ) == 1
+    finally:
+        await repository.close()
