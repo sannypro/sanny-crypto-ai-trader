@@ -35,6 +35,7 @@ from sanny_crypto.intelligence.service import MarketIntelligenceService
 from sanny_crypto.market_data.processor import MarketDataProcessor
 from sanny_crypto.market_data.candle_refresh import run_candle_refresh_worker
 from sanny_crypto.market_data.storage import SQLAlchemyMarketEventRepository
+from sanny_crypto.market_data.universe import select_active_refresh_pairs
 from sanny_crypto.market_data.stream_worker import BitbankStreamIngestor
 from sanny_crypto.microstructure.engine import OrderBookMicrostructureEngine
 from sanny_crypto.news.feeds import NewsFeedClient
@@ -306,9 +307,34 @@ async def lifespan(application: FastAPI):
     candle_refresh_stop_event = asyncio.Event()
     candle_refresh_task = None
     if settings.market_data_candle_refresh_enabled:
-        refresh_pairs = [
+        configured_refresh_pairs = [
             pair.strip() for pair in settings.market_data_pairs.split(",") if pair.strip()
         ]
+        try:
+            catalog_pairs, catalog_statuses = await asyncio.gather(
+                catalog_client.get_pairs(),
+                catalog_client.get_statuses(),
+            )
+            refresh_pairs = select_active_refresh_pairs(
+                catalog_pairs, catalog_statuses, quote_currency=settings.quote_currency
+            )
+            if not refresh_pairs:
+                raise RuntimeError("Bitbank returned no active refreshable JPY pairs.")
+            LOGGER.info(
+                "Candle refresh universe loaded from Bitbank catalogue: quote=%s pairs=%d",
+                settings.quote_currency.upper(),
+                len(refresh_pairs),
+            )
+        except Exception as exc:
+            # Keep the service available during a catalogue outage, but make the
+            # reduced fallback universe explicit instead of silently implying coverage.
+            refresh_pairs = configured_refresh_pairs
+            LOGGER.warning(
+                "Could not load full candle refresh universe; using configured fallback "
+                "pairs=%d error_type=%s",
+                len(refresh_pairs),
+                type(exc).__name__,
+            )
         candle_refresh_task = asyncio.create_task(
             run_candle_refresh_worker(
                 client,
