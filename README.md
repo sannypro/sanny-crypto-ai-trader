@@ -208,6 +208,10 @@ OpenRouter Free is rate-limited (currently 20 requests/minute and 50/day for fre
 
 The paper ledger now has a dedicated FIFO lot per BUY. SELL fills allocate quantity, entry cost basis and sell fees across the lots they consume. Account-level exits are still counted per SELL order; strategy-level outcomes are grouped by strategy and SELL order. Existing positions are migrated as unattributed legacy lots because their historical entry-by-entry composition cannot be reconstructed safely. See [Phase 6.16 implementation and verification gates](docs/PHASE_6_16_FIFO_POSITION_LOTS.md). This accounting change is paper-only and does not demonstrate profitability or enable live trading.
 
+## Phase 6.18 — Pair-priority multi-timeframe backfill
+
+The resumable historical-candle planner now prioritizes scanner-ranked pairs and interleaves 1m/5m/15m data per pair/date. This helps higher-ranked markets reach complete walk-forward readiness earlier while retaining the 18-task run budget, all freshness/continuity/quality gates and retry fairness. See [Phase 6.18 implementation](docs/PHASE_6_18_PAIR_PRIORITY_BACKFILL.md). This changes only historical-data scheduling; it does not relax trade gates or promise that a pair will qualify.
+
 ## Current production status — 2026-12-05
 
 - Main includes Phase 6.14/6.15: four strategy families and full eligible Bitbank JPY-universe comparison up to 200 pairs, with fail-closed behavior for truncated or over-capacity universes.
