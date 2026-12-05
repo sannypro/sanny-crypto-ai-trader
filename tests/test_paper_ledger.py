@@ -1,4 +1,6 @@
 from decimal import Decimal
+
+from sqlalchemy import inspect as sqlalchemy_inspect, text
 from types import SimpleNamespace
 
 import pytest
@@ -670,5 +672,37 @@ async def test_legacy_open_positions_are_backfilled_as_unattributed_fifo_lots():
         assert summary["net_realized_pnl_jpy"] == Decimal("979")
         assert summary["strategy_realized_outcomes"] == []
         assert summary["unattributed_exit_count"] == 1
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_initialize_upgrades_legacy_sqlite_exit_schema_and_creates_lot_table():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        # Recreate the schema shape that existed before Phase 6.16.
+        async with repository.engine.begin() as connection:
+            await connection.execute(text("ALTER TABLE paper_realized_exits DROP COLUMN sell_order_id"))
+            await connection.execute(text("DROP TABLE paper_position_lots"))
+
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW + 1,
+        )
+        async with repository.engine.connect() as connection:
+            exit_columns = await connection.run_sync(
+                lambda sync_connection: {
+                    column["name"]
+                    for column in sqlalchemy_inspect(sync_connection).get_columns("paper_realized_exits")
+                }
+            )
+            lot_table_exists = await connection.run_sync(
+                lambda sync_connection: sqlalchemy_inspect(sync_connection).has_table("paper_position_lots")
+            )
+
+        assert "sell_order_id" in exit_columns
+        assert lot_table_exists is True
     finally:
         await repository.close()
