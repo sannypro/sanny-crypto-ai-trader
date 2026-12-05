@@ -164,7 +164,7 @@ def test_dashboard_uses_simple_category_tabs_instead_of_a_long_single_page():
 
     for category in ("overview", "trading", "decisions", "research", "system"):
         assert f'data-category="{category}"' in dashboard
-        assert f'data-category-view="{category}"' in dashboard
+    assert "view.dataset.categoryView=item.id" in dashboard
 
     for feature in (
         'id="dashboardCategoryTabs"',
