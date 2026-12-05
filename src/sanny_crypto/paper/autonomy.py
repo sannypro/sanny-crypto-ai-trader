@@ -402,12 +402,20 @@ class PaperAutoEntryService:
                         provider_part += f"_{model}"
                     if isinstance(status, int) and 100 <= status <= 599:
                         provider_part += f"_http_{status}"
-                    failure_code = item.get("failure_code")
-                    if isinstance(failure_code, str) and failure_code:
-                        provider_part += f"_failure_{failure_code[:60]}"
-                    quota_id = item.get("quota_id")
-                    if isinstance(quota_id, str) and quota_id:
-                        provider_part += f"_quota_{quota_id[:80]}"
+                    for diagnostic_key in (
+                        "failure_code",
+                        "failure_category",
+                        "quota_id",
+                        "quota_metric",
+                    ):
+                        diagnostic_value = item.get(diagnostic_key)
+                        if isinstance(diagnostic_value, str) and diagnostic_value:
+                            provider_part += (
+                                f"_{diagnostic_key}_{diagnostic_value[:80]}"
+                            )
+                    retry_delay = item.get("retry_delay_seconds")
+                    if isinstance(retry_delay, (int, float)):
+                        provider_part += f"_retry_after_{retry_delay:g}s"
                     failure_parts.append(provider_part)
                 reason = ":".join(failure_parts)
                 rejections.append(reason)
