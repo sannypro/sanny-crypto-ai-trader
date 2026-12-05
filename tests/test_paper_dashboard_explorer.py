@@ -150,3 +150,36 @@ def test_manual_run_button_is_part_of_authenticated_overview():
     assert "manualRunCooldownUntil" in dashboard
     assert "আবার চালানো যাবে" in dashboard
     assert "lastEntryStarted+600000" in dashboard
+
+
+
+def test_dashboard_uses_simple_category_tabs_instead_of_a_long_single_page():
+    dashboard = (
+        Path(__file__).parents[1]
+        / "src"
+        / "sanny_crypto"
+        / "static"
+        / "paper_dashboard.html"
+    ).read_text(encoding="utf-8")
+
+    for category in ("overview", "trading", "decisions", "research", "system"):
+        assert f'data-category="{category}"' in dashboard
+        assert f'data-category-view="{category}"' in dashboard
+
+    for feature in (
+        'id="dashboardCategoryTabs"',
+        'id="dashboardCategoryViews"',
+        "function setupDashboardCategories()",
+        '"bot-logs":"decisions"',
+        'account:"overview"',
+        'activity:"trading"',
+        'research:"research"',
+        'guide:"system"',
+        'providerCard.remove()',
+        'root.dataset.activeCategory=category',
+    ):
+        assert feature in dashboard
+
+    assert 'class="dashboard-nav"' not in dashboard
+    assert "dashboard-view[hidden]{display:none!important}" in dashboard
+    assert "category-tab.active" in dashboard
