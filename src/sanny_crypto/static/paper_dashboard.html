@@ -260,6 +260,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
       <div class="hero-top"><div class="hero-title">🤖 BOT STATUS · স্বয়ংক্রিয় কার্যক্রম</div><span class="status-pill neutral" id="botStatus">তথ্য আসেনি</span></div>
       <div class="big-status" id="botHeadline">Dashboard connect করো</div>
       <div class="hero-copy" id="botDescription">Connect করলে bot scheduler, সর্বশেষ সিদ্ধান্ত এবং পরবর্তী নিয়মিত check-এর তথ্য এখানে দেখাবে।</div>
+      <div class="actions" style="margin-top:14px;flex-wrap:wrap">
+        <button class="btn primary" id="runNowBtn" type="button">▶ এখনই Bot চালাও</button>
+        <span class="hero-copy" id="runNowNote">৬০ মিনিটের schedule অপেক্ষা না করে একবার Paper trading cycle চালাবে।</span>
+      </div>
       <div class="hero-meta">
         <div class="meta-item"><span class="meta-label">Auto check</span><span class="meta-value" id="cycleInterval">—</span></div>
         <div class="meta-item"><span class="meta-label">শেষ সিদ্ধান্ত</span><span class="meta-value" id="lastCycle">—</span></div>
@@ -972,6 +976,27 @@ function renderDecisions(rows){
   decisionRecords=buildDecisionRecords(decisionAuditRows);
   renderDecisionExplorer();
 }
+async function runAutoEntryNow(){
+  if(!connected)return;
+  const button=$("runNowBtn");
+  button.disabled=true;
+  button.textContent="⏳ Bot চলছে…";
+  setText("runNowNote","তাৎক্ষণিক Paper cycle শুরু হচ্ছে। Risk ও strategy gate অপরিবর্তিত থাকবে।");
+  try{
+    const outcome=await request("scheduler/run-now",{method:"POST",body:JSON.stringify({})});
+    const state=outcome.state||"unknown";
+    const label=state==="filled"?"Paper BUY fill হয়েছে":state==="no_trade"?"Cycle শেষ · কোনো trade হয়নি":state==="blocked"?"Safety gate trade আটকে দিয়েছে":"Cycle সম্পন্ন";
+    setText("runNowNote",label+" · Live trading বন্ধ, শুধু Paper account।");
+    setConnection(label,"good");
+    await refreshDashboard();
+  }catch(error){
+    setText("runNowNote",error.message);
+    setConnection("Manual run হয়নি",error.status===409?"warn":"bad");
+  }finally{
+    button.disabled=false;
+    button.textContent="▶ এখনই Bot চালাও";
+  }
+}
 async function refreshDashboard(){
   if(!connected||refreshing)return;
   refreshing=true;
@@ -1070,6 +1095,7 @@ async function restoreSession(){
 $("connectBtn").addEventListener("click",connect);
 $("logoutBtn").addEventListener("click",logout);
 $("refreshBtn").addEventListener("click",refreshDashboard);
+$("runNowBtn").addEventListener("click",runAutoEntryNow);
 $("decisionSearch").addEventListener("input",renderDecisionExplorer);
 $("decisionFilter").addEventListener("change",renderDecisionExplorer);
 $("decisionSort").addEventListener("change",renderDecisionExplorer);
