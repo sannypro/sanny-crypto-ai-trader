@@ -96,17 +96,43 @@ async def run_resumable_backfill_tasks(
             "tasks_skipped_completed": 0,
         })
 
+    data_repository = getattr(market_data_processor, "repository", None)
+    batch_counter = getattr(
+        data_repository, "count_candle_events_by_utc_day", None
+    )
+    single_counter = getattr(
+        data_repository, "count_candle_events_for_range", None
+    )
+    persisted_counts_by_day = None
+    if task_specs and callable(batch_counter):
+        first_day = min(item[2] for item in task_specs)
+        last_day = max(item[2] for item in task_specs)
+        range_start = datetime.combine(
+            first_day, datetime.min.time(), tzinfo=timezone.utc
+        )
+        range_end = datetime.combine(
+            last_day + timedelta(days=1),
+            datetime.min.time(),
+            tzinfo=timezone.utc,
+        )
+        persisted_counts_by_day = await batch_counter(
+            pairs=sorted({item[1] for item in task_specs}),
+            start_timestamp_ms=int(range_start.timestamp() * 1000),
+            end_timestamp_ms=int(range_end.timestamp() * 1000),
+        )
+
     async def persisted_count_for_task(pair: str, task_date, interval: str) -> int | None:
-        repository = getattr(market_data_processor, "repository", None)
-        counter = getattr(repository, "count_candle_events_for_range", None)
-        if not callable(counter):
+        if persisted_counts_by_day is not None:
+            utc_day_bucket = (task_date - date(1970, 1, 1)).days
+            return persisted_counts_by_day.get((pair, interval, utc_day_bucket), 0)
+        if not callable(single_counter):
             return None
         day_start = datetime.combine(
             task_date, datetime.min.time(), tzinfo=timezone.utc
         )
         start_ms = int(day_start.timestamp() * 1000)
         end_ms = start_ms + 24 * 60 * 60 * 1000
-        return await counter(
+        return await single_counter(
             pair=pair,
             interval=interval,
             start_timestamp_ms=start_ms,
