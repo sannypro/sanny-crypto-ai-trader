@@ -583,6 +583,8 @@ async def test_realized_exits_are_attributed_to_the_originating_entry_strategy()
             "realized_exit_count": 1,
             "winning_exits": 1,
             "losing_exits": 0,
+            "breakeven_exits": 0,
+            "win_rate_pct": Decimal("100"),
             "net_realized_pnl_jpy": Decimal("979"),
             "gross_profit_jpy": Decimal("979"),
             "gross_loss_jpy": Decimal("0"),
