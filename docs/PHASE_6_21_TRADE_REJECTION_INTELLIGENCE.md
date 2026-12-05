@@ -36,7 +36,7 @@ Decision audits retain bounded numeric risk diagnostics: risk budget, daily loss
 
 ## Operational isolation
 
-Shadow bookkeeping runs on the existing paper scheduler tick with a 60-second internal check interval. Exceptions are caught and logged; shadow tracking cannot interrupt position management or the hourly auto-entry job. No scheduler cadence, strategy threshold, market-data readiness rule, risk limit, portfolio state, paper cash or order path is changed.
+Shadow bookkeeping is launched as a non-blocking background task from the existing paper scheduler tick, with a 60-second internal check interval and at most one active tracker task per process. Position management and the hourly auto-entry cycle never await a shadow query; tracker exceptions are caught and logged. Scheduler shutdown cancels and joins any active tracker task before the database repository closes. No scheduler cadence, strategy threshold, market-data readiness rule, risk limit, portfolio state, paper cash or order path is changed.
 
 Keep:
 - TRADING_MODE=paper
