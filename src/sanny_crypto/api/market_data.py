@@ -44,3 +44,80 @@ async def market_data_status(request: Request):
         "stream_reconnect_count": stream_worker.reconnect_count if stream_worker else 0,
         "quality_metrics": processor.quality_status(),
     }
+
+
+
+@router.get("/readiness/market-wide", response_model=MarketWideReadinessResponse)
+async def market_wide_data_readiness(
+    request: Request,
+    limit: int = Query(default=200, ge=1, le=200),
+) -> MarketWideReadinessResponse:
+    """Explain scanner and historical-data blockers for every visible JPY pair."""
+    catalog = request.app.state.bitbank_catalog_client
+    market_client = request.app.state.bitbank_public_client
+    scanner = request.app.state.market_scanner_engine
+    settings = request.app.state.settings
+    try:
+        pairs, statuses, tickers = await asyncio.gather(
+            catalog.get_pairs(),
+            catalog.get_statuses(),
+            market_client.get_tickers(quote_currency=settings.quote_currency),
+        )
+    except (BitbankCatalogError, BitbankAPIError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Could not refresh the Bitbank market universe for readiness diagnostics.",
+        ) from exc
+
+    generated_at_ms = int(time.time() * 1000)
+    scan = scanner.scan(
+        pairs,
+        statuses,
+        tickers,
+        quote_currency=settings.quote_currency,
+        limit=limit,
+        now_ms=generated_at_ms,
+    )
+    backtest_service = request.app.state.backtest_service
+    readiness_engine = SelectionDataReadiness()
+    semaphore = asyncio.Semaphore(4)
+
+    async def inspect_candidate(candidate):
+        async with semaphore:
+            try:
+                frames = await backtest_service.load_frames(
+                    candidate.pair,
+                    limit=settings.paper_auto_entry_candle_limit,
+                    now_ms=generated_at_ms,
+                )
+                readiness = readiness_engine.evaluate(
+                    candidate.pair, frames, now_ms=generated_at_ms
+                )
+                return MarketWideReadinessCandidate(
+                    scanner_candidate=candidate,
+                    data_readiness=readiness,
+                )
+            except Exception as exc:
+                return MarketWideReadinessCandidate(
+                    scanner_candidate=candidate,
+                    readiness_error=type(exc).__name__,
+                )
+
+    inspected = await asyncio.gather(
+        *(inspect_candidate(candidate) for candidate in scan.candidates)
+    )
+    ready_count = sum(
+        item.data_readiness is not None
+        and item.data_readiness.eligible_for_walk_forward
+        for item in inspected
+    )
+    return MarketWideReadinessResponse(
+        generated_at_ms=generated_at_ms,
+        quote_currency=settings.quote_currency.upper(),
+        universe_count=scan.universe_count,
+        ticker_count=scan.ticker_count,
+        scanner_eligible_count=scan.eligible_count,
+        scanner_rejected_count=scan.rejected_count,
+        data_ready_count=ready_count,
+        candidates=inspected,
+    )
