@@ -32,8 +32,8 @@ def test_paper_dashboard_has_coin_level_decision_explorer_controls():
         "Market data pending",
         "gemini_market_context_not_suitable_for_long_spot",
         "eligible_universe_exceeds_research_capacity",
-        "Python পর্যন্ত গেছে",
-        "কোনো coin evaluate হয়নি",
+        "Reached Python",
+        "No coins were evaluated",
     ):
         assert feature in dashboard
 
@@ -68,10 +68,10 @@ def test_paper_dashboard_maps_market_data_blockers_back_to_the_correct_pair():
     assert r"/^market_snapshot_build_failed:([a-z0-9]+_jpy):/" in dashboard
     assert 'pairBelongsToReason' not in dashboard
     assert "pairFromReason(reason)" in dashboard
-    assert "Market data pending · AI review হয়নি" in dashboard
-    assert "AI analysis হয়নি / data pending" in dashboard
+    assert "Market data pending · AI review not run" in dashboard
+    assert "AI analysis not run / data pending" in dashboard
     assert 'r.type==="pair"&&!r.hasAI' in dashboard
-    assert "তাদের নাম সংরক্ষিত হয়নি" not in dashboard
+    assert "Their names were not saved" not in dashboard
 
 def test_paper_dashboard_shows_position_manager_activity_without_triggering_actions():
     dashboard = (
@@ -97,7 +97,7 @@ def test_paper_dashboard_shows_position_manager_activity_without_triggering_acti
         "effective_stop_price_jpy",
         "remaining_quantity",
         "renderPositionActivity(sched,port)",
-        "সর্বশেষ cycle-এর snapshot",
+        "Latest cycle snapshot",
     ):
         assert feature in dashboard
 
@@ -148,12 +148,12 @@ def test_manual_run_button_is_part_of_authenticated_overview():
     assert 'request("scheduler/run-now"' in dashboard
     assert "function updateRunNowControl()" in dashboard
     assert "manualRunCooldownUntil" in dashboard
-    assert "আবার চালানো যাবে" in dashboard
+    assert "Available again" in dashboard
     assert "lastEntryStarted+120000" in dashboard
     assert "function waitForManualAutoEntryCycle(previousStartedAt)" in dashboard
     assert "await waitForManualAutoEntryCycle(previousStartedAt)" in dashboard
-    assert "১৫ মিনিটেও cycle completion পাওয়া যায়নি" in dashboard
-    assert "৩০ সেকেন্ডেও scheduler job claim হয়নি" in dashboard
+    assert "The cycle did not complete within 15 minutes" in dashboard
+    assert "the scheduler did not claim the job within 30 seconds" in dashboard
     assert "manualRunCooldownUntil,startedAt+120000" in dashboard
     assert "refreshPending=true" in dashboard
     assert "if(refreshPending&&connected)" in dashboard
