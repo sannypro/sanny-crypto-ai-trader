@@ -552,7 +552,7 @@ input,select{max-width:100%}
     <button class="category-tab active group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="true" data-category="overview"><span>◈</span><b>সারাংশ</b><small>Overview</small></button>
     <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="trading"><span>↗</span><b>ট্রেডিং</b><small>Trading</small></button>
     <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="decisions"><span>⌕</span><b>সিদ্ধান্ত</b><small>Decisions</small></button>
-    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="research"><span>◷</span><b>রিসার্চ</b><small>Research</small></button>
+    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="research"><span>◷</span><b>দামের ফল</b><small>পরে কী হলো</small></button>
     <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="system"><span>⚙</span><b>সিস্টেম</b><small>System</small></button>
   </div>
   <div class="category-views" id="dashboardCategoryViews"></div>
@@ -696,11 +696,11 @@ input,select{max-width:100%}
     <div class="decision-help">
       <b>এই অংশে কী দেখানো হয়?</b><br>
       Bot কোনো কয়েন না কিনলে, পরে সেই কয়েনের দাম কী হয়েছিল তা এখানে দেখা হয়। Bot যখন কেনার কথা ভেবেছিল, তখনকার দামে <b>¥10,000 দিয়ে কিনলে</b> ১, ৪ ও ২৪ ঘণ্টা পরে আনুমানিক কত লাভ বা ক্ষতি হতে পারত, সেটাই হিসাব করা হয়।<br><br>
-      <b>মনে রেখো:</b> এগুলো আসল কেনাবেচা নয়—শুধু পরে কী হতে পারত তার হিসাব। এই হিসাব তোমার Paper balance, কয়েন বা order বদলায় না। কেনাবেচার সম্ভাব্য ফি ও দামের ওঠানামার খরচও হিসাব থেকে বাদ দেওয়া হয়। প্রয়োজনীয় পরের দামের তথ্য না এলে ফল দেখানো হবে না।
+      <b>মনে রেখো:</b> এগুলো আসল কেনাবেচা নয়—শুধু পরে কী হতে পারত তার হিসাব। এই হিসাব তোমার Paper balance, কয়েন বা order বদলায় না। সম্ভাব্য ফি ও কেনা-বেচার দামের ফারাকের খরচ কেটে লাভ-ক্ষতি দেখানো হয়। পরের দামের তথ্য না এলে ফল দেখানো হবে না।
     </div>
     <div class="metric-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">
       <div class="info-box"><small>২৪ ঘণ্টা পরের দাম জানা গেছে</small><b id="shadowResolved">—</b></div>
-      <div class="info-box"><small>২৪ ঘণ্টা পরে লাভ হতো</small><b id="shadowPositive">—</b></div>
+      <div class="info-box"><small>২৪ ঘণ্টায় লাভ হতো (হিসাব পাওয়া কয়েনের মধ্যে)</small><b id="shadowPositive">—</b></div>
       <div class="info-box"><small>এখনো পরের দামের অপেক্ষায়</small><b id="shadowTracking">—</b></div>
     </div>
     <div class="metric-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">
@@ -1410,7 +1410,7 @@ function renderShadowTrades(data){
   const horizons=obj(all.horizons);
   setText("shadowTotal",(all.total_candidates??summary.total??items.length)+"টি রেকর্ড");
   setText("shadowResolved",(summary.resolved_24h??0)+"টি কয়েন");
-  setText("shadowPositive",(summary.profitable_24h??0)+"টি কয়েনে লাভ হতো"+(summary.win_rate_24h_pct==null?"":" · "+fmt(summary.win_rate_24h_pct)+"%"));
+  setText("shadowPositive",(summary.profitable_24h??0)+"টি কয়েনে লাভ হতো"+(summary.win_rate_24h_pct==null?"":" · হিসাব পাওয়া কয়েনের "+fmt(summary.win_rate_24h_pct)+"%"));
   setText("shadowTracking",(all.tracking_candidates??summary.tracking??0)+"টি কয়েন");
   setText("shadow1hSummary",shadowHorizonSummary(horizons["1h"]));
   setText("shadow4hSummary",shadowHorizonSummary(horizons["4h"]));
