@@ -600,17 +600,22 @@ class PaperAutoEntryService:
             )
 
         for approved_pair in python_approved_pairs:
-            if approved_pair == selected_pair:
-                continue
             approved_ticker = ticker_by_pair.get(approved_pair.lower())
             for approved_strategy in sorted(python_approved_strategies[approved_pair]):
+                if approved_pair == selected_pair and approved_strategy == selected_strategy:
+                    continue
+                rejection_reason = (
+                    "walk_forward_selected_another_strategy_for_same_pair"
+                    if approved_pair == selected_pair
+                    else "walk_forward_selected_another_pair_or_strategy"
+                )
                 self._append_shadow_candidate(
                     shadow_candidates,
                     pair=approved_pair,
                     ticker=approved_ticker,
                     now_ms=now_ms,
                     blocked_stage="walk_forward",
-                    rejection_reasons=["walk_forward_selected_another_pair_or_strategy"],
+                    rejection_reasons=[rejection_reason],
                     strategy=approved_strategy,
                 )
 
