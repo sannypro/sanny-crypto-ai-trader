@@ -35,14 +35,24 @@ def make_event(pair, interval, index, duration, *, received_at, close="101"):
 class FakeCandleRepository:
     def __init__(self, events):
         self.events = events
-        self.requested_limit = None
+        self.requested_limits = []
+        self.active_reads = 0
+        self.max_active_reads = 0
 
     async def list_candle_events(self, *, pair, interval=None, limit=12000):
-        self.requested_limit = limit
-        return [
-            item for item in self.events
-            if item.pair == pair and (interval is None or item.payload["interval"] == interval)
-        ]
+        import asyncio
+
+        self.requested_limits.append((interval, limit))
+        self.active_reads += 1
+        self.max_active_reads = max(self.max_active_reads, self.active_reads)
+        try:
+            await asyncio.sleep(0)
+            return [
+                item for item in self.events
+                if item.pair == pair and (interval is None or item.payload["interval"] == interval)
+            ]
+        finally:
+            self.active_reads -= 1
 
 
 @pytest.mark.asyncio
@@ -57,7 +67,8 @@ async def test_backtest_service_loads_candles_per_interval_and_latest_revision()
 
     frames = await service.load_frames("btc_jpy", limit=60, now_ms=10_000_000)
 
-    assert repository.requested_limit == 180
+    assert repository.requested_limits == [("1min", 60), ("5min", 60), ("15min", 60)]
+    assert repository.max_active_reads == 1
     assert len(frames["1min"]) == 60
     assert len(frames["5min"]) == 60
     assert len(frames["15min"]) == 60
@@ -90,7 +101,10 @@ async def test_backtest_service_accepts_full_validation_history_window():
     repository = FakeCandleRepository([])
     service = BacktestService(repository, ShortTermBacktestEngine())
     frames = await service.load_frames("btc_jpy", limit=12000, now_ms=10_000_000)
-    assert repository.requested_limit == 36000
+    assert repository.requested_limits == [
+        ("1min", 12000), ("5min", 12000), ("15min", 12000)
+    ]
+    assert repository.max_active_reads == 1
     assert all(not rows for rows in frames.values())
 
 
