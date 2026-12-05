@@ -1,0 +1,114 @@
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+
+import sanny_crypto.market_data.backfill_worker as backfill_worker
+from sanny_crypto.market_data.backfill_worker import HistoricalBackfillWorker
+
+
+@pytest.mark.asyncio
+async def test_backfill_worker_only_schedules_scanner_eligible_pairs_without_ready_history(
+    monkeypatch,
+):
+    now_ms = int(datetime(2026, 12, 5, 9, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    candidates = [
+        SimpleNamespace(pair="btc_jpy", state="eligible"),
+        SimpleNamespace(pair="eth_jpy", state="eligible"),
+        SimpleNamespace(pair="xrp_jpy", state="halted"),
+    ]
+
+    class Catalog:
+        async def get_pairs(self):
+            return ["btc_jpy", "eth_jpy", "xrp_jpy"]
+
+        async def get_statuses(self):
+            return []
+
+    class MarketClient:
+        async def get_tickers(self, *, quote_currency):
+            assert quote_currency == "JPY"
+            return []
+
+    class Scanner:
+        def scan(self, pairs, statuses, tickers, *, quote_currency, limit, now_ms):
+            assert quote_currency == "JPY"
+            assert limit == 200
+            assert now_ms == now_ms_expected
+            return SimpleNamespace(candidates=candidates, eligible_count=2)
+
+    class Backtest:
+        async def load_frames(self, pair, *, limit, now_ms):
+            assert limit == 12000
+            return {}
+
+    now_ms_expected = now_ms
+    calls = {}
+
+    async def fake_backfill_runner(
+        repository, client, processor, tasks, *, now_ms, max_tasks
+    ):
+        calls["repository"] = repository
+        calls["client"] = client
+        calls["processor"] = processor
+        calls["tasks"] = tasks
+        calls["now_ms"] = now_ms
+        calls["max_tasks"] = max_tasks
+        return {
+            "tasks_attempted": 12,
+            "tasks_completed": 12,
+            "tasks_partial": 0,
+            "tasks_failed": 0,
+            "tasks_deferred": 0,
+            "tasks_skipped_completed": 0,
+            "budget_exhausted": True,
+        }
+
+    monkeypatch.setattr(
+        backfill_worker,
+        "has_walk_forward_history",
+        lambda pair, frames, *, now_ms: pair == "eth_jpy",
+    )
+    monkeypatch.setattr(
+        backfill_worker, "run_resumable_backfill_tasks", fake_backfill_runner
+    )
+
+    application = SimpleNamespace(
+        state=SimpleNamespace(
+            settings=SimpleNamespace(
+                quote_currency="JPY",
+                paper_auto_entry_candle_limit=12000,
+            ),
+            bitbank_catalog_client=Catalog(),
+            bitbank_public_client=MarketClient(),
+            market_scanner_engine=Scanner(),
+            backtest_service=Backtest(),
+            paper_ledger_repository=object(),
+            market_data_processor=object(),
+        )
+    )
+    worker = HistoricalBackfillWorker(
+        application=application,
+        interval_seconds=300,
+        initial_delay_seconds=0,
+        max_tasks_per_cycle=12,
+    )
+
+    summary = await worker.run_cycle(now_ms=now_ms)
+
+    assert summary["tasks_attempted"] == 12
+    assert calls["now_ms"] == now_ms
+    assert calls["max_tasks"] == 12
+    assert len(calls["tasks"]) == 27
+    assert {task[0] for task in calls["tasks"]} == {"btc_jpy"}
+    assert {task[2] for task in calls["tasks"]} == {"1min", "5min", "15min"}
+
+
+@pytest.mark.asyncio
+async def test_backfill_worker_rejects_unbounded_cycle_configuration():
+    application = SimpleNamespace(state=SimpleNamespace())
+    with pytest.raises(ValueError, match="between one and 18"):
+        HistoricalBackfillWorker(
+            application=application,
+            max_tasks_per_cycle=19,
+        )

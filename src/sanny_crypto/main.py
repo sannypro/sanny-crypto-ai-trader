@@ -34,6 +34,7 @@ from sanny_crypto.intelligence.multi_provider import MultiProviderMarketInterpre
 from sanny_crypto.intelligence.service import MarketIntelligenceService
 from sanny_crypto.market_data.processor import MarketDataProcessor
 from sanny_crypto.market_data.candle_refresh import run_candle_refresh_worker
+from sanny_crypto.market_data.backfill_worker import HistoricalBackfillWorker
 from sanny_crypto.market_data.storage import SQLAlchemyMarketEventRepository
 from sanny_crypto.market_data.universe import select_active_refresh_pairs
 from sanny_crypto.market_data.stream_worker import BitbankStreamIngestor
@@ -351,9 +352,40 @@ async def lifespan(application: FastAPI):
             ),
             name="bitbank-recent-candle-refresh",
         )
+    historical_backfill_stop_event = asyncio.Event()
+    historical_backfill_task = None
+    if (
+        paper_scheduler_enabled
+        and settings.paper_position_scheduler_autostart
+        and settings.market_data_candle_refresh_enabled
+    ):
+        historical_backfill_worker = HistoricalBackfillWorker(
+            application=application,
+            interval_seconds=300,
+            initial_delay_seconds=60,
+            max_tasks_per_cycle=12,
+            candidate_limit=200,
+            readiness_concurrency=4,
+        )
+        historical_backfill_task = asyncio.create_task(
+            historical_backfill_worker.run_forever(historical_backfill_stop_event),
+            name="bitbank-historical-candle-backfill",
+        )
+        LOGGER.info(
+            "Historical candle backfill worker started "
+            "(interval=300s initial_delay=60s max_tasks_per_cycle=12)"
+        )
     try:
         yield
     finally:
+        if historical_backfill_task is not None:
+            historical_backfill_stop_event.set()
+            if not historical_backfill_task.done():
+                historical_backfill_task.cancel()
+            try:
+                await historical_backfill_task
+            except asyncio.CancelledError:
+                pass
         if candle_refresh_task is not None:
             candle_refresh_stop_event.set()
             if not candle_refresh_task.done():

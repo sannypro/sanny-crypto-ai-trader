@@ -1,0 +1,151 @@
+"""Bounded, persistent historical candle backfill for the long-lived app worker."""
+
+import asyncio
+import logging
+import time
+from datetime import datetime, timezone
+
+from sanny_crypto.paper.runner import (
+    BACKFILL_LOOKBACK_DAYS,
+    build_backfill_tasks,
+    has_walk_forward_history,
+    run_resumable_backfill_tasks,
+)
+
+LOGGER = logging.getLogger(__name__)
+
+
+class HistoricalBackfillWorker:
+    """Progress resumable Bitbank history without relying only on GitHub cron delivery."""
+
+    def __init__(
+        self,
+        *,
+        application,
+        interval_seconds: int = 300,
+        initial_delay_seconds: int = 60,
+        max_tasks_per_cycle: int = 12,
+        candidate_limit: int = 200,
+        readiness_concurrency: int = 4,
+    ) -> None:
+        if interval_seconds < 60:
+            raise ValueError("Historical backfill interval must be at least 60 seconds.")
+        if initial_delay_seconds < 0:
+            raise ValueError("Historical backfill initial delay cannot be negative.")
+        if not 1 <= max_tasks_per_cycle <= 18:
+            raise ValueError("Historical backfill task budget must be between one and 18.")
+        if not 1 <= candidate_limit <= 200 or readiness_concurrency < 1:
+            raise ValueError("Historical backfill candidate limits are invalid.")
+        self.application = application
+        self.interval_seconds = interval_seconds
+        self.initial_delay_seconds = initial_delay_seconds
+        self.max_tasks_per_cycle = max_tasks_per_cycle
+        self.candidate_limit = candidate_limit
+        self.readiness_concurrency = readiness_concurrency
+
+    async def run_cycle(self, *, now_ms: int | None = None) -> dict:
+        """Inspect scanner-eligible pairs and process one bounded persistent task batch."""
+        application = self.application
+        settings = application.state.settings
+        checked_at_ms = now_ms if now_ms is not None else int(time.time() * 1000)
+        utc_today = datetime.fromtimestamp(
+            checked_at_ms / 1000, timezone.utc
+        ).date()
+
+        pairs, statuses, tickers = await asyncio.gather(
+            application.state.bitbank_catalog_client.get_pairs(),
+            application.state.bitbank_catalog_client.get_statuses(),
+            application.state.bitbank_public_client.get_tickers(
+                quote_currency=settings.quote_currency
+            ),
+        )
+        scan = application.state.market_scanner_engine.scan(
+            pairs,
+            statuses,
+            tickers,
+            quote_currency=settings.quote_currency,
+            limit=self.candidate_limit,
+            now_ms=checked_at_ms,
+        )
+        eligible = [
+            candidate for candidate in scan.candidates
+            if candidate.state == "eligible"
+        ]
+        semaphore = asyncio.Semaphore(self.readiness_concurrency)
+
+        async def needs_backfill(candidate) -> str | None:
+            async with semaphore:
+                frames = await application.state.backtest_service.load_frames(
+                    candidate.pair,
+                    limit=settings.paper_auto_entry_candle_limit,
+                    now_ms=checked_at_ms,
+                )
+                if has_walk_forward_history(
+                    candidate.pair, frames, now_ms=checked_at_ms
+                ):
+                    return None
+                return candidate.pair.lower()
+
+        inspected = await asyncio.gather(
+            *(needs_backfill(candidate) for candidate in eligible)
+        )
+        backfill_pairs = [pair for pair in inspected if pair is not None]
+        tasks = build_backfill_tasks(
+            backfill_pairs,
+            today=utc_today,
+            lookback_days=BACKFILL_LOOKBACK_DAYS,
+        )
+        summary = await run_resumable_backfill_tasks(
+            application.state.paper_ledger_repository,
+            application.state.bitbank_public_client,
+            application.state.market_data_processor,
+            tasks,
+            now_ms=checked_at_ms,
+            max_tasks=self.max_tasks_per_cycle,
+        )
+        LOGGER.info(
+            "Historical backfill cycle: scanner_eligible=%d pairs_needing_history=%d "
+            "tasks_attempted=%d completed=%d partial=%d failed=%d deferred=%d "
+            "skipped_completed=%d budget_exhausted=%s",
+            len(eligible),
+            len(backfill_pairs),
+            summary["tasks_attempted"],
+            summary["tasks_completed"],
+            summary["tasks_partial"],
+            summary["tasks_failed"],
+            summary["tasks_deferred"],
+            summary["tasks_skipped_completed"],
+            summary["budget_exhausted"],
+        )
+        return summary
+
+    async def run_forever(self, stop_event: asyncio.Event) -> None:
+        """Run bounded cycles sequentially; persistent task claims make restarts safe."""
+        if self.initial_delay_seconds:
+            try:
+                await asyncio.wait_for(
+                    stop_event.wait(), timeout=self.initial_delay_seconds
+                )
+                return
+            except TimeoutError:
+                pass
+
+        while not stop_event.is_set():
+            try:
+                await self.run_cycle()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                LOGGER.warning(
+                    "Historical backfill cycle failed (%s)",
+                    type(exc).__name__,
+                )
+
+            if stop_event.is_set():
+                break
+            try:
+                await asyncio.wait_for(
+                    stop_event.wait(), timeout=self.interval_seconds
+                )
+            except TimeoutError:
+                continue
