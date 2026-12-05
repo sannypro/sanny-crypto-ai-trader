@@ -10,6 +10,6 @@ The dashboard password and one-time setup endpoints now apply a per-client authe
 
 ## Operational limitation
 
-The current limiter is in application-process memory. It is intentionally dependency-free, but its counters reset when the process restarts and are not shared between multiple application instances or workers. It is a useful first layer, not a substitute for a shared Redis/Postgres-backed limiter when deploying multiple workers or replicas. Keep the dashboard behind HTTPS and use a unique, high-entropy dashboard password and setup token.
+The current limiter is in application-process memory. It is intentionally dependency-free, but its counters reset when the process restarts and are not shared between multiple application instances or workers. It is a useful first layer, not a substitute for a shared Redis/Postgres-backed limiter when deploying multiple workers or replicas. Keep the dashboard behind HTTPS and use a unique, high-entropy dashboard password. First-time password setup is password-only: anyone who reaches an uninitialized dashboard can claim it. The production database already has a dashboard credential, so normal access remains password login; do not clear that credential unless you intend to re-open first-time setup.
 
 This change does not alter paper trading, the ledger, scheduler, or exchange connectivity. All trading remains in paper mode unless separately configured; live trading is not enabled by this change.
