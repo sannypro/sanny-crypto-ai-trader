@@ -1184,8 +1184,8 @@ async function runAutoEntryNow(){
     const startedAt=Number(outcome.scheduler?.last_auto_entry_started_at_ms)||Date.now();
     manualRunCooldownUntil=Math.max(manualRunCooldownUntil,startedAt+600000);
     const state=outcome.state||"unknown";
-    const label=state==="filled"?"Paper BUY fill হয়েছে":state==="no_trade"?"Cycle শেষ · কোনো trade হয়নি":state==="blocked"?"Safety gate trade আটকে দিয়েছে":"Cycle সম্পন্ন";
-    setText("runNowNote",label+" · Live trading বন্ধ, শুধু Paper account।");
+    const label=state==="running"?"Cycle চলছে · বিস্তারিত ফলাফল Decision Explorer-এ আসবে":state==="filled"?"Paper BUY fill হয়েছে":state==="no_trade"?"Cycle শেষ · কোনো trade হয়নি":state==="blocked"?"Safety gate trade আটকে দিয়েছে":"Cycle সম্পন্ন";
+    setText("runNowNote",label+" · শেষ হলে coin-wise AI/Python decision ও rejection reason Decision Explorer-এ দেখাবে। Live trading বন্ধ।");
     setConnection(label,"good");
     await refreshDashboard();
   }catch(error){
