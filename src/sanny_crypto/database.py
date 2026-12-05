@@ -33,9 +33,9 @@ def create_database_engine(database_url: str):
         # Keep each app/worker process deliberately small; multiple repositories
         # and the scheduled GitHub runner share the same project-wide allowance.
         options.update({
-            "pool_size": 2,
+            "pool_size": 3,
             "max_overflow": 0,
-            "pool_timeout": 15,
+            "pool_timeout": 30,
         })
     return create_async_engine(url, **options)
 
