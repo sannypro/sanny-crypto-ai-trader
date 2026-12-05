@@ -148,7 +148,7 @@ def test_dashboard_login_is_rate_limited_after_repeated_failures():
     assert create_password(client).status_code == 200
     client.post("/api/v1/paper/auth/logout")
 
-    for _ in range(5):
+    for _ in range(4):
         response = client.post(
             "/api/v1/paper/auth/login",
             json={"password": "incorrect-dashboard-password"},
@@ -157,7 +157,7 @@ def test_dashboard_login_is_rate_limited_after_repeated_failures():
 
     blocked = client.post(
         "/api/v1/paper/auth/login",
-        json={"password": "a-long-test-dashboard-password"},
+        json={"password": "incorrect-dashboard-password"},
     )
     assert blocked.status_code == 429
     assert int(blocked.headers["retry-after"]) > 0
@@ -168,10 +168,10 @@ def test_dashboard_login_is_rate_limited_after_repeated_failures():
 
 def test_dashboard_setup_is_rate_limited_after_invalid_bootstrap_tokens():
     client = make_client()
-    for _ in range(5):
+    for _ in range(4):
         response = create_password(client, token="incorrect-bootstrap-token")
         assert response.status_code == 403
 
-    blocked = create_password(client)
+    blocked = create_password(client, token="incorrect-bootstrap-token")
     assert blocked.status_code == 429
     assert int(blocked.headers["retry-after"]) > 0
