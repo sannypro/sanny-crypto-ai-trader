@@ -41,7 +41,7 @@ class FakeMarketDataProcessor:
         )
 
 
-def test_backfill_plan_is_round_robin_and_excludes_today():
+def test_backfill_plan_prioritizes_pairs_and_interleaves_timeframes():
     today = date(2026, 12, 4)
     tasks = build_backfill_tasks(
         ["BTC_JPY", "eth_jpy", "BTC_JPY"],
@@ -50,11 +50,15 @@ def test_backfill_plan_is_round_robin_and_excludes_today():
     )
 
     assert len(tasks) == 12
-    assert tasks[:4] == [
+    assert tasks[:8] == [
         ("btc_jpy", date(2026, 12, 2), "1min"),
-        ("eth_jpy", date(2026, 12, 2), "1min"),
+        ("btc_jpy", date(2026, 12, 2), "5min"),
+        ("btc_jpy", date(2026, 12, 2), "15min"),
         ("btc_jpy", date(2026, 12, 3), "1min"),
-        ("eth_jpy", date(2026, 12, 3), "1min"),
+        ("btc_jpy", date(2026, 12, 3), "5min"),
+        ("btc_jpy", date(2026, 12, 3), "15min"),
+        ("eth_jpy", date(2026, 12, 2), "1min"),
+        ("eth_jpy", date(2026, 12, 2), "5min"),
     ]
     assert all(task_date < today for _, task_date, _ in tasks)
     assert backfill_task_job_name("btc_jpy", today, "1min") == (
