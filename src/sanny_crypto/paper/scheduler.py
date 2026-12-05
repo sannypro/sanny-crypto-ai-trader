@@ -234,6 +234,18 @@ class PaperPositionScheduler:
         """
         if not self.enabled or self.paper_auto_entry_service is None:
             raise RuntimeError("Autonomous paper entry is not enabled.")
+        now_ms = int(time.time() * 1000)
+        job = await self.paper_ledger_repository.get_scheduler_job_status(
+            job_name="autonomous-paper-entry",
+        )
+        last_started = int(job.get("last_started_at_ms") or 0) if job else 0
+        if (
+            last_started
+            and now_ms >= last_started
+            and now_ms - last_started < 600_000
+            and job.get("last_state") != "interrupted"
+        ):
+            raise RuntimeError("Manual run cooldown active; try again in ten minutes.")
         started = await self.run_once(force_auto_entry=True)
         if not started:
             raise RuntimeError("Another scheduler pass is already running; try again shortly.")
