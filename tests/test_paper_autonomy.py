@@ -631,7 +631,7 @@ async def test_successful_gemini_fallback_diagnostic_is_attached_to_pair_assessm
 
 @pytest.mark.asyncio
 async def test_python_rejection_creates_a_priceable_shadow_candidate():
-    service, gemini, selection, execution, market = make_service(python_approved=False)
+    service, _, _, execution, _ = make_service(python_approved=False)
 
     result = await service.run_cycle(now_ms=NOW)
 
@@ -648,7 +648,7 @@ async def test_python_rejection_creates_a_priceable_shadow_candidate():
 
 @pytest.mark.asyncio
 async def test_gemini_context_rejection_creates_shadow_candidate_without_python_review():
-    service, gemini, selection, execution, market = make_service(
+    service, _, _, execution, _ = make_service(
         gemini_data_gaps=["order_book_missing"]
     )
 
@@ -664,7 +664,7 @@ async def test_gemini_context_rejection_creates_shadow_candidate_without_python_
 
 @pytest.mark.asyncio
 async def test_walkforward_no_trade_creates_shadow_candidate_after_python_pass():
-    service, gemini, selection, execution, market = make_service(
+    service, _, _, execution, _ = make_service(
         walkforward_approved=False
     )
 
@@ -680,7 +680,7 @@ async def test_walkforward_no_trade_creates_shadow_candidate_after_python_pass()
 
 @pytest.mark.asyncio
 async def test_execution_block_creates_shadow_candidate_but_no_paper_fill():
-    service, gemini, selection, execution, market = make_service(
+    service, _, _, execution, _ = make_service(
         execution_state="blocked"
     )
 
