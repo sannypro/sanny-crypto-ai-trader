@@ -5,6 +5,7 @@ import pytest
 from sanny_crypto.paper.autonomy import PaperAutoEntryService
 from sanny_crypto.paper.models import PaperAutoEntryCycleResponse, PaperExecutionOutcome
 from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
+from sanny_crypto.risk.models import RiskEvaluationResponse
 
 
 NOW = 1_800_000_000_000
@@ -357,5 +358,66 @@ async def test_private_decision_analytics_rejects_invalid_timezone_and_sample_li
                 now_ms=NOW,
                 timezone_name="Not/A_Real_Zone",
             )
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_execution_audit_persists_numeric_risk_gate_explanation():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        risk = RiskEvaluationResponse(
+            pair="btc_jpy",
+            state="blocked",
+            evaluation_timestamp_ms=NOW,
+            kill_switch_enabled=False,
+            pair_exchange_status="NORMAL",
+            taker_fee_bps_per_side=Decimal("12"),
+            estimated_round_trip_cost_bps=Decimal("44"),
+            risk_budget_jpy=Decimal("500"),
+            daily_loss_remaining_jpy=Decimal("2000"),
+            maximum_position_notional_jpy=Decimal("20000"),
+            approved_quantity=Decimal("0"),
+            approved_notional_jpy=Decimal("0"),
+            estimated_stop_loss_including_costs_jpy=Decimal("0"),
+            estimated_total_cost_jpy=Decimal("44"),
+            estimated_risk_pct_of_equity=Decimal("0.5"),
+            gross_reward_risk_ratio=Decimal("1.2"),
+            rejection_reasons=["portfolio_daily_loss_lock"],
+        )
+        response = PaperAutoEntryCycleResponse(
+            state="blocked",
+            generated_at_ms=NOW,
+            scanner_eligible_pairs=1,
+            pairs_evaluated=1,
+            selected_pair="btc_jpy",
+            selected_strategy="trend_pullback",
+            selection_status="selected",
+            paper_execution=PaperExecutionOutcome(
+                state="blocked",
+                pair="btc_jpy",
+                strategy="trend_pullback",
+                generated_at_ms=NOW,
+                risk_evaluation=risk,
+                rejection_reasons=["portfolio_daily_loss_lock"],
+            ),
+            rejection_reasons=["portfolio_daily_loss_lock"],
+        )
+
+        await repository.record_auto_entry_decision(response)
+        rows = await repository.list_recent_auto_entry_decisions(limit=10)
+        summary = rows[0]["execution_summary_json"]["risk_summary_json"]
+
+        assert summary["rejection_reasons"] == ["portfolio_daily_loss_lock"]
+        assert Decimal(summary["risk_budget_jpy"]) == Decimal("500")
+        assert Decimal(summary["maximum_position_notional_jpy"]) == Decimal("20000")
+        assert Decimal(summary["daily_loss_remaining_jpy"]) == Decimal("2000")
+        assert Decimal(summary["estimated_round_trip_cost_bps"]) == Decimal("44")
+        assert Decimal(summary["estimated_risk_pct_of_equity"]) == Decimal("0.5")
     finally:
         await repository.close()
