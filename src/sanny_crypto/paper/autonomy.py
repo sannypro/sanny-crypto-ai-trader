@@ -315,6 +315,7 @@ class PaperAutoEntryService:
         python_approved_strategies = {}
         rejections = []
         shadow_candidates = []
+        pairs_evaluated = 0
 
         # Stage 1: Gemini sees the bounded raw snapshot before Python strategy analysis.
         for item in eligible:
@@ -333,19 +334,19 @@ class PaperAutoEntryService:
                 )
                 continue
             except Exception as exc:
-                return PaperAutoEntryCycleResponse(
-                    state="no_trade",
-                    generated_at_ms=now_ms,
-                    scanner_eligible_pairs=scan.eligible_count,
-                    pairs_evaluated=len(gemini_assessments),
-                    analysis_order="gemini_then_python",
-                    gemini_assessments=gemini_assessments,
-                    python_validations=python_validations,
-                    rejection_reasons=[
-                        f"market_snapshot_build_failed:{pair}:{type(exc).__name__}"
-                    ],
+                reason = f"market_snapshot_build_failed:{pair}:{type(exc).__name__}"
+                rejections.append(reason)
+                self._append_shadow_candidate(
+                    shadow_candidates,
+                    pair=pair,
+                    ticker=ticker,
+                    now_ms=now_ms,
+                    blocked_stage="snapshot",
+                    rejection_reasons=[reason],
                 )
+                continue
 
+            pairs_evaluated += 1
             try:
                 gemini_result = await self.gemini_interpreter.analyze_market(snapshot)
             except Exception as exc:
@@ -360,6 +361,7 @@ class PaperAutoEntryService:
                 failure_parts = [
                     "gemini_primary_analysis_failed",
                     type(exc).__name__,
+                    f"pair_{pair}",
                 ]
                 if provider_error_type:
                     failure_parts.append(str(provider_error_type)[:80])
@@ -400,26 +402,26 @@ class PaperAutoEntryService:
                         provider_part += f"_{model}"
                     if isinstance(status, int) and 100 <= status <= 599:
                         provider_part += f"_http_{status}"
+                    failure_code = item.get("failure_code")
+                    if isinstance(failure_code, str) and failure_code:
+                        provider_part += f"_failure_{failure_code[:60]}"
+                    quota_id = item.get("quota_id")
+                    if isinstance(quota_id, str) and quota_id:
+                        provider_part += f"_quota_{quota_id[:80]}"
                     failure_parts.append(provider_part)
+                reason = ":".join(failure_parts)
+                rejections.append(reason)
                 self._append_shadow_candidate(
                     shadow_candidates,
                     pair=pair,
                     ticker=ticker,
                     now_ms=now_ms,
                     blocked_stage="provider",
-                    rejection_reasons=[":".join(failure_parts)],
+                    rejection_reasons=[reason],
                 )
-                return PaperAutoEntryCycleResponse(
-                    state="no_trade",
-                    generated_at_ms=now_ms,
-                    scanner_eligible_pairs=scan.eligible_count,
-                    pairs_evaluated=len(gemini_assessments) + 1,
-                    analysis_order="gemini_then_python",
-                    gemini_assessments=gemini_assessments,
-                    python_validations=python_validations,
-                    shadow_candidates=shadow_candidates,
-                    rejection_reasons=[":".join(failure_parts)],
-                )
+                # A provider failure is pair-scoped: keep scanning other eligible
+                # markets instead of aborting the entire cycle.
+                continue
 
             assessment = {
                 "pair": pair,
@@ -454,6 +456,18 @@ class PaperAutoEntryService:
                     and 100 <= status_code <= 599
                 ):
                     assessment["primary_http_status_code"] = status_code
+                for diagnostic_key in (
+                    "failure_category",
+                    "quota_id",
+                    "quota_metric",
+                    "quota_value",
+                    "quota_model",
+                    "quota_location",
+                    "retry_delay_seconds",
+                ):
+                    diagnostic_value = primary_error.get(diagnostic_key)
+                    if isinstance(diagnostic_value, (str, int, float)):
+                        assessment[diagnostic_key] = diagnostic_value
             gemini_assessments.append(assessment)
             if (
                 not self._gemini_allows_python_review(gemini_result)
@@ -535,7 +549,7 @@ class PaperAutoEntryService:
                 state="no_trade",
                 generated_at_ms=now_ms,
                 scanner_eligible_pairs=scan.eligible_count,
-                pairs_evaluated=len(gemini_assessments),
+                pairs_evaluated=pairs_evaluated,
                 analysis_order="gemini_then_python",
                 gemini_assessments=gemini_assessments,
                 python_validations=python_validations,
