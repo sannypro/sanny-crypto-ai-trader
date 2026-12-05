@@ -171,6 +171,7 @@ async def run_resumable_backfill_tasks(
             break
 
         claimed_at_ms = now_ms + aggregate["tasks_attempted"] * 1_000
+        persisted_count = None
         claimed = await repository.claim_scheduler_job(
             job_name=job_name,
             now_ms=claimed_at_ms,
@@ -289,7 +290,7 @@ async def run_resumable_backfill_tasks(
             "accepted": accepted,
             "duplicates": duplicates,
             "rejected": rejected,
-            "persisted": persisted_count if "persisted_count" in locals() else None,
+            "persisted": persisted_count,
         }), flush=True)
 
     return aggregate
