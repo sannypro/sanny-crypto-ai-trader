@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     market_data_candle_refresh_lookback_seconds: int = Field(default=86400, ge=3600, le=86400)
     backfill_admin_token: SecretStr | None = None
     paper_dashboard_token: SecretStr | None = None
+    paper_dashboard_setup_token: SecretStr | None = None
     news_feeds: str = (
         "cointelegraph=https://cointelegraph.com/rss;"
         "coindesk=https://www.coindesk.com/arc/outboundfeeds/rss/;"
@@ -91,6 +92,12 @@ class Settings(BaseSettings):
             raise ValueError("PAPER_POSITION_SCHEDULER_LEASE_SECONDS must be at least three times its interval.")
         if self.trading_mode == "live" and not self.live_trading_enabled:
             raise ValueError("Live mode requires LIVE_TRADING_ENABLED=true; paper mode is the default.")
+        if (
+            self.paper_dashboard_setup_token is not None
+            and self.paper_dashboard_setup_token.get_secret_value()
+            and len(self.paper_dashboard_setup_token.get_secret_value()) < 32
+        ):
+            raise ValueError("PAPER_DASHBOARD_SETUP_TOKEN must contain at least 32 characters.")
         if (
             self.backfill_admin_token is not None
             and self.backfill_admin_token.get_secret_value()
