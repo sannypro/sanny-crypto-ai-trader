@@ -11,23 +11,23 @@ def _dashboard_text():
     ).read_text(encoding="utf-8")
 
 
-def test_research_section_explains_hypothetical_results_in_plain_bengali():
+def test_research_section_explains_hypothetical_results_in_plain_english():
     dashboard = _dashboard_text()
 
     for phrase in (
-        "যে কয়েনগুলো Bot কেনেনি, পরে কী হয়েছিল?",
-        "Bot যখন কেনার কথা ভেবেছিল",
-        "¥10,000 দিয়ে কিনলে",
-        "১, ৪ ও ২৪ ঘণ্টা পরে আনুমানিক কত লাভ বা ক্ষতি",
-        "এগুলো আসল কেনাবেচা নয়",
-        "এই হিসাব তোমার Paper balance",
-        "Bot কেন কয়েন কেনেনি?",
-        "২৪ ঘণ্টায় লাভ হতো",
-        "এখনো পরের দামের অপেক্ষায়",
-        "কেন কেনা হয়নি",
-        "১ ঘণ্টা পরে",
-        "৪ ঘণ্টা পরে",
-        "২৪ ঘণ্টা পরে",
+        "What Happened to Coins the Bot Didn't Buy?",
+        "When the bot skips a coin",
+        "if you had invested ¥10,000",
+        "the gain or loss after 1, 4, and 24 hours",
+        "These are hypothetical results",
+        "They do not change your paper balance",
+        "Why the Bot Skipped These Coins",
+        "Would Have Gained After 24h",
+        "Awaiting Future Price Data",
+        "Why It Was Skipped",
+        "After 1 Hour",
+        "After 4 Hours",
+        "After 24 Hours",
     ):
         assert phrase in dashboard
 
@@ -36,14 +36,14 @@ def test_research_section_translates_technical_stages_and_reasons():
     dashboard = _dashboard_text()
 
     for phrase in (
-        "AI সেবা থেকে উত্তর পাওয়া",
-        "AI দিয়ে বাজার যাচাই",
-        "Bot-এর নিয়ম যাচাই",
-        "ভালো কৌশল বেছে নেওয়া",
-        "কেনার আগে শেষ নিরাপত্তা পরীক্ষা",
-        "এই কয়েনের আগের দামের তথ্য যথেষ্ট পাওয়া যায়নি।",
-        "AI-এর মতে তখন কেনার মতো ভালো বাজার পরিস্থিতি ছিল না।",
-        "Bot-এর নির্ধারিত ঝুঁকির সীমা মেলেনি।",
+        "AI provider response",
+        "AI market review",
+        "Python strategy validation",
+        "Strategy selection",
+        "Final pre-trade safety check",
+        "There is not enough historical candle data for this coin.",
+        "The AI did not find favorable market conditions for a purchase.",
+        "The portfolio's risk limits were not met.",
         "function shadowReasonText(raw)",
     ):
         assert phrase in dashboard
