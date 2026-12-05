@@ -46,6 +46,7 @@ from sanny_crypto.paper.service import PaperExecutionService
 from sanny_crypto.paper.manager import PaperPositionManager
 from sanny_crypto.paper.autonomy import PaperAutoEntryService
 from sanny_crypto.paper.performance import PaperPerformanceService
+from sanny_crypto.paper.shadow import PaperShadowTradeTracker
 from sanny_crypto.paper.scheduler import PaperPositionScheduler
 from sanny_crypto.risk.engine import PortfolioRiskEngine
 from sanny_crypto.selection.engine import WalkForwardSelectionEngine
@@ -228,6 +229,13 @@ async def lifespan(application: FastAPI):
         entry_interval_seconds=settings.paper_auto_entry_interval_seconds,
         enabled=paper_auto_entry_enabled,
         audit_repository=paper_repository,
+        shadow_fee_bps_per_side=settings.strategy_assumed_taker_fee_bps_per_side,
+        shadow_slippage_bps_per_side=settings.strategy_slippage_buffer_bps_per_side,
+        shadow_spread_cost_bps=settings.strategy_spread_cost_buffer_bps,
+    )
+    application.state.paper_shadow_trade_tracker = PaperShadowTradeTracker(
+        paper_ledger_repository=paper_repository,
+        market_data_repository=repository,
     )
     application.state.paper_performance_service = PaperPerformanceService(
         paper_ledger_repository=paper_repository,
@@ -277,6 +285,7 @@ async def lifespan(application: FastAPI):
         paper_auto_entry_service=(
             application.state.paper_auto_entry_service if paper_auto_entry_enabled else None
         ),
+        paper_shadow_trade_tracker=application.state.paper_shadow_trade_tracker,
         auto_entry_interval_seconds=settings.paper_auto_entry_interval_seconds,
     )
     scheduler_stop_event = asyncio.Event()

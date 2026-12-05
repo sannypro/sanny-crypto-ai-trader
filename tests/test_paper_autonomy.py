@@ -627,3 +627,67 @@ async def test_successful_gemini_fallback_diagnostic_is_attached_to_pair_assessm
     assert assessment["primary_error_type"] == "ServerError"
     assert assessment["primary_http_status_code"] == 503
     assert execution.requests
+
+
+@pytest.mark.asyncio
+async def test_python_rejection_creates_a_priceable_shadow_candidate():
+    service, _, _, execution, _ = make_service(python_approved=False)
+
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_trade"
+    assert len(result.shadow_candidates) == 1
+    candidate = result.shadow_candidates[0]
+    assert candidate["pair"] == "btc_jpy"
+    assert candidate["blocked_stage"] == "python"
+    assert candidate["entry_price_jpy"] == "102"
+    assert candidate["entry_price_source"] == "best_ask"
+    assert candidate["rejection_reasons"] == ["1min_ema_alignment_not_bullish"]
+    assert execution.requests == []
+
+
+@pytest.mark.asyncio
+async def test_gemini_context_rejection_creates_shadow_candidate_without_python_review():
+    service, _, _, execution, _ = make_service(
+        gemini_data_gaps=["order_book_missing"]
+    )
+
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_trade"
+    assert result.python_validations == []
+    assert len(result.shadow_candidates) == 1
+    assert result.shadow_candidates[0]["blocked_stage"] == "gemini"
+    assert result.shadow_candidates[0]["pair"] == "btc_jpy"
+    assert execution.requests == []
+
+
+@pytest.mark.asyncio
+async def test_walkforward_no_trade_creates_shadow_candidate_after_python_pass():
+    service, _, _, execution, _ = make_service(
+        walkforward_approved=False
+    )
+
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_trade"
+    assert result.python_validations[0]["state"] == "passed"
+    assert len(result.shadow_candidates) == 1
+    assert result.shadow_candidates[0]["blocked_stage"] == "walk_forward"
+    assert result.shadow_candidates[0]["strategy"] == "trend_pullback"
+    assert execution.requests == []
+
+
+@pytest.mark.asyncio
+async def test_execution_block_creates_shadow_candidate_but_no_paper_fill():
+    service, _, _, execution, _ = make_service(
+        execution_state="blocked"
+    )
+
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "blocked"
+    assert len(result.shadow_candidates) == 1
+    assert result.shadow_candidates[0]["blocked_stage"] == "execution"
+    assert result.shadow_candidates[0]["pair"] == "btc_jpy"
+    assert execution.requests

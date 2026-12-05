@@ -24,6 +24,7 @@ class PaperPositionScheduler:
         enabled: bool = True,
         owner_id: str | None = None,
         paper_auto_entry_service=None,
+        paper_shadow_trade_tracker=None,
         auto_entry_interval_seconds: int = 3600,
     ) -> None:
         if interval_seconds < 1:
@@ -35,6 +36,7 @@ class PaperPositionScheduler:
             raise ValueError("Autonomous paper-entry interval must be at least ten minutes.")
         self.paper_position_manager = paper_position_manager
         self.paper_auto_entry_service = paper_auto_entry_service
+        self.paper_shadow_trade_tracker = paper_shadow_trade_tracker
         self.auto_entry_interval_seconds = auto_entry_interval_seconds
         self.interval_seconds = interval_seconds
         self.lease_seconds = lease_seconds
@@ -76,6 +78,16 @@ class PaperPositionScheduler:
         """Manage exits each tick and run autonomous selection only when its DB cadence is due."""
         result = await self.paper_position_manager.manage_positions(now_ms=now_ms)
         self.last_result = result
+        if self.paper_shadow_trade_tracker is not None:
+            try:
+                await self.paper_shadow_trade_tracker.process_pending(now_ms=now_ms)
+            except Exception as exc:
+                # Shadow bookkeeping is strictly observational and must never interrupt
+                # stop/target management or the autonomous paper-entry cadence.
+                LOGGER.warning(
+                    "Paper shadow outcome update failed (%s)",
+                    type(exc).__name__,
+                )
         if self.paper_auto_entry_service is None:
             return result
         due = await self.paper_ledger_repository.claim_scheduler_job(
