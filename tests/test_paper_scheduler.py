@@ -412,6 +412,71 @@ async def test_manual_run_now_bypasses_hourly_cadence_with_two_minute_persistent
         await repository.close()
 
 
+
+@pytest.mark.asyncio
+async def test_manual_run_recovers_orphaned_running_job_before_fifteen_minute_stale_timeout(tmp_path):
+    import time
+
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'paper-manual-recover-running.db'}"
+    )
+
+    class AutoEntry:
+        def __init__(self):
+            self.calls = 0
+
+        async def run_cycle(self, *, now_ms):
+            from sanny_crypto.paper.models import PaperAutoEntryCycleResponse
+
+            self.calls += 1
+            return PaperAutoEntryCycleResponse(
+                state="no_trade",
+                generated_at_ms=now_ms,
+                rejection_reasons=["manual_recovered_orphaned_running_job"],
+            )
+
+    manager = FakePositionManager()
+    manager.release.set()
+    auto_entry = AutoEntry()
+    now_ms = int(time.time() * 1000)
+    try:
+        await repository.initialize(now_ms=now_ms)
+        # Simulate a previous Render process being restarted after it marked
+        # the job running but before it persisted a completion or decision audit.
+        assert await repository.claim_scheduler_job(
+            job_name="autonomous-paper-entry",
+            now_ms=now_ms - 180_000,
+            interval_ms=3_600_000,
+        )
+        scheduler = PaperPositionScheduler(
+            paper_ledger_repository=repository,
+            paper_position_manager=manager,
+            paper_auto_entry_service=auto_entry,
+            auto_entry_interval_seconds=3600,
+            interval_seconds=15,
+            lease_seconds=180,
+            owner_id="manual-recover-running",
+        )
+
+        outcome = await scheduler.run_auto_entry_now()
+        assert outcome["started"] is True
+        assert scheduler._manual_entry_task is not None
+        await asyncio.wait_for(scheduler._manual_entry_task, timeout=2)
+
+        job = await repository.get_scheduler_job_status(
+            job_name="autonomous-paper-entry"
+        )
+        assert auto_entry.calls == 1
+        assert job["last_state"] == "no_trade"
+        assert job["last_completed_at_ms"] >= job["last_started_at_ms"]
+        assert job["last_error"] is None
+    finally:
+        if scheduler._manual_entry_task is not None and not scheduler._manual_entry_task.done():
+            scheduler._manual_entry_task.cancel()
+            await asyncio.gather(scheduler._manual_entry_task, return_exceptions=True)
+        await repository.close()
+
+
 @pytest.mark.asyncio
 async def test_scheduler_marks_auto_entry_interrupted_when_shutdown_cancels_cycle(tmp_path):
     repository = SQLAlchemyPaperLedgerRepository(
