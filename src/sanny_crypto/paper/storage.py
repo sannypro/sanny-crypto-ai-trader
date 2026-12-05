@@ -1970,6 +1970,28 @@ class SQLAlchemyPaperLedgerRepository:
                 .where(paper_realized_exits.c.account_id == account_id)
                 .order_by(paper_realized_exits.c.timestamp_ms.asc())
             )).all()
+            open_lot_rows = (await connection.execute(
+                select(
+                    paper_position_lots.c.pair,
+                    paper_position_lots.c.quantity_remaining,
+                    paper_position_lots.c.cost_basis_remaining_jpy,
+                    paper_position_lots.c.entry_order_id,
+                    paper_orders.c.metadata_json,
+                )
+                .select_from(paper_position_lots.outerjoin(
+                    paper_orders,
+                    paper_position_lots.c.entry_order_id == paper_orders.c.order_id,
+                ))
+                .where(
+                    paper_position_lots.c.account_id == account_id,
+                    paper_position_lots.c.quantity_remaining > 0,
+                )
+                .order_by(
+                    paper_position_lots.c.pair.asc(),
+                    paper_position_lots.c.opened_at_ms.asc(),
+                    paper_position_lots.c.lot_id.asc(),
+                )
+            )).all()
 
         order_counts = {str(row.side): int(row.order_count) for row in order_rows}
         buy_turnover = Decimal("0")
@@ -1988,6 +2010,7 @@ class SQLAlchemyPaperLedgerRepository:
         account_exit_pnl_by_fill: dict[str, Decimal] = {}
         strategy_exit_pnl_by_fill: dict[str, dict[str, Decimal]] = {}
         unattributed_exit_fills: set[str] = set()
+        unattributed_exit_pnl_by_fill: dict[str, Decimal] = {}
         for row in exit_rows:
             realized_value = Decimal(row.realized_pnl_jpy)
             fill_key = (
@@ -2009,6 +2032,9 @@ class SQLAlchemyPaperLedgerRepository:
                 or not strategy
             ):
                 unattributed_exit_fills.add(fill_key)
+                unattributed_exit_pnl_by_fill[fill_key] = (
+                    unattributed_exit_pnl_by_fill.get(fill_key, Decimal("0")) + realized_value
+                )
                 continue
             fills = strategy_exit_pnl_by_fill.setdefault(strategy, {})
             fills[fill_key] = fills.get(fill_key, Decimal("0")) + realized_value
@@ -2026,6 +2052,11 @@ class SQLAlchemyPaperLedgerRepository:
                 "realized_exit_count": len(values),
                 "winning_exits": len(wins),
                 "losing_exits": len(losses),
+                "breakeven_exits": len(values) - len(wins) - len(losses),
+                "win_rate_pct": (
+                    Decimal(len(wins)) * Decimal("100") / Decimal(len(values))
+                    if values else Decimal("0")
+                ),
                 "net_realized_pnl_jpy": sum(values, Decimal("0")),
                 "gross_profit_jpy": gross_profit_for_strategy,
                 "gross_loss_jpy": gross_loss_for_strategy,
@@ -2038,6 +2069,42 @@ class SQLAlchemyPaperLedgerRepository:
         losers = [value for value in exits if value < 0]
         gross_profit = sum(winners, Decimal("0"))
         gross_loss = abs(sum(losers, Decimal("0")))
+
+        # Open inventory is attributed to the strategy stored on each originating BUY.
+        # Legacy lots with missing entry metadata remain explicitly unattributed.
+        strategy_open_positions: dict[str, dict[str, dict]] = {}
+        unattributed_open_positions: dict[str, dict] = {}
+        for row in open_lot_rows:
+            pair = str(row.pair)
+            quantity = Decimal(row.quantity_remaining)
+            cost_basis = Decimal(row.cost_basis_remaining_jpy)
+            metadata = row.metadata_json if isinstance(row.metadata_json, dict) else {}
+            strategy = metadata.get("strategy")
+            if not isinstance(strategy, str) or not strategy.strip():
+                target = unattributed_open_positions
+            else:
+                target = strategy_open_positions.setdefault(strategy.strip(), {})
+            position = target.setdefault(pair, {
+                "pair": pair,
+                "open_lot_count": 0,
+                "quantity": Decimal("0"),
+                "cost_basis_jpy": Decimal("0"),
+            })
+            position["open_lot_count"] += 1
+            position["quantity"] += quantity
+            position["cost_basis_jpy"] += cost_basis
+
+        strategy_open_exposure = [
+            {
+                "strategy": strategy,
+                "positions": [positions[pair] for pair in sorted(positions)],
+            }
+            for strategy, positions in sorted(strategy_open_positions.items())
+        ]
+        unattributed_open_exposure = [
+            unattributed_open_positions[pair]
+            for pair in sorted(unattributed_open_positions)
+        ]
         return {
             "initial_cash_jpy": Decimal(account["initial_cash_jpy"]),
             "cash_balance_jpy": Decimal(account["cash_balance_jpy"]),
@@ -2068,6 +2135,11 @@ class SQLAlchemyPaperLedgerRepository:
             ),
             "strategy_realized_outcomes": strategy_realized_outcomes,
             "unattributed_exit_count": len(unattributed_exit_fills),
+            "unattributed_realized_pnl_jpy": sum(
+                unattributed_exit_pnl_by_fill.values(), Decimal("0")
+            ),
+            "strategy_open_exposure": strategy_open_exposure,
+            "unattributed_open_exposure": unattributed_open_exposure,
         }
 
     async def get_portfolio_snapshot(
