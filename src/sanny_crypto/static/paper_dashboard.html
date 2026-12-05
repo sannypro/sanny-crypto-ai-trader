@@ -691,23 +691,27 @@ input,select{max-width:100%}
     <div id="activityList" class="activity-list"><div class="empty">Private decision log দেখতে dashboard password দিয়ে login করো।</div></div>
   </section>
 
-  <div class="section-head" id="research"><div><h2>Rejected trade · Shadow outcome</h2><p>যে candidate trade হয়নি, পরের market candle-এ তার hypothetical ফল কী হয়েছে</p></div><span class="mini-pill" id="shadowTotal">0 candidates</span></div>
+  <div class="section-head" id="research"><div><h2>যে কয়েনগুলো Bot কেনেনি, পরে কী হয়েছিল?</h2><p>Bot কেনেনি এমন কয়েনের পরের দামের হিসাব—কেনা হলে লাভ হতো, নাকি ক্ষতি, তা সহজে বোঝার জন্য</p></div><span class="mini-pill" id="shadowTotal">এখনো রেকর্ড নেই</span></div>
   <section class="panel rounded-2xl border-slate-700/70 shadow-terminal">
-    <div class="decision-help">এটি শুধু পর্যবেক্ষণ: decision-time-এর best ask (না থাকলে last price) থেকে ১h / ৪h / ২৪h markout হিসাব হয়। Configured fee, slippage ও spread cost বাদ দিয়ে net return দেখানো হয়; reference size ¥10,000। কোনো paper cash, position, order বা risk rule বদলায় না। Future candle না এলে ফল pending থাকবে।</div>
-    <div class="metric-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">
-      <div class="info-box"><small>২৪ ঘণ্টার ফল resolved</small><b id="shadowResolved">—</b></div>
-      <div class="info-box"><small>Net-positive · ২৪h</small><b id="shadowPositive">—</b></div>
-      <div class="info-box"><small>এখনো track হচ্ছে</small><b id="shadowTracking">—</b></div>
+    <div class="decision-help">
+      <b>এই অংশে কী দেখানো হয়?</b><br>
+      Bot কোনো কয়েন না কিনলে, পরে সেই কয়েনের দাম কী হয়েছিল তা এখানে দেখা হয়। Bot যখন কেনার কথা ভেবেছিল, তখনকার দামে <b>¥10,000 দিয়ে কিনলে</b> ১, ৪ ও ২৪ ঘণ্টা পরে আনুমানিক কত লাভ বা ক্ষতি হতে পারত, সেটাই হিসাব করা হয়।<br><br>
+      <b>মনে রেখো:</b> এগুলো আসল কেনাবেচা নয়—শুধু পরে কী হতে পারত তার হিসাব। এই হিসাব তোমার Paper balance, কয়েন বা order বদলায় না। কেনাবেচার সম্ভাব্য ফি ও দামের ওঠানামার খরচও হিসাব থেকে বাদ দেওয়া হয়। প্রয়োজনীয় পরের দামের তথ্য না এলে ফল দেখানো হবে না।
     </div>
     <div class="metric-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">
-      <div class="info-box"><small>১ ঘণ্টা · resolved / win rate</small><b id="shadow1hSummary">—</b></div>
-      <div class="info-box"><small>৪ ঘণ্টা · resolved / win rate</small><b id="shadow4hSummary">—</b></div>
-      <div class="info-box"><small>২৪ ঘণ্টা · resolved / win rate</small><b id="shadow24hSummary">—</b></div>
+      <div class="info-box"><small>২৪ ঘণ্টা পরের দাম জানা গেছে</small><b id="shadowResolved">—</b></div>
+      <div class="info-box"><small>২৪ ঘণ্টা পরে লাভ হতো</small><b id="shadowPositive">—</b></div>
+      <div class="info-box"><small>এখনো পরের দামের অপেক্ষায়</small><b id="shadowTracking">—</b></div>
     </div>
-    <div class="subheading">কোন gate কত candidate আটকে দিয়েছে?</div>
-    <div id="shadowStageSummary"><div class="empty">Analytics-এর অপেক্ষায়।</div></div>
-    <div id="shadowReasonSummary" class="decision-help">Rejection reason-এর sample coverage এখনো পাওয়া যায়নি।</div>
-    <div id="shadowTrades"><div class="empty">Shadow outcome-এর অপেক্ষায়।</div></div>
+    <div class="metric-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">
+      <div class="info-box"><small>১ ঘণ্টা পরে কী হতো?</small><b id="shadow1hSummary">—</b></div>
+      <div class="info-box"><small>৪ ঘণ্টা পরে কী হতো?</small><b id="shadow4hSummary">—</b></div>
+      <div class="info-box"><small>২৪ ঘণ্টা পরে কী হতো?</small><b id="shadow24hSummary">—</b></div>
+    </div>
+    <div class="subheading">Bot কেন কয়েন কেনেনি?</div>
+    <div id="shadowStageSummary"><div class="empty">এখনো কোনো হিসাব পাওয়া যায়নি।</div></div>
+    <div id="shadowReasonSummary" class="decision-help">কেন কয়েন কেনা হয়নি, সেই কারণগুলো এখানে সহজ ভাষায় দেখানো হবে।</div>
+    <div id="shadowTrades"><div class="empty">কোনো কয়েনের পরের দামের হিসাব এখনো পাওয়া যায়নি।</div></div>
   </section>
 
   <div class="section-head" id="guide"><div><h2>এই dashboard কীভাবে বুঝবে?</h2><p>AI signal, Python check এবং risk gate-এর সহজ মানে</p></div></div>
@@ -1332,52 +1336,71 @@ function renderDecisionExplorer(){
   $("activityList").innerHTML=filtered.map((r,i)=>r.type==="pair"?renderPairDecision(r.d,r.pair,r.ai,r.py,r.reasons,i):renderCycleDecision(r.d,i)).join("");
 }
 function shadowStageText(stage){
-  return ({provider:"AI provider",gemini:"Gemini review",python:"Python strategy",walk_forward:"Walk-forward selection",execution:"Execution / risk"}[stage]||stage||"তথ্য নেই");
+  return ({
+    provider:"AI সেবা থেকে উত্তর পাওয়া",
+    gemini:"AI দিয়ে বাজার যাচাই",
+    python:"Bot-এর নিয়ম যাচাই",
+    walk_forward:"ভালো কৌশল বেছে নেওয়া",
+    execution:"কেনার আগে শেষ নিরাপত্তা পরীক্ষা"
+  }[stage]||"অন্যান্য নিরাপত্তা পরীক্ষা");
 }
 function shadowHorizonSummary(stats){
   const row=obj(stats);
   const resolved=Number(row.resolved)||0;
-  if(!resolved)return "0 resolved";
+  if(!resolved)return "এখনো ফল পাওয়া যায়নি";
   const win=row.win_rate_pct==null?"—":fmt(row.win_rate_pct)+"%";
-  const avg=row.average_net_return_bps==null?"—":fmt(row.average_net_return_bps)+" bps";
-  return resolved+" resolved · "+win+" wins · avg "+avg;
+  const avg=row.average_net_return_bps==null?"—":fmt(Number(row.average_net_return_bps)/100)+"%";
+  return resolved+"টি ফল · লাভের হার "+win+" · গড় পরিবর্তন "+avg;
 }
 function renderShadowAnalytics(analytics){
   const all=obj(analytics?.all_time);
   const stages=arr(all.by_stage);
   const reasons=obj(analytics?.reason_sample);
   if(!stages.length){
-    $("shadowStageSummary").innerHTML='<div class="empty">এখনো কোনো priceable rejected candidate record হয়নি।</div>';
+    $("shadowStageSummary").innerHTML='<div class="empty">এখনো এমন কোনো কয়েন নেই যার পরের দামের হিসাব করা গেছে।</div>';
   }else{
-    $("shadowStageSummary").innerHTML='<div class="table-wrap"><table><thead><tr><th>Gate</th><th>Candidate</th><th>১h resolved</th><th>৪h resolved</th><th>২৪h win rate</th></tr></thead><tbody>'+
+    $("shadowStageSummary").innerHTML='<div class="table-wrap"><table><thead><tr><th>কেন কেনা হয়নি</th><th>কয়েনের সংখ্যা</th><th>১ ঘণ্টার ফল পাওয়া</th><th>৪ ঘণ্টার ফল পাওয়া</th><th>২৪ ঘণ্টায় লাভের হার</th></tr></thead><tbody>'+
       stages.map(stage=>{
         const h1=obj(obj(stage.horizons)["1h"]);
         const h4=obj(obj(stage.horizons)["4h"]);
         const h24=obj(obj(stage.horizons)["24h"]);
         const win=h24.win_rate_pct==null?"—":fmt(h24.win_rate_pct)+"%";
         return '<tr><td>'+safe(shadowStageText(stage.blocked_stage))+'</td>'+
-          '<td>'+safe(stage.total_candidates??0)+'<div class="decision-caption">'+safe(stage.tracking_candidates??0)+' tracking</div></td>'+
-          '<td>'+safe(h1.resolved??0)+'</td><td>'+safe(h4.resolved??0)+'</td><td>'+safe(win)+'</td></tr>';
+          '<td>'+safe(stage.total_candidates??0)+'টি<div class="decision-caption">আরও '+safe(stage.tracking_candidates??0)+'টির হিসাব বাকি</div></td>'+
+          '<td>'+safe(h1.resolved??0)+'টি</td><td>'+safe(h4.resolved??0)+'টি</td><td>'+safe(win)+'</td></tr>';
       }).join("")+'</tbody></table></div>';
   }
   const sampleSize=Number(reasons.sampled_candidates)||0;
   const total=Number(reasons.total_candidates)||0;
-  const coverage=reasons.complete?"complete":"sampled "+sampleSize+" of "+total;
+  const coverage=reasons.complete?"সব রেকর্ড দেখা হয়েছে":total+"টির মধ্যে "+sampleSize+"টি রেকর্ড দেখা হয়েছে";
   const topReasons=arr(reasons.top_reasons).slice(0,5);
   const reasonHtml=topReasons.length
-    ?'<div class="subheading">Top rejection reasons · '+safe(coverage)+'</div>'+topReasons.map(r=>
-      '<div class="validation-row"><span>'+safe(shadowStageText(r.blocked_stage))+' · '+safe(r.reason)+'</span><b>'+safe(r.count)+'</b></div>'
+    ?'<div class="subheading">কেন কেনা হয়নি? ('+safe(coverage)+')</div>'+topReasons.map(r=>
+      '<div class="validation-row"><span>'+safe(shadowStageText(r.blocked_stage))+'<div class="decision-caption">'+safe(shadowReasonText(r.reason))+'</div></span><b>'+safe(r.count)+'টি</b></div>'
     ).join("")
-    :'No rejection reason recorded yet.';
-  $("shadowReasonSummary").innerHTML='All-time aggregates: '+safe(all.total_candidates??0)+' candidates · '+safe(all.fully_resolved_candidates??0)+' fully resolved · trailing 7d: '+safe(obj(analytics?.last_7d).total_candidates??0)+' candidates. '+reasonHtml;
+    :'এখনো কেনা না হওয়ার কোনো কারণ জমা হয়নি।';
+  $("shadowReasonSummary").innerHTML='সব মিলিয়ে '+safe(all.total_candidates??0)+'টি কেনা না হওয়ার রেকর্ড আছে। এর মধ্যে '+safe(all.fully_resolved_candidates??0)+'টির ১, ৪ ও ২৪ ঘণ্টার সব হিসাব পাওয়া গেছে। গত ৭ দিনে নতুন রেকর্ড: '+safe(obj(analytics?.last_7d).total_candidates??0)+'টি। '+reasonHtml;
+}
+function shadowReasonText(raw){
+  const code=String(raw||"");
+  if(code.includes("market_snapshot_unavailable"))return "এই কয়েনের আগের দামের তথ্য যথেষ্ট পাওয়া যায়নি।";
+  if(code.includes("market_snapshot_build_failed"))return "এই কয়েনের দামের তথ্য তৈরি করতে সমস্যা হয়েছে।";
+  if(code.includes("gemini_market_context_not_suitable_for_long_spot"))return "AI-এর মতে তখন কেনার মতো ভালো বাজার পরিস্থিতি ছিল না।";
+  if(code.includes("gemini_primary_analysis_failed"))return "AI থেকে ঠিকমতো বিশ্লেষণ পাওয়া যায়নি, তাই Bot কেনেনি।";
+  if(code.includes("scanner_returned_no_eligible"))return "Bot উপযুক্ত কয়েন খুঁজে পায়নি।";
+  if(code.includes("ticker_missing"))return "কেনার সময় কয়েনের নতুন দাম পাওয়া যায়নি।";
+  if(code.includes("news")||code.includes("security_incident")||code.includes("regulatory"))return "খবর বা নিরাপত্তা নিয়ে ঝুঁকি পাওয়া গিয়েছিল।";
+  if(code.includes("risk")||code.includes("exposure")||code.includes("cooldown")||code.includes("max_"))return "Bot-এর নির্ধারিত ঝুঁকির সীমা মেলেনি।";
+  if(code.includes("microstructure")||code.includes("order_book")||code.includes("slippage"))return "কেনার দাম বা কয়েনের কেনাবেচার সুবিধা নিরাপদ ছিল না।";
+  return explainReason(code);
 }
 function shadowHorizonText(item,horizon){
   const result=obj(obj(item.horizon_results_json)[horizon]);
-  if(result.status!=="resolved")return result.data_status==="awaiting_closed_future_candle"?"ডেটার অপেক্ষা":"সময় হলে দেখাবে";
+  if(result.status!=="resolved")return result.data_status==="awaiting_closed_future_candle"?"পরের দামের তথ্য এখনও পাওয়া যায়নি":"সময় পূর্ণ হলে হিসাব দেখা যাবে";
   const value=Number(result.net_return_bps);
   const pnl=result.estimated_net_pnl_jpy;
   const sign=value>0?"+":"";
-  return (Number.isFinite(value)?sign+fmt(value)+" bps":"—")+" · "+yen(pnl);
+  return (Number.isFinite(value)?sign+fmt(value/100)+"%":"—")+" · আনুমানিক "+yen(pnl);
 }
 function renderShadowTrades(data){
   const items=arr(data?.items);
@@ -1385,24 +1408,24 @@ function renderShadowTrades(data){
   const analytics=obj(data?.analytics);
   const all=obj(analytics.all_time);
   const horizons=obj(all.horizons);
-  setText("shadowTotal",(all.total_candidates??summary.total??items.length)+" total candidates");
-  setText("shadowResolved",summary.resolved_24h??0);
-  setText("shadowPositive",(summary.profitable_24h??0)+(summary.win_rate_24h_pct==null?"":" · "+fmt(summary.win_rate_24h_pct)+"%"));
-  setText("shadowTracking",all.tracking_candidates??summary.tracking??0);
+  setText("shadowTotal",(all.total_candidates??summary.total??items.length)+"টি রেকর্ড");
+  setText("shadowResolved",(summary.resolved_24h??0)+"টি কয়েন");
+  setText("shadowPositive",(summary.profitable_24h??0)+"টি কয়েনে লাভ হতো"+(summary.win_rate_24h_pct==null?"":" · "+fmt(summary.win_rate_24h_pct)+"%"));
+  setText("shadowTracking",(all.tracking_candidates??summary.tracking??0)+"টি কয়েন");
   setText("shadow1hSummary",shadowHorizonSummary(horizons["1h"]));
   setText("shadow4hSummary",shadowHorizonSummary(horizons["4h"]));
   setText("shadow24hSummary",shadowHorizonSummary(horizons["24h"]));
   renderShadowAnalytics(analytics);
   if(!items.length){
-    $("shadowTrades").innerHTML='<div class="empty">এখনো কোনো priceable rejected candidate পাওয়া যায়নি। Market-data pending coin-গুলোকে ইচ্ছাকৃতভাবে fake shadow trade বানানো হয় না। নতুন decision cycle শেষ হলে record এখানে আসবে।</div>';
+    $("shadowTrades").innerHTML='<div class="empty">এখনো কোনো কয়েনের পরের দামের হিসাব পাওয়া যায়নি। যেসব কয়েনের দাম সম্পর্কিত তথ্য পাওয়া যায়নি, সেগুলোকে ভুল হিসাব দেখানো এড়াতে এখানে রাখা হয় না। নতুন Bot cycle শেষ হলে তথ্য আসতে পারে।</div>';
     return;
   }
-  $("shadowTrades").innerHTML='<div class="table-wrap"><table><thead><tr><th>Coin / Strategy</th><th>কোন gate আটকে দিয়েছে</th><th>Decision entry</th><th>১ ঘণ্টা net</th><th>৪ ঘণ্টা net</th><th>২৪ ঘণ্টা net</th></tr></thead><tbody>'+
+  $("shadowTrades").innerHTML='<div class="table-wrap"><table><thead><tr><th>কয়েন</th><th>কেন কেনা হয়নি</th><th>তখনকার হিসাবের দাম</th><th>১ ঘণ্টা পরে</th><th>৪ ঘণ্টা পরে</th><th>২৪ ঘণ্টা পরে</th></tr></thead><tbody>'+
     items.map(item=>{
-      const reasons=arr(item.rejection_reasons_json).slice(0,2).join(" · ");
-      return '<tr><td><b>'+safe(item.pair)+'</b><div class="decision-caption">'+safe(item.strategy||"Pair-level candidate")+'</div></td>'+
+      const reasons=arr(item.rejection_reasons_json).slice(0,2).map(shadowReasonText).join(" ");
+      return '<tr><td><b>'+safe(item.pair)+'</b><div class="decision-caption">'+safe(item.strategy||"নির্বাচিত কৌশল")+'</div></td>'+
         '<td>'+safe(shadowStageText(item.blocked_stage))+'<div class="decision-caption">'+safe(reasons||"কারণ সংরক্ষিত নেই")+'</div></td>'+
-        '<td>'+safe(yen(item.entry_price_jpy))+'<div class="decision-caption">'+safe(item.entry_price_source==="best_ask"?"Best ask":"Last price")+'</div></td>'+
+        '<td>'+safe(yen(item.entry_price_jpy))+'<div class="decision-caption">Bot-এর সিদ্ধান্তের সময়কার দাম</div></td>'+
         '<td>'+safe(shadowHorizonText(item,"1h"))+'</td><td>'+safe(shadowHorizonText(item,"4h"))+'</td><td>'+safe(shadowHorizonText(item,"24h"))+'</td></tr>';
     }).join("")+'</tbody></table></div>';
 }
@@ -1561,7 +1584,7 @@ function setupDashboardCategories(){
     {id:"overview",title:"এক নজরে",subtitle:"Bot-এর অবস্থা, সর্বশেষ cycle এবং account-এর মূল হিসাব"},
     {id:"trading",title:"ট্রেডিং ও পোর্টফোলিও",subtitle:"খোলা coin, Paper BUY/SELL, লাভ-ক্ষতি এবং strategy"},
     {id:"decisions",title:"কেন trade হলো বা হলো না",subtitle:"প্রতিটি coin-এর AI review, Python check ও আটকে যাওয়ার কারণ"},
-    {id:"research",title:"Rejected trade-এর ফল",subtitle:"যেসব candidate কেনা হয়নি, তাদের hypothetical market outcome"},
+    {id:"research",title:"যে কয়েনগুলো কেনা হয়নি",subtitle:"পরে দাম বাড়ল নাকি কমল—সেই হিসাব"},
     {id:"system",title:"সিস্টেম ও সহায়িকা",subtitle:"AI provider fallback এবং dashboard-এর সহজ ব্যাখ্যা"}
   ];
   const views={};
@@ -1632,7 +1655,7 @@ function setupDashboardCategories(){
       {label:"Coin-wise Decisions",detail:"AI, Python & risk gates",icon:"⌕",category:"decisions",target:"decisions"}
     ]},
     {title:"RESEARCH",items:[
-      {label:"Shadow Outcomes",detail:"Rejected candidate tracking",icon:"◌",category:"research",target:"research"}
+      {label:"পরে দাম কী হয়েছিল?",detail:"না কেনা কয়েনের পরের হিসাব",icon:"◌",category:"research",target:"research"}
     ]},
     {title:"SYSTEM",items:[
       {label:"AI Providers",detail:"Primary & fallback sequence",icon:"✧",category:"system",target:"flowGemini"},
