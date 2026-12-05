@@ -397,6 +397,29 @@ async def get_paper_scheduler_status(request: Request) -> PaperSchedulerStatus:
 
 
 
+@router.post(
+    "/scheduler/run-now",
+    dependencies=[Depends(require_dashboard_auth)],
+)
+async def run_paper_auto_entry_now(request: Request) -> dict:
+    """Manually trigger one immediate, risk-gated paper auto-entry cycle."""
+    scheduler = request.app.state.paper_position_scheduler
+    try:
+        outcome = await scheduler.run_auto_entry_now()
+    except RuntimeError as exc:
+        message = str(exc)
+        status_code = 409 if "already running" in message else 503
+        raise HTTPException(status_code=status_code, detail=message) from exc
+    return {
+        "started": outcome["started"],
+        "state": outcome["state"],
+        "result": outcome["result"],
+        "scheduler": outcome["scheduler"],
+        "live_trading_enabled": False,
+        "environment": "paper",
+    }
+
+
 @router.get(
     "/performance",
     response_model=PaperPerformanceReport,
