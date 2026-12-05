@@ -733,9 +733,9 @@ th{letter-spacing:.75px}
       <div class="info-box"><small>Awaiting Future Price Data</small><b id="shadowTracking">—</b></div>
     </div>
     <div class="metric-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">
-      <div class="info-box"><small>1-Hour Outcome</small><b id="shadow1hSummary">—</b></div>
-      <div class="info-box"><small>4-Hour Outcome</small><b id="shadow4hSummary">—</b></div>
-      <div class="info-box"><small>24-Hour Outcome</small><b id="shadow24hSummary">—</b></div>
+      <div class="info-box"><small>After 1h</small><b id="shadow1hSummary">—</b></div>
+      <div class="info-box"><small>After 4h</small><b id="shadow4hSummary">—</b></div>
+      <div class="info-box"><small>After 24h</small><b id="shadow24hSummary">—</b></div>
     </div>
     <div class="subheading">Why the Bot Skipped These Coins</div>
     <div id="shadowStageSummary"><div class="empty">No results available yet.</div></div>
@@ -1145,8 +1145,8 @@ function renderPositionActivity(scheduler,portfolio){
   const latest=Number(last?.generated_at_ms)||0;
   setText("positionActivityCount",events.length+" events");
   setText("positionActivityNote",latest
-    ?"Open Positions-manager check: "+dateTime(latest)+" · "+(last.checked_positions??actions.length)+" positions checked · HOLD "+(last.holding_count??0)+" · exit "+(last.exited_count??0)+" · blocked "+(last.blocked_count??0)+". Unknown cycle-Details snapshot; Details historical HOLD log Details।"
-    :"Position-manager cycle-No results available yet. Details BUY / SELL ledger fills No records yet Details।");
+    ?"Open Positions-manager check: "+dateTime(latest)+" · "+(last.checked_positions??actions.length)+" positions checked · HOLD "+(last.holding_count??0)+" · exit "+(last.exited_count??0)+" · blocked "+(last.blocked_count??0)+". Latest cycle snapshot; this is not a complete historical HOLD log."
+    :"Position-management data is not available yet. Recent BUY / SELL ledger fills will appear here.");
   if(!events.length){
     root.innerHTML='<div class="empty">No position-management or paper-fill events yet.</div>';
     return;
@@ -1191,11 +1191,11 @@ function reasonCodeText(code){
 function cycleReasonText(raw){
   const s=String(raw||"");
   const cap=s.match(/eligible_universe_exceeds_research_capacity:(\d+):(\d+)/);
-  if(cap)return "Details cycle-Details "+cap[1]+"Details coin scanner-Details eligible Details, No records yet research limit Details "+cap[2]+"Details। Bot disabled coin Unknown trade Unknown cycle Details। No records yet cycle-Unknown; Details config No records yet।";
+  if(cap)return "Details cycle-Details "+cap[1]+"coins were eligible in the scanner, but the research limit at that time was "+cap[2]+"The bot stopped without trading after a partial comparison. This was the limit for that historical cycle; the current configuration may differ.";
   if(s.includes("scanner_universe_truncated_all_pairs_not_researched"))return reasonCodeText(s);
-  if(s.includes("gemini_primary_analysis_failed"))return "AI provider Details valid response Unknown। Fallback-Details configured AI No records yet safety rule Details Python Details order execution Unknown।";
+  if(s.includes("gemini_primary_analysis_failed"))return "No valid response was returned by the configured AI providers. Python validation and order execution were not run for safety.";
   if(s.includes("gemini_primary_analyst_not_configured"))return reasonCodeText(s);
-  if(s.includes("python_strategy_analysis_failed"))return "Python strategy engine-Details error Details। Details technical log-Unknown error class Unknown; Unknown coin-Details trade Unknown।";
+  if(s.includes("python_strategy_analysis_failed"))return "Python strategy analysis encountered an error. Only the error class is stored in technical logs; no trade was made for safety.";
   if(s.includes("no_pair_passed_gemini_and_python_analysis"))return reasonCodeText(s);
   return reasonCodeText(s);
 }
@@ -1227,12 +1227,12 @@ function pairDecisionReason(reason,ai,py){
     if(ai?.volatility_risk)signals.push("volatility risk "+trendText(ai.volatility_risk));
     if(ai?.liquidity_risk&&ai.liquidity_risk!=="low")signals.push("liquidity risk "+trendText(ai.liquidity_risk));
     if(ai?.news_risk&&ai.news_risk!=="low")signals.push("news risk "+trendText(ai.news_risk));
-    const detail=signals.length?"AI market review: "+signals.join(", ")+" Unknown।":"AI market review / order-book safety gate pass Details।";
+    const detail=signals.length?"AI market review: "+signals.join(", ")+" Unknown।":"AI market review and order-book safety checks passed.";
     return detail+" Details bot long-only spot entry Details; Details BUY-No records yet Details signal Unknown Python stage-No records yet।";
   }
   if(s.includes("python_strategy_validation_failed")){
     const checks=arr(py?.rejection_reasons);
-    return checks.length?"Python checked its indicators and strategy rules and rejected this coin. Reason: "+checks.map(reasonCodeText).join(" "):"AI reviewed Details Python-Details independent strategy check pass Details।";
+    return checks.length?"Python checked its indicators and strategy rules and rejected this coin. Reason: "+checks.map(reasonCodeText).join(" "):"The coin passed AI review but failed the independent Python strategy check.";
   }
   if(s.includes("python_strategy_analysis_failed"))return "AI review-Unknown Python strategy analysis encountered an error. Error class: "+(py?.error_type||"Unknown")+"।";
   return cycleReasonText(s);
@@ -1242,14 +1242,14 @@ function stageRow(number,title,status,description,kind="neutral"){
 }
 function bulletItems(items){
   const list=arr(items).filter(x=>x!=null&&String(x).trim()).slice(0,5);
-  return list.length?'<ul class="evidence-list">'+list.map(x=>'<li>'+safe(x)+'</li>').join("")+'</ul>':'<p>Unknown audit-No records yet।</p>';
+  return list.length?'<ul class="evidence-list">'+list.map(x=>'<li>'+safe(x)+'</li>').join("")+'</ul>':'<p>No audit evidence is available.</p>';
 }
 function auditCoverageNote(d){
   const eligible=Number(d.scanner_eligible_pairs)||0;
   const evaluated=Number(d.pairs_evaluated)||0;
   const missing=Math.max(0,eligible-evaluated);
   if(!missing)return "";
-  return '<div class="reason-detail">Details cycle-Details '+safe(eligible)+'Details eligible pair-Unknown '+safe(evaluated)+'Details pair-Details AI reviewed Details। Details '+safe(missing)+'Details pair AI Unknown। Details coin-wise Unknown data Details ticker blocker Unknown, No results available yet.</div>';
+  return '<div class="reason-detail">Details cycle-Details '+safe(eligible)+'eligible pairs found; '+safe(evaluated)+'pairs received an AI review. Details '+safe(missing)+'pairs did not reach the AI stage. Coins with recorded data or ticker blockers are listed separately below.</div>';
 }
 function renderPairDecision(d,pair,ai,py,reasons,index){
   const aiBlock=reasons.some(r=>String(r).includes("gemini_market_context_not_suitable_for_long_spot"));
@@ -1261,14 +1261,14 @@ function renderPairDecision(d,pair,ai,py,reasons,index){
   const executionBlocked=selected&&["blocked","no_trade"].includes(d.state);
   let headline,kind;
   if(filled){headline="Paper BUY simulated";kind="good"}
-  else if(executionBlocked){headline="Details, Details execution blocked";kind="warn"}
+  else if(executionBlocked){headline="Selected, but execution blocked";kind="warn"}
   else if(passedPython&&selected){headline="Python + Walk-forward selected";kind="good"}
-  else if(passedPython){headline="Python pass · Details candidate Details";kind="blue"}
+  else if(passedPython){headline="Python passed · another candidate was selected";kind="blue"}
   else if(pythonFailed){headline="Python strategy reject";kind="warn"}
-  else if(aiBlock){headline="AI / market safety gate-Unknown";kind="warn"}
-  else if(dataBlock){headline="Market data pending · AI reviewed";kind="warn"}
+  else if(aiBlock){headline="AI / market-data safety gate stopped the process";kind="warn"}
+  else if(dataBlock){headline="Market data pending · AI review not run";kind="warn"}
   else if(ai){headline="AI reviewed";kind="neutral"}
-  else{headline="Details coin-level evidence Details";kind="neutral"}
+  else{headline="Incomplete coin-level evidence";kind="neutral"}
   const why=reasons.map(r=>pairDecisionReason(r,ai,py));
   const executionSummary=obj(d.execution_summary_json);
   const riskSummary=obj(executionSummary.risk_summary_json);
@@ -1296,11 +1296,11 @@ function renderPairDecision(d,pair,ai,py,reasons,index){
     py?.state==="rejected"?"Python validation reject Details। "+arr(py.rejection_reasons).map(reasonCodeText).join(" "):
     py?.state==="error"?"Python analysis error: "+(py.error_type||"unknown"):
     aiBlock?"AI / market gate pass Unknown Python validation Unknown.":
-    dataBlock?"Market-data readiness gate pass Unknown AI Details Python validation Unknown.":"Python validation-Details evidence Details।";
+    dataBlock?"Market-data readiness gate pass Unknown AI Details Python validation Unknown.":"No Python validation evidence is available.";
   const wfDesc=passedPython?(selected?"Details coin walk-forward selector-Details chosen pair। Strategy: "+(d.selected_strategy||"Unknown"):
     "Python pass Unknown cycle-Details final selection Details coin Unknown। Selector status: "+(d.selection_status||"Unknown")):
     "Python-approved candidate No records yet coin-Unknown walk-forward selection Details।";
-  const exDesc=filled?"Paper ledger-Details simulated fill Details। Order ID: "+(obj(d.execution_summary_json).paper_order_id||"audit-Unknown"):
+  const exDesc=filled?"Paper ledger recorded a simulated fill. Order ID: "+(obj(d.execution_summary_json).paper_order_id||"audit-Unknown"):
     selected&&executionBlocked?"Coin selected Details, Details downstream execution gate trade Unknown।":
     "Details coin-No records yet paper BUY fill record Details।";
   const signals=ai?[["Bias",trendText(ai.market_bias)],["Trend",trendText(ai.trend_state)],["Momentum",trendText(ai.momentum_state)],["Volatility",trendText(ai.volatility_risk)],["Liquidity",trendText(ai.liquidity_risk)],["News risk",trendText(ai.news_risk)]]:[];
@@ -1359,7 +1359,7 @@ function renderDecisionExplorer(){
   setText("decisionTotal",decisionAuditRows.length+" cycles · "+decisionRecords.filter(r=>r.type==="pair").length+" coin records");
   setText("decisionMatchCount",filtered.length+" Unknown");
   if(!filtered.length){
-    $("activityList").innerHTML='<div class="decision-empty">Details filter-Unknown decision Unknown। Search Details filter No records yet।</div>';
+    $("activityList").innerHTML='<div class="decision-empty">No decisions match this filter. Try changing your search or filters.</div>';
     return;
   }
   $("activityList").innerHTML=filtered.map((r,i)=>r.type==="pair"?renderPairDecision(r.d,r.pair,r.ai,r.py,r.reasons,i):renderCycleDecision(r.d,i)).join("");
