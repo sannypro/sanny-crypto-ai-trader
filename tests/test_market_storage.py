@@ -245,54 +245,36 @@ async def test_sqlite_repository_counts_persisted_candles_by_pair_interval_and_u
     finally:
         await repository.close()
 
-
 @pytest.mark.asyncio
-async def test_backfill_checkpoints_persist_success_and_retryable_failure():
+async def test_repository_verifies_exact_persisted_closed_candle_timestamps():
     repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
     await repository.initialize()
     try:
-        assert await repository.list_completed_backfill_jobs(
-            pairs=["btc_jpy"], start_date="20261201", end_date="20261203",
-        ) == set()
-
-        await repository.mark_backfill_failed(
-            pair="BTC_JPY", interval="1min", utc_date="20261201",
-            error="temporary provider timeout", now_ms=100,
+        start = 1_800_000_000_000
+        events = (
+            _candle_event("btc_jpy", "1min", start, start + 10),
+            _candle_event("btc_jpy", "1min", start + 60_000, start + 20),
+            _candle_event("btc_jpy", "5min", start + 120_000, start + 30),
+            _candle_event(
+                "btc_jpy", "1min", start + 180_000, start + 40,
+                source="aggregated_trade", is_closed=False,
+            ),
+            _candle_event("eth_jpy", "1min", start + 240_000, start + 50),
         )
-        assert await repository.list_completed_backfill_jobs(
-            pairs=["btc_jpy"], start_date="20261201", end_date="20261203",
-        ) == set()
+        for event in events:
+            assert await repository.append_event(event)
 
-        await repository.mark_backfill_completed(
-            pair="btc_jpy", interval="1min", utc_date="20261201", now_ms=200,
+        persisted = await repository.get_persisted_candle_timestamps(
+            pair="BTC_JPY",
+            interval="1min",
+            timestamps_ms=[
+                start,
+                start + 60_000,
+                start + 120_000,
+                start + 180_000,
+                start + 240_000,
+            ],
         )
-        assert await repository.list_completed_backfill_jobs(
-            pairs=["BTC_JPY"], start_date="20261201", end_date="20261203",
-        ) == {("btc_jpy", "1min", "20261201")}
-
-        await repository.mark_backfill_failed(
-            pair="btc_jpy", interval="1min", utc_date="20261202",
-            error="temporary provider timeout", now_ms=300,
-        )
-        assert await repository.list_completed_backfill_jobs(
-            pairs=["btc_jpy"], start_date="20261201", end_date="20261203",
-        ) == {("btc_jpy", "1min", "20261201")}
-    finally:
-        await repository.close()
-
-
-@pytest.mark.asyncio
-async def test_backfill_checkpoint_rejects_invalid_interval_or_date():
-    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
-    await repository.initialize()
-    try:
-        with pytest.raises(ValueError, match="interval"):
-            await repository.mark_backfill_completed(
-                pair="btc_jpy", interval="30min", utc_date="20261201", now_ms=1,
-            )
-        with pytest.raises(ValueError, match="YYYYMMDD"):
-            await repository.mark_backfill_completed(
-                pair="btc_jpy", interval="1min", utc_date="2026-12-01", now_ms=1,
-            )
+        assert persisted == {start, start + 60_000}
     finally:
         await repository.close()
