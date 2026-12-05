@@ -2,7 +2,11 @@
 
 from decimal import Decimal
 
-from sanny_crypto.paper.models import PaperPerformanceReport
+from sanny_crypto.paper.models import (
+    PaperPerformanceReport,
+    PaperStrategyAttribution,
+    PaperStrategyOpenPosition,
+)
 
 
 class PaperPerformanceService:
@@ -56,6 +60,63 @@ class PaperPerformanceService:
             ),
             Decimal("0"),
         )
+        realized_by_strategy = {
+            item["strategy"]: item
+            for item in summary["strategy_realized_outcomes"]
+        }
+        open_by_strategy = {
+            item["strategy"]: item["positions"]
+            for item in summary["strategy_open_exposure"]
+        }
+
+        def open_position_model(item: dict) -> PaperStrategyOpenPosition:
+            pair = str(item["pair"]).strip().lower()
+            quantity = Decimal(item["quantity"])
+            cost_basis = Decimal(item["cost_basis_jpy"])
+            mark = marks.get(pair)
+            marked_value = mark * quantity if mark is not None else None
+            unrealized_value = (
+                marked_value - cost_basis if marked_value is not None else None
+            )
+            return PaperStrategyOpenPosition(
+                pair=pair,
+                open_lot_count=int(item["open_lot_count"]),
+                quantity=quantity,
+                cost_basis_jpy=cost_basis,
+                marked_position_value_jpy=marked_value,
+                unrealized_pnl_jpy=unrealized_value,
+            )
+
+        strategy_attribution = []
+        for strategy in sorted(set(realized_by_strategy) | set(open_by_strategy)):
+            realized = realized_by_strategy.get(strategy, {})
+            exits = int(realized.get("realized_exit_count", 0))
+            strategy_attribution.append(PaperStrategyAttribution(
+                strategy=strategy,
+                realized_exit_count=exits,
+                winning_exits=int(realized.get("winning_exits", 0)),
+                losing_exits=int(realized.get("losing_exits", 0)),
+                breakeven_exits=int(realized.get("breakeven_exits", 0)),
+                win_rate_pct=Decimal(realized.get("win_rate_pct", 0)),
+                net_realized_pnl_jpy=Decimal(
+                    realized.get("net_realized_pnl_jpy", 0)
+                ),
+                gross_profit_jpy=Decimal(realized.get("gross_profit_jpy", 0)),
+                gross_loss_jpy=Decimal(realized.get("gross_loss_jpy", 0)),
+                profit_factor=(
+                    Decimal(realized["profit_factor"])
+                    if realized.get("profit_factor") is not None else None
+                ),
+                open_positions=[
+                    open_position_model(item)
+                    for item in open_by_strategy.get(strategy, [])
+                ],
+            ))
+
+        unattributed_open_positions = [
+            open_position_model(item)
+            for item in summary["unattributed_open_exposure"]
+        ]
         initial = summary["initial_cash_jpy"]
         equity = risk.equity_jpy
         total_pnl = equity - initial
@@ -96,4 +157,8 @@ class PaperPerformanceService:
             sell_turnover_jpy=summary["sell_turnover_jpy"],
             open_positions=len(portfolio.open_positions),
             active_positions=[item.pair for item in portfolio.open_positions],
+            strategy_attribution=strategy_attribution,
+            unattributed_realized_exit_count=summary["unattributed_exit_count"],
+            unattributed_realized_pnl_jpy=summary["unattributed_realized_pnl_jpy"],
+            unattributed_open_positions=unattributed_open_positions,
         )
