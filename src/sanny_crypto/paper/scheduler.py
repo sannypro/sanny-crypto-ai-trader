@@ -9,6 +9,7 @@ from sanny_crypto.paper.models import PaperSchedulerStatus
 
 LOGGER = logging.getLogger(__name__)
 LEASE_NAME = "paper-position-manager"
+AUTO_ENTRY_STALE_TIMEOUT_MS = 15 * 60 * 1000
 
 
 class PaperPositionScheduler:
@@ -110,6 +111,9 @@ class PaperPositionScheduler:
             job_name="autonomous-paper-entry",
             now_ms=now_ms,
             interval_ms=self.auto_entry_interval_seconds * 1000,
+            # The shared worker lease prevents concurrent active scheduler passes.
+            # Recover a crashed entry cycle well before its normal one-hour cadence.
+            stale_timeout_ms=AUTO_ENTRY_STALE_TIMEOUT_MS,
         )
         if not due:
             return result
