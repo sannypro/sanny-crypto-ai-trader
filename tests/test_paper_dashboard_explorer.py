@@ -153,6 +153,10 @@ def test_manual_run_button_is_part_of_authenticated_overview():
     assert "function waitForManualAutoEntryCycle(previousStartedAt)" in dashboard
     assert "await waitForManualAutoEntryCycle(previousStartedAt)" in dashboard
     assert "১৫ মিনিটেও cycle completion পাওয়া যায়নি" in dashboard
+    assert "৩০ সেকেন্ডেও scheduler job claim হয়নি" in dashboard
+    assert "manualRunCooldownUntil,startedAt+120000" in dashboard
+    assert "refreshPending=true" in dashboard
+    assert "if(refreshPending&&connected)" in dashboard
 
 
 
