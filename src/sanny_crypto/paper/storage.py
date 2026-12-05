@@ -968,6 +968,25 @@ class SQLAlchemyPaperLedgerRepository:
                 "risk_state": (
                     str(risk.state)[:32] if risk is not None else None
                 ),
+                "risk_summary_json": ({
+                    "rejection_reasons": [
+                        str(value)[:200] for value in risk.rejection_reasons[:40]
+                    ],
+                    "estimated_round_trip_cost_bps": str(risk.estimated_round_trip_cost_bps),
+                    "risk_budget_jpy": str(risk.risk_budget_jpy),
+                    "daily_loss_remaining_jpy": str(risk.daily_loss_remaining_jpy),
+                    "maximum_position_notional_jpy": str(risk.maximum_position_notional_jpy),
+                    "approved_notional_jpy": str(risk.approved_notional_jpy),
+                    "estimated_stop_loss_including_costs_jpy": str(
+                        risk.estimated_stop_loss_including_costs_jpy
+                    ),
+                    "estimated_total_cost_jpy": str(risk.estimated_total_cost_jpy),
+                    "estimated_risk_pct_of_equity": str(risk.estimated_risk_pct_of_equity),
+                    "gross_reward_risk_ratio": (
+                        str(risk.gross_reward_risk_ratio)
+                        if risk.gross_reward_risk_ratio is not None else None
+                    ),
+                } if risk is not None else None),
             }
 
         values = {
