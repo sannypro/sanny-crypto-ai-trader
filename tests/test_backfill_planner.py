@@ -43,7 +43,7 @@ def test_completed_jobs_are_skipped_so_failed_jobs_can_be_retried():
 
 
 def test_rejects_invalid_limits_ranges_and_pairs():
-    with pytest.raises(ValueError, match="at least one"):
+    with pytest.raises(ValueError, match="At least one"):
         build_backfill_batch(
             [], start_date=date(2026, 12, 1), end_date=date(2026, 12, 1),
             max_requests=1,
