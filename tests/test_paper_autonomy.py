@@ -454,7 +454,7 @@ async def test_gemini_provider_status_is_reported_without_running_python_or_exec
 
     assert result.state == "no_trade"
     assert result.rejection_reasons == [
-        "gemini_primary_analysis_failed:GeminiInterpretationError:ServerError:http_503"
+        "gemini_primary_analysis_failed:GeminiInterpretationError:pair_btc_jpy:ServerError:http_503"
     ]
     assert result.python_validations == []
     assert selection.calls == []
@@ -730,3 +730,56 @@ async def test_walkforward_records_same_pair_strategy_that_was_not_selected():
     assert alternative["rejection_reasons"] == [
         "walk_forward_selected_another_strategy_for_same_pair"
     ]
+
+@pytest.mark.asyncio
+async def test_pair_level_gemini_failure_does_not_abort_other_eligible_pairs():
+    service, gemini, selection, execution, _ = make_service()
+
+    class MultiPairCatalog:
+        async def get_pairs(self):
+            return [SimpleNamespace(name="btc_jpy"), SimpleNamespace(name="xrp_jpy")]
+
+        async def get_statuses(self):
+            return [SimpleNamespace(pair="btc_jpy"), SimpleNamespace(pair="xrp_jpy")]
+
+    class PairAwareMarket(FakeMarket):
+        async def get_depth(self, pair):
+            depth = FakeDepth()
+            depth.pair = pair
+            return depth
+
+    class FirstPairFailsGemini(FakeGemini):
+        async def analyze_market(self, snapshot):
+            if snapshot["pair"] == "btc_jpy":
+                self.calls.append(snapshot)
+                raise GeminiInterpretationError(
+                    "Gemini provider unavailable for this pair.",
+                    provider_error_type="ServerError",
+                    http_status_code=503,
+                )
+            return await super().analyze_market(snapshot)
+
+    service.catalog_client = MultiPairCatalog()
+    service.market_client = PairAwareMarket()
+    service.scanner_engine.scan = lambda *args, **kwargs: SimpleNamespace(
+        candidates=[
+            SimpleNamespace(pair="btc_jpy", state="eligible"),
+            SimpleNamespace(pair="xrp_jpy", state="eligible"),
+        ],
+        eligible_count=2,
+        universe_count=2,
+    )
+    service.selection_service.selected_pair = "xrp_jpy"
+    service.gemini_interpreter = FirstPairFailsGemini()
+
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "filled"
+    assert result.selected_pair == "xrp_jpy"
+    assert [item["pair"] for item in result.gemini_assessments] == ["xrp_jpy"]
+    assert [item["pair"] for item in result.python_validations] == ["xrp_jpy"]
+    assert any(
+        "gemini_primary_analysis_failed" in reason and "pair_btc_jpy" in reason
+        for reason in result.rejection_reasons
+    )
+    assert execution.requests[0][0].pair == "xrp_jpy"
