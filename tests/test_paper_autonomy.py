@@ -245,6 +245,23 @@ def make_service(
 
 
 @pytest.mark.asyncio
+async def test_news_refresh_runs_before_autonomous_entry_analysis():
+    calls = []
+    service, gemini, selection, execution, market = make_service(calls=calls)
+
+    class FakeNewsRefresh:
+        async def refresh(self):
+            calls.append("news")
+            return SimpleNamespace(failed_source_count=0)
+
+    service.news_intelligence_service = FakeNewsRefresh()
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "filled"
+    assert calls == ["news", "gemini", "python", "walkforward", "execution"]
+
+
+@pytest.mark.asyncio
 async def test_auto_entry_runs_gemini_then_python_then_walkforward_then_paper_execution():
     calls = []
     service, gemini, selection, execution, market = make_service(calls=calls)
@@ -400,19 +417,22 @@ def test_auto_entry_rejects_too_frequent_selector_cycles():
 
 
 @pytest.mark.asyncio
-async def test_gemini_reported_data_gaps_block_python_analysis():
+async def test_noncritical_gemini_data_caveat_does_not_preempt_python_review():
     calls = []
     service, gemini, selection, execution, market = make_service(
-        gemini_data_gaps=["order_book_missing"], calls=calls
+        gemini_data_gaps=["No direct asset-specific news articles found for this pair."],
+        calls=calls,
     )
 
     result = await service.run_cycle(now_ms=NOW)
 
-    assert result.state == "no_trade"
-    assert result.gemini_assessments[0]["data_gaps"] == ["order_book_missing"]
-    assert result.python_validations == []
-    assert calls == ["gemini"]
-    assert execution.requests == []
+    assert result.state == "filled"
+    assert result.gemini_assessments[0]["data_gaps"] == [
+        "No direct asset-specific news articles found for this pair."
+    ]
+    assert result.python_validations[0]["state"] == "passed"
+    assert calls == ["gemini", "python", "walkforward", "execution"]
+    assert len(execution.requests) == 1
 
 
 @pytest.mark.asyncio
