@@ -286,7 +286,8 @@ async def lifespan(application: FastAPI):
         "paper_auto_entry_enabled=%s paper_position_scheduler_enabled=%s "
         "auto_entry_interval_seconds=%s position_scheduler_interval_seconds=%s "
         "position_scheduler_autostart=%s market_data_stream_enabled=%s "
-        "market_data_candle_refresh_enabled=%s",
+        "market_data_candle_refresh_enabled=%s candle_refresh_pair_concurrency=%s "
+        "backfill_readiness_concurrency=%s",
         repository.engine.dialect.name,
         settings.trading_mode,
         settings.live_trading_enabled,
@@ -299,6 +300,8 @@ async def lifespan(application: FastAPI):
         settings.paper_position_scheduler_autostart,
         settings.market_data_stream_enabled,
         settings.market_data_candle_refresh_enabled,
+        settings.market_data_candle_refresh_pair_concurrency,
+        settings.market_data_backfill_readiness_concurrency,
     )
     application.state.paper_position_scheduler = PaperPositionScheduler(
         paper_ledger_repository=paper_repository,
@@ -367,7 +370,7 @@ async def lifespan(application: FastAPI):
                 interval_seconds=settings.market_data_candle_refresh_interval_seconds,
                 lookback_seconds=settings.market_data_candle_refresh_lookback_seconds,
                 priority_pairs=configured_refresh_pairs,
-                pair_concurrency=4,
+                pair_concurrency=settings.market_data_candle_refresh_pair_concurrency,
             ),
             name="bitbank-recent-candle-refresh",
         )
@@ -384,7 +387,7 @@ async def lifespan(application: FastAPI):
             initial_delay_seconds=60,
             max_tasks_per_cycle=12,
             candidate_limit=200,
-            readiness_concurrency=4,
+            readiness_concurrency=settings.market_data_backfill_readiness_concurrency,
         )
         historical_backfill_task = asyncio.create_task(
             historical_backfill_worker.run_forever(historical_backfill_stop_event),

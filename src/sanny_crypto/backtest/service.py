@@ -63,17 +63,18 @@ class BacktestService:
         normalized_pair = pair.strip().lower()
 
         if hasattr(self.repository, "list_candle_events"):
-            import asyncio
-
-            rows_by_interval = await asyncio.gather(*(
-                self.repository.list_candle_events(
+            # Query timeframes sequentially: the app shares a small Supavisor pool,
+            # and concurrent 1m/5m/15m reads can monopolize every connection.
+            # list_candle_events applies its SQL revision-deduplication before LIMIT,
+            # so fetching 3x the requested bars only wastes DB/network/Python memory.
+            events = []
+            for interval in ("1min", "5min", "15min"):
+                rows = await self.repository.list_candle_events(
                     pair=normalized_pair,
                     interval=interval,
-                    limit=min(36_000, limit * 3),
+                    limit=limit,
                 )
-                for interval in ("1min", "5min", "15min")
-            ))
-            events = [event for rows in rows_by_interval for event in rows]
+                events.extend(rows)
         else:
             # Backward-compatible fallback for lightweight repositories and tests.
             events = await self.repository.list_events(

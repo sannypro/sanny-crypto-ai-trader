@@ -2,7 +2,7 @@
 
 **Repository:** `sannypro/sanny-crypto-ai-trader`  
 **Default branch:** `main`  
-**Audit snapshot:** 2026-12-05 (UTC)  
+**Audit snapshot:** 2026-12-06 (UTC)  
 **Purpose:** Persistent project plan and restart context for future ChatGPT conversations.
 
 > This document records the state observed during the 2026-12-05 audit. Production counts and deployment state are snapshots, not guarantees about the current state. A future session must re-check GitHub, Render, Supabase, and logs before claiming that a task is complete.
@@ -40,6 +40,15 @@
 - A prior Render log contained a SQLAlchemy QueuePool timeout (`QueuePool limit of size 3 overflow 0 reached`). A later short error-log query returned no entries, but the issue still needs monitoring and load testing.
 - Security documentation/code inspection raised a first-time dashboard bootstrap-token verification question. Verify the current setup route and configuration before calling this fixed.
 - A manual-only Git history secret-cleanup workflow exists. Its successful execution was not verified in the audit. Check workflow runs and rotate any credential that was ever committed.
+
+### Latest execution update — 2026-12-06 (UTC)
+
+- **Stage 7.2 completed:** PR #35 merged as commit `a718df2ca28b3cf9d82a319d136c86f76f3c914d`; PR CI and post-merge main CI passed (Ruff + pytest). Render deployment `dep-dca9jqcipgvc73a630v0` is Live. First-time dashboard password setup now requires a separate `PAPER_DASHBOARD_SETUP_TOKEN` (32+ characters) in `X-Dashboard-Setup-Token`. Existing dashboard credentials and login path were not changed; the production setup token is not needed for the already-initialized database.
+- **Stage 7.1 remains incomplete:** GitHub API reports `main` is not protected and required checks are disabled. No workflow-dispatch run exists for the all-branches/all-tags history rewrite. Do not run it without a separate explicit user authorization because it rewrites public Git history and force-pushes all refs. Secret/code scanning alert status could not be verified through the available API path; an empty keyword search is not proof of clean history. Bitbank permission mode has not been independently verified.
+- **Stage 8 production recheck:** At DB time `2026-12-05 23:17:46 UTC`, `autonomous-paper-entry` had been reclaimed after its 15-minute stale timeout and a new run was active with a valid `paper-position-manager` lease through `23:20:16 UTC`. Its last completed/successful run was still `21:49:19 UTC`, and the latest decision audit remained `21:44:33 UTC`. Recheck completion/audit after the current lease expires; do not manually edit the scheduler row or ledger.
+- A single Render `QueuePool limit of size 3 overflow 0 reached` error was observed at `23:11:18 UTC` during the rolling deployment, at scheduler `claim_scheduler_job` pool checkout. The deployment later became Live and the subsequent queried post-deploy error-log window returned no matches. This is not yet a proven recurring failure.
+- App-only `pg_stat_statements` (excluding MCP/admin-query comments) shows the candle-history ORM read as the main repeated data query: 8,489 calls, ~392 ms mean, 31.8 s max, ~23.8 million rows returned cumulatively. The loader was requesting 3× its per-timeframe candle limit even though SQL already deduplicates revisions before applying LIMIT, and it fetched three timeframes concurrently. The current reliability change reduces each request to the exact requested limit and serializes the three timeframe reads; background backfill and refresh concurrency are being made configurable with a conservative default of 1. This is a measured code-load reduction, not yet a production-verified QueuePool fix.
+- `market_events` was ~260 MB / ~479,700 live rows at the inspected snapshot. Keep future diagnostics bounded; several very slow aggregate SQL requests had `POST /mcp` tags and were diagnostic queries, not application queries.
 
 ### Important interpretation
 The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
@@ -165,13 +174,14 @@ Do these stages in order. Each stage must have evidence and an acceptance check 
 ## 4. Immediate next execution backlog
 
 Start here, not with new features:
-1. **Stage 7.1:** Verify history cleanup workflow status and credential rotation need.
-2. **Stage 7.2:** Inspect/fix first-time dashboard setup token enforcement with tests.
-3. **Stage 8.1:** Reproduce and fix scheduler stuck-running/restart recovery; verify in Supabase after deployment.
-4. **Stage 8.2:** Load-test and resolve DB QueuePool contention.
-5. **Stage 9.1:** Produce exact per-pair candle readiness diagnostics and fix freshness/backfill fairness.
-6. **Stage 10.1:** Verify Bitbank Read-Only account API using Render-stored credentials; never request secrets in chat.
-7. Then build decision visibility and genuine paper lifecycle evidence.
+1. **Stage 7.1 (still open):** Resolve branch protection/required checks, verify secret-scanning state, inspect exposure/rotation evidence, and verify Bitbank key permission mode. Do not execute the destructive history rewrite without separate explicit authorization.
+2. **Stage 7.2 (complete):** Dashboard first-time setup token enforcement merged/deployed in `a718df2`; do not re-open setup or reset production credentials.
+3. **Stage 8.1 (in progress):** Confirm the currently reclaimed `autonomous-paper-entry` run reaches completed/error and writes an audit; continue restart/recovery integration testing.
+4. **Stage 8.2 (in progress):** Merge/deploy the reduced historical-read and worker-concurrency patch; observe pool timeouts and app-only query latency under normal use before calling this fixed.
+5. **Stage 8.3:** Verify health/readiness endpoints, versioned migrations, and backup/restore drill.
+6. **Stage 9.1:** Produce exact per-pair candle readiness diagnostics and fix freshness/backfill fairness.
+7. **Stage 10.1:** Verify Bitbank Read-Only account API using Render-stored credentials; never request secrets in chat.
+8. Then build decision visibility and genuine paper lifecycle evidence.
 
 ## 5. Rules for future ChatGPT sessions
 
