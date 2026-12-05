@@ -852,6 +852,7 @@ function updateRunNowControl(){
 function setAuthUI(loggedIn){
   updateRunNowControl();
   $("dashboardPassword").hidden=loggedIn;
+  $("dashboardSetupToken").hidden=loggedIn||!passwordSetupRequired;
   $("connectBtn").hidden=loggedIn;
   $("logoutBtn").hidden=!loggedIn;
   $("connectBtn").textContent=passwordSetupRequired?"🔐 Set password":"🔐 Login";
@@ -1586,6 +1587,7 @@ async function connect(){
   try{
     await request(passwordSetupRequired?"auth/setup":"auth/login",{
       method:"POST",
+      headers:passwordSetupRequired?{"X-Dashboard-Setup-Token":setupToken}:{},
       body:JSON.stringify({password})
     });
     $("dashboardPassword").value="";
@@ -1839,6 +1841,7 @@ $("decisionSort").addEventListener("change",renderDecisionExplorer);
 $("expandDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=true));
 $("collapseDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=false));
 $("dashboardPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
+$("dashboardSetupToken").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
 setupDashboardCategories();
 restoreSession();
 </script>
