@@ -357,6 +357,8 @@ async def lifespan(application: FastAPI):
                 stop_event=candle_refresh_stop_event,
                 interval_seconds=settings.market_data_candle_refresh_interval_seconds,
                 lookback_seconds=settings.market_data_candle_refresh_lookback_seconds,
+                priority_pairs=configured_refresh_pairs,
+                pair_concurrency=4,
             ),
             name="bitbank-recent-candle-refresh",
         )
