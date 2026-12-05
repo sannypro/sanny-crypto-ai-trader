@@ -1,3 +1,4 @@
+import asyncio
 from decimal import Decimal
 
 import pytest
@@ -84,6 +85,48 @@ async def test_refresh_ingests_only_recent_fully_closed_candles():
     assert [call[1] for call in client.calls] == ["1min", "5min", "15min"]
     assert all(source == "rest_historical" for source, _ in processor.calls)
     assert all(len(candles) == 1 for _, candles in processor.calls)
+
+
+
+@pytest.mark.asyncio
+async def test_refresh_prioritizes_configured_pairs_and_bounds_pair_concurrency():
+    now_ms = 1_800_000_000_000
+    client = FakeCandleClient(now_ms)
+    processor = FakeCandleProcessor()
+    active = 0
+    max_active = 0
+    original_get = client.get_candlesticks
+
+    async def tracked_get(pair, interval, date=None):
+        nonlocal active, max_active
+        active += 1
+        max_active = max(max_active, active)
+        try:
+            await asyncio.sleep(0.01)
+            return await original_get(pair, interval, date)
+        finally:
+            active -= 1
+
+    client.get_candlesticks = tracked_get
+    result = await refresh_recent_candles(
+        client,
+        processor,
+        ["btc_jpy", "ada_jpy", "eth_jpy", "xrp_jpy", "bnb_jpy"],
+        priority_pairs=["eth_jpy", "btc_jpy", "xrp_jpy"],
+        pair_concurrency=2,
+        request_spacing_seconds=0,
+        now_ms=now_ms,
+    )
+
+    first_interval_pairs = [
+        pair for pair, interval in client.calls if interval == "1min"
+    ]
+    assert first_interval_pairs == [
+        "eth_jpy", "btc_jpy", "xrp_jpy", "ada_jpy", "bnb_jpy"
+    ]
+    assert 1 < max_active <= 2
+    assert result["requests"] == 15
+    assert result["failures"] == 0
 
 
 @pytest.mark.asyncio
