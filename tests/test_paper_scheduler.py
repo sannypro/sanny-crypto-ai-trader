@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -403,4 +404,66 @@ async def test_scheduler_marks_auto_entry_interrupted_when_shutdown_cancels_cycl
         lease = await repository.get_worker_lease(lease_name=LEASE_NAME)
         assert lease["owner_id"] is None
     finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_shadow_tracking_does_not_block_position_or_hourly_entry_scheduler(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'paper-shadow-nonblocking.db'}"
+    )
+    manager = FakePositionManager()
+    manager.release.set()
+
+    class BlockingShadowTracker:
+        def __init__(self):
+            self.calls = 0
+            self.started = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def process_pending(self, *, now_ms):
+            self.calls += 1
+            self.started.set()
+            await self.release.wait()
+
+    class AutoEntry:
+        def __init__(self):
+            self.calls = 0
+
+        async def run_cycle(self, *, now_ms):
+            self.calls += 1
+            return SimpleNamespace(state="no_trade")
+
+    shadow = BlockingShadowTracker()
+    auto_entry = AutoEntry()
+    try:
+        await repository.initialize(now_ms=NOW)
+        scheduler = PaperPositionScheduler(
+            paper_ledger_repository=repository,
+            paper_position_manager=manager,
+            paper_auto_entry_service=auto_entry,
+            paper_shadow_trade_tracker=shadow,
+            interval_seconds=15,
+            lease_seconds=180,
+            owner_id="shadow-nonblocking-test",
+        )
+
+        assert await asyncio.wait_for(scheduler.run_once(now_ms=NOW), timeout=2)
+        await asyncio.wait_for(shadow.started.wait(), timeout=1)
+        assert manager.calls == 1
+        assert auto_entry.calls == 1
+        assert not shadow.release.is_set()
+
+        # The next position pass also completes even though the previous markout
+        # query is still blocked, and it does not start an overlapping query.
+        assert await asyncio.wait_for(
+            scheduler.run_once(now_ms=NOW + 15_000),
+            timeout=2,
+        )
+        assert manager.calls == 2
+        assert shadow.calls == 1
+    finally:
+        shadow.release.set()
+        if scheduler._shadow_task is not None:
+            await asyncio.gather(scheduler._shadow_task, return_exceptions=True)
         await repository.close()
