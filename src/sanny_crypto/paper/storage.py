@@ -1196,7 +1196,10 @@ class SQLAlchemyPaperLedgerRepository:
             ).label("fully_resolved_candidates"),
         ]
         for horizon in horizon_names:
-            aggregate_columns.extend(horizon_expressions(horizon).values())
+            aggregate_columns.extend(
+                expression.label(name)
+                for name, expression in horizon_expressions(horizon).items()
+            )
 
         def format_scope(row) -> dict:
             raw = dict(row._mapping)
