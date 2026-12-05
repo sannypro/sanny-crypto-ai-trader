@@ -146,4 +146,7 @@ def test_manual_run_button_is_part_of_authenticated_overview():
 
     assert 'id="runNowBtn"' in dashboard
     assert 'request("scheduler/run-now"' in dashboard
-    assert '$("runNowBtn").disabled=!loggedIn' in dashboard
+    assert "function updateRunNowControl()" in dashboard
+    assert "manualRunCooldownUntil" in dashboard
+    assert "আবার চালানো যাবে" in dashboard
+    assert "lastEntryStarted+600000" in dashboard
