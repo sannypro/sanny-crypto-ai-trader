@@ -371,8 +371,13 @@ async def test_manual_run_now_bypasses_hourly_cadence_but_has_persistent_cooldow
             self.calls = 0
 
         async def run_cycle(self, *, now_ms):
+            from sanny_crypto.paper.models import PaperAutoEntryCycleResponse
+
             self.calls += 1
-            return SimpleNamespace(state="no_trade")
+            return PaperAutoEntryCycleResponse(
+                state="no_trade",
+                generated_at_ms=now_ms,
+            )
 
     manager = FakePositionManager()
     manager.release.set()
