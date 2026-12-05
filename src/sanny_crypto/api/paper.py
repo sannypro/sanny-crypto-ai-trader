@@ -214,39 +214,30 @@ async def get_paper_shadow_trades(
     """Return private hypothetical markouts; this endpoint never interacts with the paper ledger."""
     await require_dashboard_auth(request)
     repository = request.app.state.paper_ledger_repository
+    now_ms = int(time.time() * 1000)
     try:
         items = await repository.list_recent_shadow_trades(limit=limit)
+        analytics = await repository.get_shadow_trade_analytics(
+            now_ms=now_ms,
+            sample_limit=500,
+        )
     except LookupError as exc:
         raise HTTPException(status_code=503, detail="Paper account is not initialized.") from exc
 
-    resolved_24h = [
-        (item.get("horizon_results_json") or {}).get("24h", {})
-        for item in items
-    ]
-    resolved_24h = [
-        item for item in resolved_24h
-        if isinstance(item, dict) and item.get("status") == "resolved"
-    ]
-    positive = sum(1 for item in resolved_24h if item.get("outcome") == "profitable")
-    negative = sum(1 for item in resolved_24h if item.get("outcome") == "loss")
-    tracking = sum(
-        1 for item in items
-        if any(
-            not isinstance(value, dict) or value.get("status") != "resolved"
-            for value in (item.get("horizon_results_json") or {}).values()
-        )
-    )
+    horizon_24h = analytics["all_time"]["horizons"]["24h"]
     return {
         "environment": "paper_shadow_only",
         "live_trading_enabled": False,
-        "generated_at_ms": int(time.time() * 1000),
+        "generated_at_ms": now_ms,
         "summary": {
-            "total": len(items),
-            "tracking": tracking,
-            "resolved_24h": len(resolved_24h),
-            "profitable_24h": positive,
-            "loss_24h": negative,
+            "total": analytics["all_time"]["total_candidates"],
+            "tracking": analytics["all_time"]["tracking_candidates"],
+            "resolved_24h": horizon_24h["resolved"],
+            "profitable_24h": horizon_24h["profitable"],
+            "loss_24h": horizon_24h["loss"],
+            "win_rate_24h_pct": horizon_24h["win_rate_pct"],
         },
+        "analytics": analytics,
         "items": items,
         "note": (
             "Hypothetical long markouts only. No orders, paper cash, positions or risk settings "

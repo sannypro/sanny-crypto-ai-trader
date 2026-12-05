@@ -236,3 +236,110 @@ async def test_shadow_tracker_check_interval_prevents_duplicate_polling():
     assert await tracker.process_pending(now_ms=NOW) == 0
     assert await tracker.process_pending(now_ms=NOW + 15_000) == 0
     assert market.calls == []
+
+
+def candidate_for(pair, stage, reason):
+    item = shadow_candidate()
+    item["pair"] = pair
+    item["blocked_stage"] = stage
+    item["rejection_reasons"] = [reason]
+    return item
+
+
+@pytest.mark.asyncio
+async def test_shadow_analytics_aggregates_all_candidates_and_reports_bounded_reason_coverage():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        candidates = [
+            ("btc_jpy", "python", "python_strategy_validation_failed:btc_jpy"),
+            ("eth_jpy", "gemini", "gemini_market_context_not_suitable_for_long_spot:eth_jpy"),
+            ("xrp_jpy", "python", "python_strategy_validation_failed:xrp_jpy"),
+        ]
+        shadow_ids = []
+        for pair, stage, reason in candidates:
+            response = PaperAutoEntryCycleResponse(
+                state="no_trade",
+                generated_at_ms=NOW + len(shadow_ids) * 1000,
+                scanner_eligible_pairs=3,
+                pairs_evaluated=3,
+                shadow_candidates=[candidate_for(pair, stage, reason)],
+            )
+            await repository.record_auto_entry_decision(response)
+            stored = await repository.list_recent_shadow_trades(limit=10)
+            shadow_ids.append(next(item["shadow_id"] for item in stored if item["pair"] == pair))
+
+        # Resolve one complete scenario and only the 1h horizon of a second one.
+        all_resolved = {
+            "1h": {
+                "status": "resolved",
+                "outcome": "profitable",
+                "net_return_bps": "25.00",
+                "estimated_net_pnl_jpy": "2.50",
+            },
+            "4h": {
+                "status": "resolved",
+                "outcome": "loss",
+                "net_return_bps": "-10.00",
+                "estimated_net_pnl_jpy": "-1.00",
+            },
+            "24h": {
+                "status": "resolved",
+                "outcome": "profitable",
+                "net_return_bps": "50.00",
+                "estimated_net_pnl_jpy": "5.00",
+            },
+        }
+        assert await repository.update_shadow_trade_horizons(
+            shadow_id=shadow_ids[0],
+            horizon_results_json=all_resolved,
+            updated_at_ms=NOW + 10_000,
+        )
+        partial = {
+            "1h": {
+                "status": "resolved",
+                "outcome": "loss",
+                "net_return_bps": "-55.00",
+                "estimated_net_pnl_jpy": "-5.50",
+            },
+            "4h": {"status": "pending"},
+            "24h": {"status": "pending"},
+        }
+        assert await repository.update_shadow_trade_horizons(
+            shadow_id=shadow_ids[1],
+            horizon_results_json=partial,
+            updated_at_ms=NOW + 11_000,
+        )
+
+        analytics = await repository.get_shadow_trade_analytics(
+            now_ms=NOW + 20_000,
+            sample_limit=2,
+        )
+
+        all_time = analytics["all_time"]
+        assert all_time["total_candidates"] == 3
+        assert all_time["tracking_candidates"] == 2
+        assert all_time["fully_resolved_candidates"] == 1
+        assert all_time["horizons"]["1h"]["resolved"] == 2
+        assert all_time["horizons"]["1h"]["profitable"] == 1
+        assert all_time["horizons"]["1h"]["loss"] == 1
+        assert all_time["horizons"]["1h"]["win_rate_pct"] == 50.0
+        assert all_time["horizons"]["4h"]["resolved"] == 1
+        assert all_time["horizons"]["24h"]["resolved"] == 1
+        stage_counts = {
+            item["blocked_stage"]: item["total_candidates"]
+            for item in all_time["by_stage"]
+        }
+        assert stage_counts == {"python": 2, "gemini": 1}
+        sample = analytics["reason_sample"]
+        assert sample["sampled_candidates"] == 2
+        assert sample["total_candidates"] == 3
+        assert sample["complete"] is False
+        assert sample["top_reasons"]
+        assert analytics["last_7d"]["total_candidates"] == 3
+    finally:
+        await repository.close()

@@ -280,6 +280,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
       <div class="info-box"><small>Net-positive · ২৪h</small><b id="shadowPositive">—</b></div>
       <div class="info-box"><small>এখনো track হচ্ছে</small><b id="shadowTracking">—</b></div>
     </div>
+    <div class="metric-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">
+      <div class="info-box"><small>১ ঘণ্টা · resolved / win rate</small><b id="shadow1hSummary">—</b></div>
+      <div class="info-box"><small>৪ ঘণ্টা · resolved / win rate</small><b id="shadow4hSummary">—</b></div>
+      <div class="info-box"><small>২৪ ঘণ্টা · resolved / win rate</small><b id="shadow24hSummary">—</b></div>
+    </div>
+    <div class="subheading">কোন gate কত candidate আটকে দিয়েছে?</div>
+    <div id="shadowStageSummary"><div class="empty">Analytics-এর অপেক্ষায়।</div></div>
+    <div id="shadowReasonSummary" class="decision-help">Rejection reason-এর sample coverage এখনো পাওয়া যায়নি।</div>
     <div id="shadowTrades"><div class="empty">Shadow outcome-এর অপেক্ষায়।</div></div>
   </section>
 
@@ -382,11 +390,16 @@ function renderBot(scheduler,performance){
   }
   const active=!!scheduler.enabled && !!scheduler.running && !!scheduler.auto_entry_enabled;
   const state=scheduler.last_auto_entry_state;
+  const isEntryRunning=state==="running";
+  const startedAt=Number(scheduler.last_auto_entry_started_at_ms)||0;
+  const elapsedSeconds=isEntryRunning&&startedAt?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):null;
+  const elapsedLabel=elapsedSeconds==null?"—":elapsedSeconds<60?elapsedSeconds+" sec":Math.floor(elapsedSeconds/60)+"m "+(elapsedSeconds%60)+"s";
   const label=active?"Auto paper bot চালু":scheduler.enabled?"Scheduler enabled · checking":"Scheduler বন্ধ";
   $("botStatus").className="status-pill "+(active?"good":scheduler.enabled?"warn":"bad");
   setText("botStatus",active?"চালু":scheduler.enabled?"আংশিক চালু":"বন্ধ");
   setText("botHeadline",label);
-  const description=state==="filled"?"সর্বশেষ cycle-এ paper order fill হয়েছে।":
+  const description=isEntryRunning?"বর্তমান auto-entry cycle চলছে · "+elapsedLabel+". AI review শেষ হলে decision ও shadow record সংরক্ষিত হবে।":
+    state==="filled"?"সর্বশেষ cycle-এ paper order fill হয়েছে।":
     state==="no_trade"?"সর্বশেষ cycle হয়েছে, তবে entry-এর শর্ত মেলেনি।":
     state==="blocked"?"সর্বশেষ cycle risk/safety gate-এ আটকে গেছে।":
     scheduler.last_auto_entry_error?"সর্বশেষ auto-entry cycle-এ error হয়েছে।":
@@ -407,12 +420,13 @@ function renderBot(scheduler,performance){
     ["Auto entry",scheduler.auto_entry_enabled?"সক্রিয়":"বন্ধ"],
     ["Entry check interval",scheduler.auto_entry_interval_seconds?Math.round(scheduler.auto_entry_interval_seconds/60)+" মিনিট":"—"],
     ["শেষ auto-entry cycle",stateText(state)],
+    ["বর্তমান cycle elapsed",isEntryRunning?elapsedLabel:"—"],
     ["শেষ cycle সম্পন্ন",dateTime(scheduler.last_auto_entry_completed_at_ms)],
     ["Position monitor runs",scheduler.runs_completed??0],
     ["Lease status",scheduler.shared_lease_owner?"Worker lease held":"Free"]
   ];
   $("schedulerPanel").innerHTML=lines.map(([k,v])=>'<div class="validation-row"><span>'+safe(k)+'</span><b>'+safe(v)+'</b></div>').join("")+
-    (scheduler.last_auto_entry_error?'<div class="error">শেষ error: '+safe(scheduler.last_auto_entry_error)+'</div>':"")+
+    (scheduler.last_auto_entry_error&&isEntryRunning?'<div class="decision-help">আগের run recover করা হয়েছে; নতুন cycle চলছে।</div>':scheduler.last_auto_entry_error?'<div class="error">শেষ error: '+safe(scheduler.last_auto_entry_error)+'</div>':"")+
     (scheduler.last_error?'<div class="error">Scheduler error: '+safe(scheduler.last_error)+'</div>':"");
 }
 function renderPerformance(perf,portfolio){
@@ -683,6 +697,43 @@ function renderDecisionExplorer(){
 function shadowStageText(stage){
   return ({provider:"AI provider",gemini:"Gemini review",python:"Python strategy",walk_forward:"Walk-forward selection",execution:"Execution / risk"}[stage]||stage||"তথ্য নেই");
 }
+function shadowHorizonSummary(stats){
+  const row=obj(stats);
+  const resolved=Number(row.resolved)||0;
+  if(!resolved)return "0 resolved";
+  const win=row.win_rate_pct==null?"—":fmt(row.win_rate_pct)+"%";
+  const avg=row.average_net_return_bps==null?"—":fmt(row.average_net_return_bps)+" bps";
+  return resolved+" resolved · "+win+" wins · avg "+avg;
+}
+function renderShadowAnalytics(analytics){
+  const all=obj(analytics?.all_time);
+  const stages=arr(all.by_stage);
+  const reasons=obj(analytics?.reason_sample);
+  if(!stages.length){
+    $("shadowStageSummary").innerHTML='<div class="empty">এখনো কোনো priceable rejected candidate record হয়নি।</div>';
+  }else{
+    $("shadowStageSummary").innerHTML='<div class="table-wrap"><table><thead><tr><th>Gate</th><th>Candidate</th><th>১h resolved</th><th>৪h resolved</th><th>২৪h win rate</th></tr></thead><tbody>'+
+      stages.map(stage=>{
+        const h1=obj(obj(stage.horizons)["1h"]);
+        const h4=obj(obj(stage.horizons)["4h"]);
+        const h24=obj(obj(stage.horizons)["24h"]);
+        const win=h24.win_rate_pct==null?"—":fmt(h24.win_rate_pct)+"%";
+        return '<tr><td>'+safe(shadowStageText(stage.blocked_stage))+'</td>'+
+          '<td>'+safe(stage.total_candidates??0)+'<div class="decision-caption">'+safe(stage.tracking_candidates??0)+' tracking</div></td>'+
+          '<td>'+safe(h1.resolved??0)+'</td><td>'+safe(h4.resolved??0)+'</td><td>'+safe(win)+'</td></tr>';
+      }).join("")+'</tbody></table></div>';
+  }
+  const sampleSize=Number(reasons.sampled_candidates)||0;
+  const total=Number(reasons.total_candidates)||0;
+  const coverage=reasons.complete?"complete":"sampled "+sampleSize+" of "+total;
+  const topReasons=arr(reasons.top_reasons).slice(0,5);
+  const reasonHtml=topReasons.length
+    ?'<div class="subheading">Top rejection reasons · '+safe(coverage)+'</div>'+topReasons.map(r=>
+      '<div class="validation-row"><span>'+safe(shadowStageText(r.blocked_stage))+' · '+safe(r.reason)+'</span><b>'+safe(r.count)+'</b></div>'
+    ).join("")
+    :'No rejection reason recorded yet.';
+  $("shadowReasonSummary").innerHTML='All-time aggregates: '+safe(all.total_candidates??0)+' candidates · '+safe(all.fully_resolved_candidates??0)+' fully resolved · trailing 7d: '+safe(obj(analytics?.last_7d).total_candidates??0)+' candidates. '+reasonHtml;
+}
 function shadowHorizonText(item,horizon){
   const result=obj(obj(item.horizon_results_json)[horizon]);
   if(result.status!=="resolved")return result.data_status==="awaiting_closed_future_candle"?"ডেটার অপেক্ষা":"সময় হলে দেখাবে";
@@ -694,12 +745,19 @@ function shadowHorizonText(item,horizon){
 function renderShadowTrades(data){
   const items=arr(data?.items);
   const summary=obj(data?.summary);
-  setText("shadowTotal",items.length+" candidates");
+  const analytics=obj(data?.analytics);
+  const all=obj(analytics.all_time);
+  const horizons=obj(all.horizons);
+  setText("shadowTotal",(all.total_candidates??summary.total??items.length)+" total candidates");
   setText("shadowResolved",summary.resolved_24h??0);
-  setText("shadowPositive",summary.profitable_24h??0);
-  setText("shadowTracking",summary.tracking??0);
+  setText("shadowPositive",(summary.profitable_24h??0)+(summary.win_rate_24h_pct==null?"":" · "+fmt(summary.win_rate_24h_pct)+"%"));
+  setText("shadowTracking",all.tracking_candidates??summary.tracking??0);
+  setText("shadow1hSummary",shadowHorizonSummary(horizons["1h"]));
+  setText("shadow4hSummary",shadowHorizonSummary(horizons["4h"]));
+  setText("shadow24hSummary",shadowHorizonSummary(horizons["24h"]));
+  renderShadowAnalytics(analytics);
   if(!items.length){
-    $("shadowTrades").innerHTML='<div class="empty">এখনো কোনো priceable rejected candidate পাওয়া যায়নি। Market-data pending coin-গুলোকে ইচ্ছাকৃতভাবে fake shadow trade বানানো হয় না।</div>';
+    $("shadowTrades").innerHTML='<div class="empty">এখনো কোনো priceable rejected candidate পাওয়া যায়নি। Market-data pending coin-গুলোকে ইচ্ছাকৃতভাবে fake shadow trade বানানো হয় না। নতুন decision cycle শেষ হলে record এখানে আসবে।</div>';
     return;
   }
   $("shadowTrades").innerHTML='<div class="table-wrap"><table><thead><tr><th>Coin / Strategy</th><th>কোন gate আটকে দিয়েছে</th><th>Decision entry</th><th>১ ঘণ্টা net</th><th>৪ ঘণ্টা net</th><th>২৪ ঘণ্টা net</th></tr></thead><tbody>'+
