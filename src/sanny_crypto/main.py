@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from sanny_crypto.analysis.service import TechnicalAnalysisService
 from sanny_crypto.api.analysis import router as analysis_router
 from sanny_crypto.api.backtest import router as backtest_router
+from sanny_crypto.api.bitbank_account import router as bitbank_account_router
 from sanny_crypto.api.health import router as health_router
 from sanny_crypto.api.intelligence import router as intelligence_router
 from sanny_crypto.api.market import router as market_router
@@ -29,6 +30,7 @@ from sanny_crypto.backtest.service import BacktestService
 from sanny_crypto.config import get_settings
 from sanny_crypto.exchange.bitbank.catalog import BitbankMarketCatalogClient
 from sanny_crypto.exchange.bitbank.client import BitbankPublicClient
+from sanny_crypto.exchange.bitbank.private_client import BitbankReadOnlyClient
 from sanny_crypto.intelligence.gemini import GeminiMarketInterpreter
 from sanny_crypto.intelligence.multi_provider import MultiProviderMarketInterpreter
 from sanny_crypto.intelligence.service import MarketIntelligenceService
@@ -65,7 +67,8 @@ LOGGER = logging.getLogger("uvicorn.error")
 async def lifespan(application: FastAPI):
     settings = get_settings()
     client = BitbankPublicClient(settings=settings)
-    catalog_client = BitbankMarketCatalogClient(
+    bitbank_private_client = None
+    if settings.bitbank_api_key and settings.bitbank_api_secret:\n        api_key = settings.bitbank_api_key.get_secret_value()\n        api_secret = settings.bitbank_api_secret.get_secret_value()\n        if api_key and api_secret:\n            bitbank_private_client = BitbankReadOnlyClient(api_key, api_secret)\n    catalog_client = BitbankMarketCatalogClient(
         base_url=settings.bitbank_catalog_base_url,
         timeout_seconds=settings.bitbank_request_timeout_seconds,
     )
@@ -91,6 +94,7 @@ async def lifespan(application: FastAPI):
     processor = MarketDataProcessor(repository)
     application.state.settings = settings
     application.state.bitbank_public_client = client
+    application.state.bitbank_private_client = bitbank_private_client
     application.state.bitbank_catalog_client = catalog_client
     application.state.market_event_repository = repository
     application.state.paper_ledger_repository = paper_repository
@@ -414,7 +418,7 @@ async def lifespan(application: FastAPI):
             except asyncio.CancelledError:
                 pass
         await news_client.aclose()
-        await catalog_client.aclose()
+        if bitbank_private_client is not None:\n            await bitbank_private_client.aclose()\n        await catalog_client.aclose()
         await client.aclose()
         await paper_repository.close()
         await news_repository.close()
@@ -430,6 +434,7 @@ def paper_dashboard():
     dashboard_file = Path(__file__).parent / "static" / "paper_dashboard.html"
     return FileResponse(dashboard_file, media_type="text/html")
 app.include_router(health_router, prefix=settings.api_prefix)
+app.include_router(bitbank_account_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(market_data_router, prefix=settings.api_prefix)
 app.include_router(analysis_router, prefix=settings.api_prefix)
