@@ -225,6 +225,41 @@ Index(
     paper_entry_decision_audits.c.generated_at_ms,
 )
 
+paper_shadow_trade_outcomes = Table(
+    "paper_shadow_trade_outcomes",
+    metadata,
+    Column("shadow_id", String(32), primary_key=True),
+    Column(
+        "audit_id",
+        String(32),
+        ForeignKey("paper_entry_decision_audits.audit_id"),
+        nullable=False,
+    ),
+    Column("generated_at_ms", BigInteger, nullable=False),
+    Column("pair", String(40), nullable=False),
+    Column("strategy", String(40), nullable=True),
+    Column("blocked_stage", String(24), nullable=False),
+    Column("rejection_reasons_json", JSON, nullable=False),
+    Column("entry_price_jpy", AMOUNT, nullable=False),
+    Column("entry_price_source", String(24), nullable=False),
+    Column("fee_bps_per_side", AMOUNT, nullable=False),
+    Column("slippage_bps_per_side", AMOUNT, nullable=False),
+    Column("spread_cost_bps", AMOUNT, nullable=False),
+    Column("reference_notional_jpy", AMOUNT, nullable=False),
+    Column("horizon_results_json", JSON, nullable=False),
+    Column("created_at_ms", BigInteger, nullable=False),
+    Column("updated_at_ms", BigInteger, nullable=False),
+)
+Index(
+    "ix_paper_shadow_trades_created",
+    paper_shadow_trade_outcomes.c.created_at_ms,
+)
+Index(
+    "ix_paper_shadow_trades_pair_created",
+    paper_shadow_trade_outcomes.c.pair,
+    paper_shadow_trade_outcomes.c.created_at_ms,
+)
+
 class InsufficientPaperCashError(ValueError):
     """A paper BUY would make the virtual cash balance negative."""
 
@@ -960,11 +995,149 @@ class SQLAlchemyPaperLedgerRepository:
             ],
             "execution_summary_json": execution_summary,
         }
+        shadow_rows = []
+        horizon_ms = {
+            "1h": 60 * 60 * 1000,
+            "4h": 4 * 60 * 60 * 1000,
+            "24h": 24 * 60 * 60 * 1000,
+        }
+        allowed_stages = {"provider", "gemini", "python", "walk_forward", "execution"}
+        for item in getattr(response, "shadow_candidates", [])[:200]:
+            if not isinstance(item, dict):
+                continue
+            pair = str(item.get("pair", "")).strip().lower()[:40]
+            pair_parts = pair.split("_")
+            if (
+                len(pair_parts) != 2
+                or not all(part.isalnum() for part in pair_parts)
+                or not pair.replace("_", "").isalnum()
+            ):
+                continue
+            stage = str(item.get("blocked_stage", "")).strip().lower()
+            if stage not in allowed_stages:
+                continue
+            try:
+                entry_price = Decimal(str(item.get("entry_price_jpy")))
+                fee_bps = Decimal(str(item.get("fee_bps_per_side", "0")))
+                slippage_bps = Decimal(str(item.get("slippage_bps_per_side", "0")))
+                spread_bps = Decimal(str(item.get("spread_cost_bps", "0")))
+                reference_notional = Decimal(str(item.get("reference_notional_jpy", "10000")))
+            except (InvalidOperation, TypeError, ValueError):
+                continue
+            if (
+                not entry_price.is_finite() or entry_price <= 0
+                or not fee_bps.is_finite() or fee_bps < 0 or fee_bps > 1000
+                or not slippage_bps.is_finite() or slippage_bps < 0 or slippage_bps > 1000
+                or not spread_bps.is_finite() or spread_bps < 0 or spread_bps > 1000
+                or not reference_notional.is_finite()
+                or reference_notional <= 0 or reference_notional > Decimal("1000000")
+            ):
+                continue
+            created_at_ms = int(response.generated_at_ms)
+            horizon_results = {
+                key: {
+                    "status": "pending",
+                    "target_at_ms": created_at_ms + offset,
+                }
+                for key, offset in horizon_ms.items()
+            }
+            reasons = item.get("rejection_reasons", [])
+            if not isinstance(reasons, list):
+                reasons = []
+            shadow_rows.append({
+                "shadow_id": uuid4().hex,
+                "audit_id": audit_id,
+                "generated_at_ms": created_at_ms,
+                "pair": pair,
+                "strategy": (
+                    str(item.get("strategy"))[:40]
+                    if item.get("strategy") is not None else None
+                ),
+                "blocked_stage": stage,
+                "rejection_reasons_json": [
+                    str(value)[:200] for value in reasons[:20]
+                ],
+                "entry_price_jpy": entry_price,
+                "entry_price_source": (
+                    "best_ask" if item.get("entry_price_source") == "best_ask"
+                    else "last"
+                ),
+                "fee_bps_per_side": fee_bps,
+                "slippage_bps_per_side": slippage_bps,
+                "spread_cost_bps": spread_bps,
+                "reference_notional_jpy": reference_notional,
+                "horizon_results_json": horizon_results,
+                "created_at_ms": created_at_ms,
+                "updated_at_ms": created_at_ms,
+            })
+
         async with self.engine.begin() as connection:
             await connection.execute(
                 paper_entry_decision_audits.insert().values(**values)
             )
+            if shadow_rows:
+                await connection.execute(
+                    paper_shadow_trade_outcomes.insert(), shadow_rows
+                )
         return audit_id
+
+    async def list_pending_shadow_trades(self, *, limit: int = 250) -> list[dict]:
+        """Return bounded shadow trades with at least one unresolved horizon."""
+        if not 1 <= limit <= 1000:
+            raise ValueError("Shadow-trade limit must be between 1 and 1000.")
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(
+                select(paper_shadow_trade_outcomes)
+                .order_by(
+                    paper_shadow_trade_outcomes.c.generated_at_ms.asc(),
+                    paper_shadow_trade_outcomes.c.shadow_id.asc(),
+                )
+                .limit(limit)
+            )).mappings().all()
+        pending = []
+        for row in rows:
+            item = dict(row)
+            horizons = item.get("horizon_results_json") or {}
+            if any(
+                not isinstance(value, dict) or value.get("status") != "resolved"
+                for value in horizons.values()
+            ):
+                pending.append(item)
+        return pending
+
+    async def update_shadow_trade_horizons(
+        self,
+        *,
+        shadow_id: str,
+        horizon_results_json: dict,
+        updated_at_ms: int,
+    ) -> bool:
+        """Persist forward-only markouts for a shadow candidate."""
+        async with self.engine.begin() as connection:
+            result = await connection.execute(
+                update(paper_shadow_trade_outcomes)
+                .where(paper_shadow_trade_outcomes.c.shadow_id == shadow_id)
+                .values(
+                    horizon_results_json=horizon_results_json,
+                    updated_at_ms=int(updated_at_ms),
+                )
+            )
+        return result.rowcount == 1
+
+    async def list_recent_shadow_trades(self, *, limit: int = 100) -> list[dict]:
+        """Return newest shadow trade scenarios for the authenticated dashboard."""
+        if not 1 <= limit <= 500:
+            raise ValueError("Shadow-trade limit must be between 1 and 500.")
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(
+                select(paper_shadow_trade_outcomes)
+                .order_by(
+                    paper_shadow_trade_outcomes.c.generated_at_ms.desc(),
+                    paper_shadow_trade_outcomes.c.shadow_id.desc(),
+                )
+                .limit(limit)
+            )).mappings().all()
+        return [dict(row) for row in rows]
 
     async def list_recent_auto_entry_decisions(self, *, limit: int = 50) -> list[dict]:
         """Read the newest private paper-entry decision audits."""
