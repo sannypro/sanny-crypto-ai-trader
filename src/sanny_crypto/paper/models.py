@@ -193,6 +193,29 @@ class PaperAutoEntryCycleResponse(BaseModel):
     )
 
 
+class PaperStrategyOpenPosition(BaseModel):
+    pair: str
+    open_lot_count: int
+    quantity: Decimal
+    cost_basis_jpy: Decimal
+    marked_position_value_jpy: Decimal | None = None
+    unrealized_pnl_jpy: Decimal | None = None
+
+
+class PaperStrategyAttribution(BaseModel):
+    strategy: str
+    realized_exit_count: int
+    winning_exits: int
+    losing_exits: int
+    breakeven_exits: int
+    win_rate_pct: Decimal
+    net_realized_pnl_jpy: Decimal
+    gross_profit_jpy: Decimal
+    gross_loss_jpy: Decimal
+    profit_factor: Decimal | None = None
+    open_positions: list[PaperStrategyOpenPosition] = Field(default_factory=list)
+
+
 class PaperPerformanceReport(BaseModel):
     generated_at_ms: int
     currency: str = "JPY"
@@ -226,9 +249,15 @@ class PaperPerformanceReport(BaseModel):
     sell_turnover_jpy: Decimal
     open_positions: int
     active_positions: list[str]
+    strategy_attribution: list[PaperStrategyAttribution] = Field(default_factory=list)
+    unattributed_realized_exit_count: int = 0
+    unattributed_realized_pnl_jpy: Decimal = Decimal("0")
+    unattributed_open_positions: list[PaperStrategyOpenPosition] = Field(default_factory=list)
     note: str = (
         "Metrics come from the paper ledger. Unrealized P&L uses fresh ticker marks. "
-        "Exit statistics count SELL fills including partial exits, not completed round trips."
+        "Exit statistics count SELL fills including partial exits, not completed round trips. "
+        "Strategy attribution follows FIFO entry lots; legacy lots without reliable strategy metadata "
+        "remain unattributed. Strategy results are paper-only and do not imply future performance."
     )
 
 class PaperSchedulerStatus(BaseModel):
