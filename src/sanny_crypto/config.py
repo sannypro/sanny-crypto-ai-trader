@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     max_daily_loss_pct: float = Field(default=2.0, gt=0, le=10)
     bitbank_public_base_url: str = "https://public.bitbank.cc"
     bitbank_catalog_base_url: str = "https://api.bitbank.cc/v1"
+    bitbank_api_key: SecretStr | None = None
+    bitbank_api_secret: SecretStr | None = None
     bitbank_stream_url: str = "https://stream.bitbank.cc"
     bitbank_request_timeout_seconds: float = Field(default=8.0, gt=0, le=60)
     bitbank_max_retries: int = Field(default=2, ge=0, le=5)
