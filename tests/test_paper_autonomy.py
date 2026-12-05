@@ -486,7 +486,7 @@ async def test_gemini_validation_failure_reports_safe_field_path_without_respons
 
     assert result.state == "no_trade"
     assert result.rejection_reasons == [
-        "gemini_primary_analysis_failed:GeminiInterpretationError:ValidationError:field_market_bias_literal_error"
+        "gemini_primary_analysis_failed:GeminiInterpretationError:pair_btc_jpy:ValidationError:field_market_bias_literal_error"
     ]
     assert sensitive_value not in repr(result.rejection_reasons)
     assert selection.calls == []
