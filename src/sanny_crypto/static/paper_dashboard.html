@@ -826,7 +826,7 @@ function setAuthUI(loggedIn){
   $("authNote").textContent=loggedIn
     ?"এই browser-এ secure login session সক্রিয়। Logout করলে session শেষ হবে।"
     :passwordSetupRequired
-      ?"প্রথমবার Render Environment-এর PAPER_DASHBOARD_SETUP_TOKEN এবং একটি শক্তিশালী password (কমপক্ষে ১২ অক্ষর) লাগবে। এরপর token আর লাগবে না."
+      ?"প্রথমবার Render Environment-এর PAPER_DASHBOARD_SETUP_TOKEN এবং একটি শক্তিশালী password (কমপক্ষে ১২ অক্ষর) লাগবে। এরপর token আর লাগবে না।"
       :"নিজের সেট করা password দিয়ে Login করো। Secure browser session ৭ দিন থাকবে।";
 }
 function setConnection(label,kind){
@@ -1545,6 +1545,7 @@ async function refreshDashboard(){
   }
 }
 async function connect(){
+  const wasSetup=passwordSetupRequired;
   const password=$("dashboardPassword").value;
   const setupToken=$("dashboardSetupToken").value;
   if(passwordSetupRequired&&!setupToken){setText("authState","প্রথমবারের setup token লিখতে হবে");return}
@@ -1559,7 +1560,8 @@ async function connect(){
     });
     $("dashboardPassword").value="";
     $("dashboardSetupToken").value="";
-    connected=true;setAuthUI(true);setConnection(passwordSetupRequired?"Password তৈরি হয়েছে":"Login সফল","good");
+    passwordSetupRequired=false;
+    connected=true;setAuthUI(true);setConnection(wasSetup?"Password তৈরি হয়েছে":"Login সফল","good");
     await refreshDashboard();
     if(timer)clearInterval(timer);
     timer=setInterval(refreshDashboard,30000);
