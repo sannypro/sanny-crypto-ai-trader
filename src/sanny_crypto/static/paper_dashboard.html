@@ -574,11 +574,12 @@ th{letter-spacing:.75px}
   </section>
 
   <section class="auth rounded-2xl border-slate-700/80 shadow-xl shadow-black/20 backdrop-blur-xl" aria-label="Dashboard password setup and login">
+    <input id="dashboardSetupToken" type="password" autocomplete="off" placeholder="One-time setup token (first setup only)" aria-label="One-time dashboard setup token" hidden>
     <input id="dashboardPassword" type="password" autocomplete="current-password" placeholder="Enter dashboard password" aria-label="Dashboard password">
     <button class="btn primary shadow-lg shadow-emerald-500/10 transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-emerald-300/60" id="connectBtn">🔐 Set password</button>
     <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="logoutBtn" hidden>Logout</button>
     <span class="auth-state" id="authState">Create your password to get started</span>
-    <div class="auth-note" id="authNote">Create a password once, then use it to log in.</div>
+    <div class="auth-note" id="authNote">For first-time setup, enter the one-time token configured in Render and create a password. Future logins need only the password.</div>
   </section>
 
   
@@ -857,11 +858,11 @@ function setAuthUI(loggedIn){
   $("logoutBtn").hidden=!loggedIn;
   $("connectBtn").textContent=passwordSetupRequired?"🔐 Set password":"🔐 Login";
   $("dashboardPassword").autocomplete=passwordSetupRequired?"new-password":"current-password";
-  setText("authState",loggedIn?"Logged in · 7-day session":passwordSetupRequired?"PrimaryDetails password Details Details":"Details Required");
+  setText("authState",loggedIn?"Logged in · 7-day session":passwordSetupRequired?"Create your password to get started":"Login required");
   $("authNote").textContent=loggedIn
     ?"at this stageDetails browser-at this stage secure login session Active. Logout Details session Details Details।"
     :passwordSetupRequired
-      ?"PrimaryDetails at this stageDetails Details password (LowDetails Details Details) Details Details। at this stageDetails Details Details password Details।"
+      ?"Enter the one-time Render PAPER_DASHBOARD_SETUP_TOKEN and create a password of at least 12 characters. The token is not needed after setup."
       :"Log in with your password. The secure browser session lasts up to 7 days.";
 }
 function setConnection(label,kind){
@@ -1580,9 +1581,12 @@ async function refreshDashboard(){
   }
 }
 async function connect(){
+  const wasSetup=passwordSetupRequired;
   const password=$("dashboardPassword").value;
+  const setupToken=$("dashboardSetupToken").value;
+  if(passwordSetupRequired&&!setupToken){setText("authState","First-time setup token is required");return}
   if(!password){setText("authState","Password is required");return}
-  if(passwordSetupRequired&&password.length<12){setText("authState","PrimaryDetails password LowDetails Details Details Details Details");return}
+  if(passwordSetupRequired&&password.length<12){setText("authState","Password must contain at least 12 characters");return}
   $("connectBtn").disabled=true;$("connectBtn").textContent="Please wait…";
   try{
     await request(passwordSetupRequired?"auth/setup":"auth/login",{
@@ -1591,7 +1595,9 @@ async function connect(){
       body:JSON.stringify({password})
     });
     $("dashboardPassword").value="";
-    connected=true;setAuthUI(true);setConnection(passwordSetupRequired?"Password Details Reviewed":"Login Successful","good");
+    $("dashboardSetupToken").value="";
+    passwordSetupRequired=false;
+    connected=true;setAuthUI(true);setConnection(wasSetup?"Password created":"Login successful","good");
     await refreshDashboard();
     if(timer)clearInterval(timer);
     timer=setInterval(refreshDashboard,30000);
