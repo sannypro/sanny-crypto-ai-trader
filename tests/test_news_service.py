@@ -30,6 +30,8 @@ async def test_refresh_persists_and_deduplicates_articles():
     assert len(articles) == 1
     assert articles[0].impact == "high"
     assert articles[0].asset_symbols == ["BTC"]
+    assert articles[0].fetched_at_ms == second.sources[0].fetched_at_ms
+    assert articles[0].first_seen_at_ms == first.sources[0].fetched_at_ms
     await engine.dispose()
 
 
