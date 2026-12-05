@@ -28,6 +28,15 @@ def create_database_engine(database_url: str):
     options = {"pool_pre_ping": True}
     if connect_args:
         options["connect_args"] = connect_args
+    if (url.host or "").endswith(".pooler.supabase.com"):
+        # Supavisor session pools have a small per-project connection cap.
+        # Keep each app/worker process deliberately small; multiple repositories
+        # and the scheduled GitHub runner share the same project-wide allowance.
+        options.update({
+            "pool_size": 3,
+            "max_overflow": 0,
+            "pool_timeout": 15,
+        })
     return create_async_engine(url, **options)
 
 
