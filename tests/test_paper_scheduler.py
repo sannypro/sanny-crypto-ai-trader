@@ -361,7 +361,7 @@ async def test_scheduler_runs_auto_entry_only_when_persistent_job_is_due(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_manual_run_now_bypasses_hourly_cadence_but_has_persistent_cooldown(tmp_path):
+async def test_manual_run_now_bypasses_hourly_cadence_with_two_minute_persistent_cooldown(tmp_path):
     repository = SQLAlchemyPaperLedgerRepository(
         f"sqlite+aiosqlite:///{tmp_path / 'paper-manual-run-now.db'}"
     )
@@ -405,7 +405,7 @@ async def test_manual_run_now_bypasses_hourly_cadence_but_has_persistent_cooldow
         )
         assert job["last_state"] == "no_trade"
 
-        with pytest.raises(RuntimeError, match="cooldown"):
+        with pytest.raises(RuntimeError, match="two minutes"):
             await scheduler.run_auto_entry_now()
         assert auto_entry.calls == 1
     finally:
