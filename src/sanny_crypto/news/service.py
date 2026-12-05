@@ -85,6 +85,10 @@ class NewsIntelligenceService:
                     if await self.repository.append(article):
                         inserted += 1
                     else:
+                        # A feed can be fetched successfully even when it contains
+                        # only already-known articles. Refresh last-seen timestamps
+                        # so the News Guard measures feed ingestion, not new headlines.
+                        await self.repository.touch_fetched_at(article_id, fetched_at)
                         duplicates += 1
                 statuses.append(NewsSourceStatus(
                     source_id=source.source_id, source_name=source.name, ok=True,
