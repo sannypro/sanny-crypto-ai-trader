@@ -1108,10 +1108,10 @@ class SQLAlchemyPaperLedgerRepository:
             rows = (await connection.execute(
                 select(paper_shadow_trade_outcomes)
                 .order_by(
-                    paper_shadow_trade_outcomes.c.generated_at_ms.asc(),
-                    paper_shadow_trade_outcomes.c.shadow_id.asc(),
+                    paper_shadow_trade_outcomes.c.generated_at_ms.desc(),
+                    paper_shadow_trade_outcomes.c.shadow_id.desc(),
                 )
-                .limit(limit)
+                .limit(min(limit, 1000))
             )).mappings().all()
         pending = []
         for row in rows:
