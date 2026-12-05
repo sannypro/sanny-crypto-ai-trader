@@ -272,6 +272,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     <div id="activityList" class="activity-list"><div class="empty">Private decision log দেখতে dashboard password দিয়ে login করো।</div></div>
   </section>
 
+  <div class="section-head"><div><h2>Rejected trade · Shadow outcome</h2><p>যে candidate trade হয়নি, পরের market candle-এ তার hypothetical ফল কী হয়েছে</p></div><span class="mini-pill" id="shadowTotal">0 candidates</span></div>
+  <section class="panel">
+    <div class="decision-help">এটি শুধু পর্যবেক্ষণ: decision-time-এর best ask (না থাকলে last price) থেকে ১h / ৪h / ২৪h markout হিসাব হয়। Configured fee, slippage ও spread cost বাদ দিয়ে net return দেখানো হয়; reference size ¥10,000। কোনো paper cash, position, order বা risk rule বদলায় না। Future candle না এলে ফল pending থাকবে।</div>
+    <div class="metric-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">
+      <div class="info-box"><small>২৪ ঘণ্টার ফল resolved</small><b id="shadowResolved">—</b></div>
+      <div class="info-box"><small>Net-positive · ২৪h</small><b id="shadowPositive">—</b></div>
+      <div class="info-box"><small>এখনো track হচ্ছে</small><b id="shadowTracking">—</b></div>
+    </div>
+    <div id="shadowTrades"><div class="empty">Shadow outcome-এর অপেক্ষায়।</div></div>
+  </section>
+
   <div class="section-head"><div><h2>এই dashboard কীভাবে বুঝবে?</h2><p>AI signal, Python check এবং risk gate-এর সহজ মানে</p></div></div>
   <section class="panel">
     <div class="explain-grid">
@@ -658,6 +669,37 @@ function renderDecisionExplorer(){
   }
   $("activityList").innerHTML=filtered.map((r,i)=>r.type==="pair"?renderPairDecision(r.d,r.pair,r.ai,r.py,r.reasons,i):renderCycleDecision(r.d,i)).join("");
 }
+function shadowStageText(stage){
+  return ({provider:"AI provider",gemini:"Gemini review",python:"Python strategy",walk_forward:"Walk-forward selection",execution:"Execution / risk"}[stage]||stage||"তথ্য নেই");
+}
+function shadowHorizonText(item,horizon){
+  const result=obj(obj(item.horizon_results_json)[horizon]);
+  if(result.status!=="resolved")return result.data_status==="awaiting_closed_future_candle"?"ডেটার অপেক্ষা":"সময় হলে দেখাবে";
+  const value=Number(result.net_return_bps);
+  const pnl=result.estimated_net_pnl_jpy;
+  const sign=value>0?"+":"";
+  return (Number.isFinite(value)?sign+fmt(value)+" bps":"—")+" · "+yen(pnl);
+}
+function renderShadowTrades(data){
+  const items=arr(data?.items);
+  const summary=obj(data?.summary);
+  setText("shadowTotal",items.length+" candidates");
+  setText("shadowResolved",summary.resolved_24h??0);
+  setText("shadowPositive",summary.profitable_24h??0);
+  setText("shadowTracking",summary.tracking??0);
+  if(!items.length){
+    $("shadowTrades").innerHTML='<div class="empty">এখনো কোনো priceable rejected candidate পাওয়া যায়নি। Market-data pending coin-গুলোকে ইচ্ছাকৃতভাবে fake shadow trade বানানো হয় না।</div>';
+    return;
+  }
+  $("shadowTrades").innerHTML='<div class="table-wrap"><table><thead><tr><th>Coin / Strategy</th><th>কোন gate আটকে দিয়েছে</th><th>Decision entry</th><th>১ ঘণ্টা net</th><th>৪ ঘণ্টা net</th><th>২৪ ঘণ্টা net</th></tr></thead><tbody>'+
+    items.map(item=>{
+      const reasons=arr(item.rejection_reasons_json).slice(0,2).join(" · ");
+      return '<tr><td><b>'+safe(item.pair)+'</b><div class="decision-caption">'+safe(item.strategy||"Pair-level candidate")+'</div></td>'+
+        '<td>'+safe(shadowStageText(item.blocked_stage))+'<div class="decision-caption">'+safe(reasons||"কারণ সংরক্ষিত নেই")+'</div></td>'+
+        '<td>'+safe(yen(item.entry_price_jpy))+'<div class="decision-caption">'+safe(item.entry_price_source==="best_ask"?"Best ask":"Last price")+'</div></td>'+
+        '<td>'+safe(shadowHorizonText(item,"1h"))+'</td><td>'+safe(shadowHorizonText(item,"4h"))+'</td><td>'+safe(shadowHorizonText(item,"24h"))+'</td></tr>';
+    }).join("")+'</tbody></table></div>';
+}
 function renderDecisions(rows){
   decisionAuditRows=arr(rows);
   decisionRecords=buildDecisionRecords(decisionAuditRows);
@@ -668,8 +710,8 @@ async function refreshDashboard(){
   refreshing=true;
   $("refreshBtn").textContent="↻ Loading";
   setConnection("আপডেট হচ্ছে","neutral");
-  const [activity,performance,portfolio,scheduler]=await Promise.allSettled([
-    request("activity?limit=100"),request("performance"),request("portfolio?limit=20"),request("scheduler")
+  const [activity,performance,portfolio,scheduler,shadows]=await Promise.allSettled([
+    request("activity?limit=100"),request("performance"),request("portfolio?limit=20"),request("scheduler"),request("shadow-trades?limit=100")
   ]);
   const act=activity.status==="fulfilled"?activity.value:null;
   const perf=performance.status==="fulfilled"?performance.value:null;
@@ -681,6 +723,7 @@ async function refreshDashboard(){
   renderPositions(port);
   renderOrders(port);
   renderDecisions(act?.decisions||[]);
+  renderShadowTrades(shadows.status==="fulfilled"?shadows.value:null);
   if(activity.status==="rejected"){
     $("activityList").innerHTML='<div class="error">Private decision log load হয়নি: '+safe(activity.reason.message)+'</div>';
     if(activity.reason.status===401){
@@ -702,7 +745,7 @@ async function refreshDashboard(){
   if(scheduler.status==="rejected"){
     $("schedulerPanel").innerHTML='<div class="error">Scheduler তথ্য পাওয়া যায়নি: '+safe(scheduler.reason.message)+'</div>';
   }
-  const failed=[activity,performance,portfolio,scheduler].filter(x=>x.status==="rejected").length;
+  const failed=[activity,performance,portfolio,scheduler,shadows].filter(x=>x.status==="rejected").length;
   setConnection(failed===0?"Connected · সব তথ্য ঠিক আছে":failed+"টি অংশ load হয়নি",failed===0?"good":"warn");
   setText("lastUpdated","সর্বশেষ আপডেট: "+new Date().toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo"}));
   $("refreshBtn").textContent="↻ রিফ্রেশ";
