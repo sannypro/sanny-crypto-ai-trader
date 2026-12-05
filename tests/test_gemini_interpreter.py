@@ -415,3 +415,63 @@ async def test_primary_client_uses_bounded_timeout_and_disables_nested_sdk_retri
     assert options.retry_options.attempts == 1
     assert client.aio.closed is True
     assert client.closed is True
+
+class _DetailedQuotaError(RuntimeError):
+    code = 429
+    details = {
+        "error": {
+            "message": "You exceeded your current quota.",
+            "status": "RESOURCE_EXHAUSTED",
+            "details": [
+                {
+                    "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                    "violations": [{
+                        "quotaMetric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+                        "quotaId": "GenerateRequestsPerDayPerModel-FreeTier",
+                        "quotaValue": "20",
+                        "quotaDimensions": {
+                            "model": "gemini-3.8-flash",
+                            "location": "global",
+                        },
+                    }],
+                },
+                {
+                    "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                    "retryDelay": "12.5s",
+                },
+            ],
+        }
+    }
+
+
+class _DetailedQuotaModels:
+    async def generate_content(self, *, model, contents, config):
+        raise _DetailedQuotaError("private provider error message must not be persisted")
+
+
+@pytest.mark.asyncio
+async def test_gemini_error_exposes_only_safe_quota_and_retry_metadata():
+    client = _FakePrimaryClient()
+    client.aio.models = _DetailedQuotaModels()
+    interpreter = GeminiMarketInterpreter(
+        SecretStr("not-a-real-key"),
+        model="gemini-3.8-flash",
+        fallback_model=None,
+        client_factory=lambda key: client,
+    )
+
+    with pytest.raises(GeminiInterpretationError) as caught:
+        await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    diagnostics = caught.value.provider_diagnostics
+    assert diagnostics == {
+        "failure_category": "daily_quota_exhausted",
+        "quota_id": "GenerateRequestsPerDayPerModel-FreeTier",
+        "quota_metric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+        "quota_value": 20,
+        "quota_model": "gemini-3.8-flash",
+        "quota_location": "global",
+        "retry_delay_seconds": 12.5,
+    }
+    assert "private provider error message" not in repr(diagnostics)
+    assert "private provider error message" not in str(caught.value)
