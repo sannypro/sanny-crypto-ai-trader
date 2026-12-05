@@ -397,6 +397,125 @@ input,select{max-width:100%}
     .dashboard-view { animation:none; }
     .metric-card,.position,.decision,tbody tr { transition:none; }
   }
+
+  /* Professional categorized navigation */
+  .dashboard-layout{
+    display:grid;grid-template-columns:246px minmax(0,1fr);gap:20px;
+    align-items:start;margin-top:10px
+  }
+  .dashboard-main-column{min-width:0}
+  .dashboard-sidebar{
+    position:sticky;top:14px;align-self:start;height:calc(100vh - 28px);
+    overflow-y:auto;padding:15px;border:1px solid rgba(71,93,122,.68);
+    border-radius:19px;background:linear-gradient(165deg,rgba(17,29,47,.97),rgba(9,16,29,.98));
+    box-shadow:0 22px 55px rgba(0,0,0,.28),inset 0 1px rgba(255,255,255,.04);
+    scrollbar-width:thin;scrollbar-color:#334965 transparent
+  }
+  .sidebar-brand{display:flex;align-items:center;gap:11px;padding:5px 5px 15px;border-bottom:1px solid var(--line2)}
+  .sidebar-brand-mark{
+    width:39px;height:39px;flex:0 0 auto;display:grid;place-items:center;border-radius:12px;
+    color:var(--mint);font-size:17px;font-weight:900;
+    background:linear-gradient(145deg,#183c43,#16284b);border:1px solid #32635f;
+    box-shadow:0 8px 22px rgba(16,185,129,.12)
+  }
+  .sidebar-brand strong{display:block;font-size:12px;letter-spacing:.65px}
+  .sidebar-brand strong span{color:var(--mint)}
+  .sidebar-brand small{display:block;margin-top:2px;color:var(--dim);font-size:9px}
+  .sidebar-mode{
+    display:flex;align-items:center;gap:7px;margin:13px 1px 17px;padding:8px 9px;
+    border:1px solid #245443;border-radius:10px;background:#10251f;
+    color:var(--mint);font-size:9px;font-weight:850;letter-spacing:.45px
+  }
+  .sidebar-mode .dot{width:6px;height:6px}
+  .menu-group{margin:0 0 17px}
+  .menu-group-title{
+    margin:0 0 7px 9px;color:#70849f;font-size:9px;font-weight:900;
+    letter-spacing:1.25px;text-transform:uppercase
+  }
+  .menu-link{
+    display:flex;width:100%;min-height:47px;align-items:center;gap:10px;
+    margin:3px 0;padding:8px 9px;border:1px solid transparent;border-radius:11px;
+    color:#aebed3;background:transparent;text-align:left;cursor:pointer;
+    transition:background .16s ease,border-color .16s ease,color .16s ease,transform .16s ease
+  }
+  .menu-link:hover{background:#17263a;color:#eef5ff;border-color:#2a3d57;transform:translateX(2px)}
+  .menu-link.active{
+    color:#eafff7;border-color:#2d6658;
+    background:linear-gradient(105deg,rgba(28,82,68,.55),rgba(20,43,50,.42));
+    box-shadow:inset 3px 0 0 var(--mint),0 7px 18px rgba(0,0,0,.12)
+  }
+  .menu-icon{
+    width:29px;height:29px;flex:0 0 auto;display:grid;place-items:center;
+    border:1px solid #2b3e58;border-radius:9px;background:#142238;
+    color:#a8c6f0;font-size:14px
+  }
+  .menu-link.active .menu-icon{color:var(--mint);border-color:#326b5c;background:#15362e}
+  .menu-copy{display:block;min-width:0}
+  .menu-copy b{display:block;font-size:11px;line-height:1.3;font-weight:850}
+  .menu-copy small{display:block;margin-top:3px;color:#8193ad;font-size:9px;line-height:1.25}
+  .menu-link.active .menu-copy small{color:#a3cdbf}
+  .sidebar-footer{margin-top:8px;padding:12px 8px 3px;border-top:1px solid var(--line2)}
+  .sidebar-footer strong{display:block;color:#dce8f8;font-size:10px}
+  .sidebar-footer span{display:block;margin-top:4px;color:var(--dim);font-size:9px;line-height:1.5}
+  .dashboard-mobile-bar{display:none}
+  .dashboard-mobile-toggle{
+    display:flex;align-items:center;gap:9px;min-height:43px;padding:8px 13px;
+    border:1px solid #344a66;border-radius:12px;background:rgba(12,22,37,.96);
+    color:#eaf2ff;font-size:12px;font-weight:850;box-shadow:0 10px 25px rgba(0,0,0,.22)
+  }
+  .dashboard-mobile-toggle .hamburger{font-size:17px;color:var(--mint);line-height:1}
+  .mobile-current-section{margin-left:auto;color:#9fb2ca;font-size:10px;font-weight:700}
+  .dashboard-sidebar-backdrop{display:none}
+  .category-switcher{display:none}
+  .dashboard-view{scroll-margin-top:24px}
+  .section-head[id],#bot-overview{scroll-margin-top:25px}
+  @media(max-width:1050px){
+    .dashboard-layout{grid-template-columns:218px minmax(0,1fr);gap:15px}
+    .dashboard-sidebar{padding:12px}
+  }
+  @media(max-width:760px){
+    .dashboard-layout{display:block;margin-top:7px}
+    .dashboard-mobile-bar{
+      position:sticky;top:7px;z-index:65;display:flex;align-items:center;gap:10px;
+      margin:8px 0 9px;padding:5px;border:1px solid rgba(71,93,122,.65);
+      border-radius:15px;background:rgba(8,15,27,.88);
+      box-shadow:0 13px 30px rgba(0,0,0,.25);backdrop-filter:blur(16px);
+      -webkit-backdrop-filter:blur(16px)
+    }
+    .dashboard-sidebar{display:none}
+    .dashboard-layout.menu-open .dashboard-sidebar{
+      display:block;position:fixed;top:66px;left:10px;right:10px;bottom:12px;z-index:90;
+      width:auto;height:auto;max-height:none;overflow-y:auto;border-radius:17px;
+      box-shadow:0 28px 90px rgba(0,0,0,.65)
+    }
+    .dashboard-sidebar-backdrop{
+      display:block;position:fixed;inset:0;z-index:80;
+      background:rgba(1,5,12,.62);backdrop-filter:blur(3px)
+    }
+    .dashboard-sidebar-backdrop[hidden]{display:none}
+    .category-switcher{
+      display:grid;position:relative;top:auto;z-index:1;
+      grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;
+      margin:0 0 12px;padding:6px;border-radius:13px
+    }
+    .category-tab{min-height:46px;padding:7px 2px}
+    .category-tab>span{font-size:13px}
+    .category-tab b{font-size:10px}
+    .category-tab small{font-size:8px}
+    .dashboard-view{scroll-margin-top:68px}
+    .section-head[id],#bot-overview{scroll-margin-top:72px}
+  }
+  @media(max-width:420px){
+    .mobile-current-section{font-size:9px;max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .dashboard-mobile-toggle{padding:8px 10px}
+    .sidebar-brand{padding-bottom:12px}
+    .menu-group{margin-bottom:13px}
+  }
+  @media(prefers-reduced-motion:reduce){
+    .menu-link{transition:none}
+    .menu-link:hover{transform:none}
+  }
+
 </style>
 </head>
 <body class="antialiased selection:bg-emerald-400/25 selection:text-white">
@@ -1437,6 +1556,7 @@ function setupDashboardCategories(){
   const tabs=$("dashboardCategoryTabs");
   const viewsRoot=$("dashboardCategoryViews");
   if(!root||!tabs||!viewsRoot||root.dataset.categoriesReady==="true")return;
+
   const definitions=[
     {id:"overview",title:"এক নজরে",subtitle:"Bot-এর অবস্থা, সর্বশেষ cycle এবং account-এর মূল হিসাব"},
     {id:"trading",title:"ট্রেডিং ও পোর্টফোলিও",subtitle:"খোলা coin, Paper BUY/SELL, লাভ-ক্ষতি এবং strategy"},
@@ -1455,6 +1575,7 @@ function setupDashboardCategories(){
     viewsRoot.appendChild(view);
     views[item.id]=view;
   }
+
   const providerCard=root.querySelector(".ai-flow");
   if(providerCard)providerCard.remove();
   const markers={
@@ -1464,15 +1585,129 @@ function setupDashboardCategories(){
     research:"research",
     guide:"system"
   };
-  let current="overview";
   const originalNodes=[...root.children].filter(node=>node!==tabs&&node!==viewsRoot);
+
+  const layout=document.createElement("div");
+  layout.className="dashboard-layout";
+  layout.id="dashboardLayout";
+  const sidebar=document.createElement("aside");
+  sidebar.className="dashboard-sidebar";
+  sidebar.id="dashboardSidebar";
+  sidebar.setAttribute("aria-label","Main dashboard menu");
+  const mainColumn=document.createElement("div");
+  mainColumn.className="dashboard-main-column";
+  const mobileBar=document.createElement("div");
+  mobileBar.className="dashboard-mobile-bar";
+
+  const mobileToggle=document.createElement("button");
+  mobileToggle.className="dashboard-mobile-toggle";
+  mobileToggle.type="button";
+  mobileToggle.id="dashboardMenuToggle";
+  mobileToggle.setAttribute("aria-controls","dashboardSidebar");
+  mobileToggle.setAttribute("aria-expanded","false");
+  mobileToggle.innerHTML='<span class="hamburger" aria-hidden="true">☰</span><span>Menu</span><span class="mobile-current-section" id="mobileCurrentSection">Overview</span>';
+  mobileBar.appendChild(mobileToggle);
+
+  sidebar.innerHTML=
+    '<div class="sidebar-brand">'+
+      '<div class="sidebar-brand-mark">S</div>'+
+      '<div><strong>SANNY <span>AI TRADER</span></strong><small>Trading workspace</small></div>'+
+    '</div>'+
+    '<div class="sidebar-mode"><i class="dot"></i> PAPER ENVIRONMENT · LIVE OFF</div>';
+
+  const menuGroups=[
+    {title:"WORKSPACE",items:[
+      {label:"Overview",detail:"Bot status & key metrics",icon:"◈",category:"overview",target:"bot-overview"}
+    ]},
+    {title:"TRADING",items:[
+      {label:"Account Summary",detail:"Balance & performance",icon:"¥",category:"overview",target:"account"},
+      {label:"Trading Activity",detail:"Daily activity & P&L",icon:"↗",category:"trading",target:"activity"},
+      {label:"Portfolio",detail:"Open positions",icon:"▣",category:"trading",target:"portfolio"},
+      {label:"Strategy Performance",detail:"Strategy-wise attribution",icon:"⌁",category:"trading",target:"strategy"},
+      {label:"Paper Orders",detail:"Filled BUY / SELL orders",icon:"⇄",category:"trading",target:"orders"},
+      {label:"Scheduler Health",detail:"Last cycle & job status",icon:"◷",category:"trading",target:"schedulerPanel"}
+    ]},
+    {title:"AI INTELLIGENCE",items:[
+      {label:"Position Timeline",detail:"HOLD / SELL management log",icon:"⌖",category:"decisions",target:"bot-logs"},
+      {label:"Coin-wise Decisions",detail:"AI, Python & risk gates",icon:"⌕",category:"decisions",target:"decisions"}
+    ]},
+    {title:"RESEARCH",items:[
+      {label:"Shadow Outcomes",detail:"Rejected candidate tracking",icon:"◌",category:"research",target:"research"}
+    ]},
+    {title:"SYSTEM",items:[
+      {label:"AI Providers",detail:"Primary & fallback sequence",icon:"✧",category:"system",target:"flowGemini"},
+      {label:"User Guide",detail:"How to read this dashboard",icon:"?",category:"system",target:"guide"}
+    ]}
+  ];
+  const menuButtons=[];
+  for(const groupData of menuGroups){
+    const group=document.createElement("section");
+    group.className="menu-group";
+    const heading=document.createElement("h3");
+    heading.className="menu-group-title";
+    heading.textContent=groupData.title;
+    group.appendChild(heading);
+    for(const item of groupData.items){
+      const button=document.createElement("button");
+      button.type="button";
+      button.className="menu-link";
+      button.dataset.category=item.category;
+      button.dataset.target=item.target;
+      button.innerHTML=
+        '<span class="menu-icon" aria-hidden="true">'+item.icon+'</span>'+
+        '<span class="menu-copy"><b>'+item.label+'</b><small>'+item.detail+'</small></span>';
+      group.appendChild(button);
+      menuButtons.push(button);
+    }
+    sidebar.appendChild(group);
+  }
+  const sidebarFooter=document.createElement("div");
+  sidebarFooter.className="sidebar-footer";
+  sidebarFooter.innerHTML='<strong>Paper trading only</strong><span>Simulated execution · Exchange live orders are disabled</span>';
+  sidebar.appendChild(sidebarFooter);
+
+  const backdrop=document.createElement("div");
+  backdrop.className="dashboard-sidebar-backdrop";
+  backdrop.id="dashboardSidebarBackdrop";
+  backdrop.hidden=true;
+  backdrop.setAttribute("aria-hidden","true");
+
+  root.appendChild(mobileBar);
+  root.appendChild(layout);
+  layout.appendChild(sidebar);
+  layout.appendChild(mainColumn);
+  mainColumn.appendChild(tabs);
+  mainColumn.appendChild(viewsRoot);
+  root.appendChild(backdrop);
+
+  let current="overview";
   for(const node of originalNodes){
     if(Object.prototype.hasOwnProperty.call(markers,node.id))current=markers[node.id];
     if(node.id==="bot-overview")node.classList.add("single-card");
     views[current].appendChild(node);
   }
   if(providerCard)views.system.insertBefore(providerCard,views.system.children[1]||null);
-  const activate=(category,scroll=false)=>{
+
+  const closeMobileMenu=()=>{
+    layout.classList.remove("menu-open");
+    mobileToggle.setAttribute("aria-expanded","false");
+    backdrop.hidden=true;
+  };
+  const setActiveMenu=(category,targetId)=>{
+    const firstForCategory=menuButtons.find(button=>button.dataset.category===category);
+    const selectedTarget=targetId||(firstForCategory?.dataset.target||"");
+    for(const button of menuButtons){
+      const active=button.dataset.category===category&&button.dataset.target===selectedTarget;
+      button.classList.toggle("active",active);
+      if(active)button.setAttribute("aria-current","page");
+      else button.removeAttribute("aria-current");
+    }
+    const selected=menuButtons.find(button=>button.dataset.target===selectedTarget);
+    const currentLabel=selected?.querySelector("b")?.textContent||"Overview";
+    $("mobileCurrentSection").textContent=currentLabel;
+    mobileToggle.setAttribute("aria-label","Open menu. Current section: "+currentLabel);
+  };
+  const activate=(category,scroll=false,targetId=null)=>{
     if(!views[category])return;
     for(const [id,view] of Object.entries(views))view.hidden=id!==category;
     tabs.querySelectorAll("[data-category]").forEach(button=>{
@@ -1482,12 +1717,42 @@ function setupDashboardCategories(){
       button.tabIndex=active?0:-1;
     });
     root.dataset.activeCategory=category;
-    if(scroll)root.scrollIntoView({behavior:"smooth",block:"start"});
+    setActiveMenu(category,targetId);
+    if(scroll||targetId){
+      const target=targetId?document.getElementById(targetId):root;
+      if(target){
+        const reduceMotion=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        window.setTimeout(()=>target.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"}),40);
+      }
+    }
   };
+
+  for(const button of menuButtons){
+    button.addEventListener("click",()=>{
+      activate(button.dataset.category,false,button.dataset.target);
+      closeMobileMenu();
+    });
+  }
   tabs.querySelectorAll("[data-category]").forEach(button=>{
     button.addEventListener("click",()=>activate(button.dataset.category));
   });
-  activate("overview");
+  mobileToggle.addEventListener("click",()=>{
+    const open=!layout.classList.contains("menu-open");
+    layout.classList.toggle("menu-open",open);
+    mobileToggle.setAttribute("aria-expanded",open?"true":"false");
+    backdrop.hidden=!open;
+  });
+  backdrop.addEventListener("click",closeMobileMenu);
+  document.addEventListener("keydown",event=>{
+    if(event.key==="Escape")closeMobileMenu();
+  });
+  document.addEventListener("click",event=>{
+    if(layout.classList.contains("menu-open")&&!sidebar.contains(event.target)&&!mobileToggle.contains(event.target)){
+      closeMobileMenu();
+    }
+  });
+
+  activate("overview",false,"bot-overview");
   root.dataset.categoriesReady="true";
 }
 async function restoreSession(){
