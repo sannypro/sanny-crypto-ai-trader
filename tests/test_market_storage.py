@@ -244,3 +244,55 @@ async def test_sqlite_repository_counts_persisted_candles_by_pair_interval_and_u
         assert batched[("btc_jpy", "5min", start // 86_400_000 + 1)] == 1
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_backfill_checkpoints_persist_success_and_retryable_failure():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        assert await repository.list_completed_backfill_jobs(
+            pairs=["btc_jpy"], start_date="20261201", end_date="20261203",
+        ) == set()
+
+        await repository.mark_backfill_failed(
+            pair="BTC_JPY", interval="1min", utc_date="20261201",
+            error="temporary provider timeout", now_ms=100,
+        )
+        assert await repository.list_completed_backfill_jobs(
+            pairs=["btc_jpy"], start_date="20261201", end_date="20261203",
+        ) == set()
+
+        await repository.mark_backfill_completed(
+            pair="btc_jpy", interval="1min", utc_date="20261201", now_ms=200,
+        )
+        assert await repository.list_completed_backfill_jobs(
+            pairs=["BTC_JPY"], start_date="20261201", end_date="20261203",
+        ) == {("btc_jpy", "1min", "20261201")}
+
+        await repository.mark_backfill_failed(
+            pair="btc_jpy", interval="1min", utc_date="20261202",
+            error="temporary provider timeout", now_ms=300,
+        )
+        assert await repository.list_completed_backfill_jobs(
+            pairs=["btc_jpy"], start_date="20261201", end_date="20261203",
+        ) == {("btc_jpy", "1min", "20261201")}
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_backfill_checkpoint_rejects_invalid_interval_or_date():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        with pytest.raises(ValueError, match="interval"):
+            await repository.mark_backfill_completed(
+                pair="btc_jpy", interval="30min", utc_date="20261201", now_ms=1,
+            )
+        with pytest.raises(ValueError, match="YYYYMMDD"):
+            await repository.mark_backfill_completed(
+                pair="btc_jpy", interval="1min", utc_date="2026-12-01", now_ms=1,
+            )
+    finally:
+        await repository.close()
