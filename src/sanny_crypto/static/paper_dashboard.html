@@ -135,6 +135,15 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
 @media(max-width:720px){.shell{padding:16px 13px 44px}.two-col{grid-template-columns:1fr}.header{padding-bottom:16px}.decision-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.explain-grid{grid-template-columns:1fr 1fr}.auth{grid-template-columns:1fr auto}.auth-state{grid-column:1/-1;text-align:left}.intro{margin-top:20px}}
 @media(max-width:480px){.shell{padding:13px 10px 36px}.brand{font-size:16px}.brand-mark{width:39px;height:39px}.header-right{width:100%;justify-content:space-between}.actions{margin-left:auto}.intro{align-items:flex-start}.last-update{white-space:normal}.hero-card,.ai-flow{padding:15px}.big-status{font-size:20px}.metric-grid{gap:8px}.metric-card{padding:12px}.metric-value{font-size:20px}.metric-label{font-size:10px}.metric-foot{font-size:9px}.metric-icon{width:25px;height:25px}.section-head{margin-top:22px}.panel{padding:13px}.decision summary{grid-template-columns:auto 1fr;gap:8px}.decision summary .decision-time{grid-column:2}.decision-grid{grid-template-columns:1fr 1fr}.position-grid{grid-template-columns:repeat(2,1fr)}.explain-grid{grid-template-columns:1fr}.hero-meta{gap:13px}.auth-note{line-height:1.45}}
 
+.position-timeline{display:grid;gap:9px}
+.position-event{display:grid;grid-template-columns:92px minmax(0,1fr);gap:11px;padding:12px;border:1px solid var(--line2);border-radius:12px;background:#0d1727}
+.position-event-time{font-size:10px;color:var(--dim);line-height:1.5}
+.position-event-main{min-width:0}
+.position-event-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;font-weight:850}
+.position-event-detail{font-size:11px;color:var(--muted);margin-top:5px;line-height:1.6;overflow-wrap:anywhere}
+.position-event-metrics{display:flex;gap:7px;flex-wrap:wrap;margin-top:7px}
+.position-event-metrics span{font-size:10px;padding:4px 7px;border-radius:7px;background:#142238;border:1px solid var(--line2);color:#c8d6e9}
+@media(max-width:480px){.position-event{grid-template-columns:1fr;gap:4px}.position-event-time{font-size:9px}}
 .decision-tools{display:grid;grid-template-columns:minmax(180px,1.3fr) minmax(150px,.8fr) auto auto auto;gap:8px;align-items:center;margin-bottom:12px}
 .decision-tools input,.decision-tools select{width:100%;min-width:0;background:#0a1423;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 11px;font-size:12px}
 .decision-tools select{cursor:pointer}
@@ -255,6 +264,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
   <section class="two-col" style="margin-top:14px">
     <div><div class="section-head"><div><h2>সর্বশেষ paper orders</h2><p>শুধু simulated filled orders</p></div></div><div class="panel"><div id="ordersList"><div class="empty">কোনো paper order নেই।</div></div></div></div>
     <div><div class="section-head"><div><h2>Bot-এর সর্বশেষ অবস্থা</h2><p>Scheduler health এবং শেষ cycle</p></div></div><div class="panel" id="schedulerPanel"><div class="empty">Scheduler তথ্যের অপেক্ষায়।</div></div></div>
+  </section>
+
+  <div class="section-head"><div><h2>Position activity timeline</h2><p>সর্বশেষ HOLD / SELL management check এবং ledger-এর BUY / SELL fills</p></div><span class="mini-pill" id="positionActivityCount">0 events</span></div>
+  <section class="panel">
+    <div class="decision-help" id="positionActivityNote">Position manager-এর সর্বশেষ cycle এবং সাম্প্রতিক paper ledger event এখানে দেখাবে। এটি read-only; dashboard কোনো management action চালায় না।</div>
+    <div id="positionActivityList" class="position-timeline"><div class="empty">Activity timeline-এর অপেক্ষায়।</div></div>
   </section>
 
   <div class="section-head"><div><h2>Coin-wise decision explorer</h2><p>প্রতিটি coin কোন ধাপে আটকাল, AI কী দেখেছে, Python কী যাচাই করেছে—একেকটি করে খুলে দেখো</p></div><span class="mini-pill" id="decisionTotal">0 cycles</span></div>
@@ -533,6 +548,82 @@ function renderOrders(portfolio){
   $("ordersList").innerHTML='<div class="table-wrap"><table><thead><tr><th>সময়</th><th>Pair</th><th>Side</th><th>Filled qty</th><th>Avg price</th></tr></thead><tbody>'+
   orders.slice(0,8).map(o=>'<tr><td>'+safe(dateTime(o.created_at_ms))+'</td><td><b>'+safe(o.pair)+'</b></td><td><span class="tag '+(o.side==="buy"?"good":"blue")+'">'+safe(o.side?.toUpperCase())+'</span></td><td>'+safe(o.filled_quantity)+'</td><td>'+yen(o.average_fill_price)+'</td></tr>').join("")+
   '</tbody></table></div>';
+}
+
+function positionReasonText(reason){
+  const labels={
+    no_exit_level_triggered:"Stop-loss বা take-profit level trigger হয়নি; position HOLD রাখা হয়েছে",
+    stop_loss:"দাম stop-loss level-এ নেমেছে",
+    trailing_stop:"দাম trailing-stop level-এ নেমেছে",
+    take_profit:"Take-profit target touch করেছে",
+    take_profit_partial:"Take-profit target touch করেছে; নিয়ম অনুযায়ী partial SELL হয়েছে",
+    exit_already_processed:"এই exit আগেই process হয়েছে",
+    ticker_unavailable:"Position-এর current ticker পাওয়া যায়নি",
+    ticker_stale_or_future_dated:"Ticker stale বা future-dated; নিরাপদে সিদ্ধান্ত নেওয়া যায়নি",
+    persisted_exit_controls_unavailable:"Position-এর persisted stop/target controls পাওয়া যায়নি",
+    position_control_update_failed:"Position control update ব্যর্থ হয়েছে"
+  };
+  return labels[String(reason||"")]||String(reason||"কারণ সংরক্ষিত নেই").replaceAll("_"," ");
+}
+function renderPositionActivity(scheduler,portfolio){
+  const root=$("positionActivityList");
+  if(!root)return;
+  const events=[];
+  const orders=arr(portfolio?.recent_orders);
+  const seenOrderIds=new Set();
+  for(const order of orders){
+    const id=String(order.order_id||"");
+    if(id)seenOrderIds.add(id);
+    const side=String(order.side||"").toLowerCase();
+    const metadata=obj(order.metadata);
+    const reason=metadata.exit_reason||metadata.strategy||"";
+    events.push({
+      timestamp:Number(order.created_at_ms)||0,
+      title:(side==="buy"?"BUY":"SELL")+" · "+String(order.pair||""),
+      kind:side==="buy"?"good":"blue",
+      detail:side==="buy"?(reason?"Strategy: "+reason:"Paper entry fill"):(reason?"Exit reason: "+positionReasonText(reason):"Paper exit fill"),
+      metrics:["Qty "+String(order.filled_quantity??"—"),"Avg "+yen(order.average_fill_price),"Fee "+yen(order.fee_paid_jpy)],
+      orderId:id
+    });
+  }
+  const last=scheduler?.last_result;
+  const actions=arr(last?.actions);
+  for(const action of actions){
+    const orderId=String(action.order?.order_id||"");
+    if(orderId&&seenOrderIds.has(orderId))continue;
+    const state=String(action.state||"");
+    const isSell=state==="partial_exit"||state==="closed";
+    const title=(state==="holding"?"HOLD":isSell?"SELL":state==="blocked"?"BLOCKED":"POSITION")+" · "+String(action.pair||"");
+    const metrics=[];
+    if(action.mark_price_jpy!=null)metrics.push("Mark "+yen(action.mark_price_jpy));
+    if(action.effective_stop_price_jpy!=null)metrics.push("Effective stop "+yen(action.effective_stop_price_jpy));
+    if(Number(action.exit_quantity||0)>0)metrics.push("Exit qty "+String(action.exit_quantity));
+    if(action.remaining_quantity!=null)metrics.push("Remaining "+String(action.remaining_quantity));
+    if(action.order?.average_fill_price!=null)metrics.push("Fill "+yen(action.order.average_fill_price));
+    events.push({
+      timestamp:Number(last.generated_at_ms)||0,
+      title,
+      kind:state==="holding"?"neutral":isSell?"good":"warn",
+      detail:positionReasonText(action.reason)+(arr(action.rejection_reasons).length?" · "+arr(action.rejection_reasons).map(positionReasonText).join("; "):""),
+      metrics,
+      orderId
+    });
+  }
+  events.sort((a,b)=>b.timestamp-a.timestamp);
+  const latest=Number(last?.generated_at_ms)||0;
+  setText("positionActivityCount",events.length+" events");
+  setText("positionActivityNote",latest
+    ?"সর্বশেষ position-manager check: "+dateTime(latest)+" · "+(last.checked_positions??actions.length)+" positions checked · HOLD "+(last.holding_count??0)+" · exit "+(last.exited_count??0)+" · blocked "+(last.blocked_count??0)+". এটি সর্বশেষ cycle-এর snapshot; পূর্ণ historical HOLD log নয়।"
+    :"Position-manager cycle-এর তথ্য এখনো পাওয়া যায়নি। সাম্প্রতিক BUY / SELL ledger fills থাকলে সেগুলো নিচে দেখাবে।");
+  if(!events.length){
+    root.innerHTML='<div class="empty">এখনো কোনো position-management বা paper fill event নেই।</div>';
+    return;
+  }
+  root.innerHTML=events.slice(0,20).map(event=>
+    '<article class="position-event"><div class="position-event-time">'+safe(dateTime(event.timestamp))+'</div><div class="position-event-main"><div class="position-event-title"><span class="tag '+safe(event.kind)+'">'+safe(event.title)+'</span></div><div class="position-event-detail">'+safe(event.detail)+'</div>'+
+    (event.metrics.length?'<div class="position-event-metrics">'+event.metrics.map(item=>'<span>'+safe(item)+'</span>').join("")+'</div>':"")+
+    '</div></article>'
+  ).join("");
 }
 
 let decisionAuditRows=[];
@@ -839,6 +930,7 @@ async function refreshDashboard(){
   renderToday(obj(act?.analytics));
   renderPositions(port);
   renderOrders(port);
+  renderPositionActivity(sched,port);
   renderDecisions(act?.decisions||[]);
   renderShadowTrades(shadows.status==="fulfilled"?shadows.value:null);
   if(activity.status==="rejected"){
