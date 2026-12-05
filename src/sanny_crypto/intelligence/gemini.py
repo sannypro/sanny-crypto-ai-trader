@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, Field, SecretStr, ValidationError
@@ -28,11 +29,13 @@ class GeminiInterpretationError(RuntimeError):
         provider_error_type: str | None = None,
         http_status_code: int | None = None,
         validation_error_fields: list[dict[str, str]] | None = None,
+        provider_diagnostics: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.provider_error_type = provider_error_type
         self.http_status_code = http_status_code
         self.validation_error_fields = list(validation_error_fields or [])
+        self.provider_diagnostics = dict(provider_diagnostics or {})
 
 
 def _provider_error_metadata(exc: Exception) -> tuple[str, int | None]:
@@ -50,6 +53,70 @@ def _provider_error_metadata(exc: Exception) -> tuple[str, int | None]:
             status_code = candidate
             break
     return type(exc).__name__, status_code
+
+
+def _safe_provider_error_diagnostics(exc: Exception) -> dict[str, Any]:
+    """Extract quota/retry metadata only; never retain provider messages or response bodies."""
+    details = getattr(exc, "details", None)
+    if not isinstance(details, dict):
+        return {}
+    error = details.get("error", details)
+    if not isinstance(error, dict):
+        return {}
+
+    message = error.get("message")
+    message_text = message.lower() if isinstance(message, str) else ""
+    diagnostics: dict[str, Any] = {}
+    if "spend cap" in message_text:
+        diagnostics["failure_category"] = "spend_cap_exceeded"
+    elif "billing" in message_text or "prepay" in message_text:
+        diagnostics["failure_category"] = "billing_or_tier_limit"
+    elif "quota" in message_text or "resource has been exhausted" in message_text:
+        diagnostics["failure_category"] = "quota_exhausted"
+    elif "too many requests" in message_text:
+        diagnostics["failure_category"] = "rate_limited"
+
+    for item in error.get("details", []) if isinstance(error.get("details"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        detail_type = item.get("@type")
+        if isinstance(detail_type, str) and detail_type.endswith("QuotaFailure"):
+            violations = item.get("violations")
+            if not isinstance(violations, list):
+                continue
+            for violation in violations[:2]:
+                if not isinstance(violation, dict):
+                    continue
+                quota_id = violation.get("quotaId")
+                quota_metric = violation.get("quotaMetric")
+                quota_value = violation.get("quotaValue")
+                dimensions = violation.get("quotaDimensions")
+                if isinstance(quota_id, str) and quota_id:
+                    diagnostics["quota_id"] = quota_id[:160]
+                    if "PerDay" in quota_id:
+                        diagnostics["failure_category"] = "daily_quota_exhausted"
+                    elif "PerMinute" in quota_id:
+                        diagnostics["failure_category"] = "minute_quota_exhausted"
+                    elif "PerSecond" in quota_id:
+                        diagnostics["failure_category"] = "second_quota_exhausted"
+                if isinstance(quota_metric, str) and quota_metric:
+                    diagnostics["quota_metric"] = quota_metric[:160]
+                if isinstance(quota_value, (str, int)) and str(quota_value).isdigit():
+                    diagnostics["quota_value"] = int(quota_value)
+                if isinstance(dimensions, dict):
+                    model = dimensions.get("model")
+                    location = dimensions.get("location")
+                    if isinstance(model, str) and model:
+                        diagnostics["quota_model"] = model[:80]
+                    if isinstance(location, str) and location:
+                        diagnostics["quota_location"] = location[:40]
+        elif isinstance(detail_type, str) and detail_type.endswith("RetryInfo"):
+            delay = item.get("retryDelay")
+            if isinstance(delay, str):
+                match = re.fullmatch(r"(\\d+(?:\\.\\d+)?)s", delay.strip())
+                if match:
+                    diagnostics["retry_delay_seconds"] = min(float(match.group(1)), 3600.0)
+    return diagnostics
 
 
 def _safe_validation_error_fields(exc: ValidationError) -> list[dict[str, str]]:
@@ -91,6 +158,7 @@ def _wrap_provider_error(message: str, exc: Exception) -> GeminiInterpretationEr
         provider_error_type=provider_error_type,
         http_status_code=http_status_code,
         validation_error_fields=validation_error_fields,
+        provider_diagnostics=_safe_provider_error_diagnostics(exc),
     )
 
 
@@ -183,6 +251,10 @@ class GeminiMarketInterpreter:
         }
         if primary_status is not None:
             primary_diagnostic["http_status_code"] = primary_status
+        if isinstance(primary_error, GeminiInterpretationError):
+            primary_diagnostic.update(primary_error.provider_diagnostics)
+        else:
+            primary_diagnostic.update(_safe_provider_error_diagnostics(primary_error))
         self.last_provider_errors = [primary_diagnostic]
 
         fallback = GeminiMarketInterpreter(
@@ -207,17 +279,28 @@ class GeminiMarketInterpreter:
             }
             if fallback_status is not None:
                 fallback_diagnostic["http_status_code"] = fallback_status
+            if isinstance(fallback_error, GeminiInterpretationError):
+                fallback_diagnostic.update(fallback_error.provider_diagnostics)
+            else:
+                fallback_diagnostic.update(_safe_provider_error_diagnostics(fallback_error))
             self.last_provider_errors = [primary_diagnostic, fallback_diagnostic]
             if isinstance(fallback_error, GeminiInterpretationError):
                 fallback_error.primary_model = self.model
                 fallback_error.primary_provider_error_type = primary_type
                 fallback_error.primary_http_status_code = primary_status
+                fallback_error.primary_provider_diagnostics = primary_diagnostic
                 fallback_error.fallback_model = self.fallback_model
                 raise fallback_error from primary_error
-            raise _wrap_provider_error(
+            wrapped = _wrap_provider_error(
                 "Both the primary Gemini model and the Lite fallback failed.",
                 fallback_error,
-            ) from primary_error
+            )
+            wrapped.primary_model = self.model
+            wrapped.primary_provider_error_type = primary_type
+            wrapped.primary_http_status_code = primary_status
+            wrapped.primary_provider_diagnostics = primary_diagnostic
+            wrapped.fallback_model = self.fallback_model
+            raise wrapped from primary_error
 
         self.last_model_used = fallback.last_model_used or self.fallback_model
         self.last_fallback_used = True
