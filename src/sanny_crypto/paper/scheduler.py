@@ -100,8 +100,8 @@ class PaperPositionScheduler:
             name="paper-shadow-outcome-tracker",
         )
 
-    async def _run_scheduled_work(self, *, now_ms: int):
-        """Manage exits each tick and run autonomous selection only when its DB cadence is due."""
+    async def _run_scheduled_work(self, *, now_ms: int, force_auto_entry: bool = False):
+        """Manage exits each tick and run autonomous selection when due or manually requested."""
         result = await self.paper_position_manager.manage_positions(now_ms=now_ms)
         self.last_result = result
         self._start_shadow_tracking(now_ms=now_ms)
@@ -110,7 +110,7 @@ class PaperPositionScheduler:
         due = await self.paper_ledger_repository.claim_scheduler_job(
             job_name="autonomous-paper-entry",
             now_ms=now_ms,
-            interval_ms=self.auto_entry_interval_seconds * 1000,
+            interval_ms=(600_000 if force_auto_entry else self.auto_entry_interval_seconds * 1000),
             # The shared worker lease prevents concurrent active scheduler passes.
             # Recover a crashed entry cycle well before its normal one-hour cadence.
             stale_timeout_ms=AUTO_ENTRY_STALE_TIMEOUT_MS,
@@ -156,7 +156,9 @@ class PaperPositionScheduler:
             raise
         return result
 
-    async def run_once(self, *, now_ms: int | None = None) -> bool:
+    async def run_once(
+        self, *, now_ms: int | None = None, force_auto_entry: bool = False
+    ) -> bool:
         """Run one management pass if this worker acquires the shared lease."""
         if not self.enabled:
             return False
@@ -176,7 +178,7 @@ class PaperPositionScheduler:
         self.last_started_at_ms = now
         heartbeat_stop = asyncio.Event()
         manager_task = asyncio.create_task(
-            self._run_scheduled_work(now_ms=now),
+            self._run_scheduled_work(now_ms=now, force_auto_entry=force_auto_entry),
             name="paper-position-manager-and-auto-entry-pass",
         )
         heartbeat_task = asyncio.create_task(
@@ -223,6 +225,24 @@ class PaperPositionScheduler:
             )
             if not released:
                 LOGGER.warning("Paper scheduler lease was no longer owned at release time")
+
+    async def run_auto_entry_now(self) -> dict:
+        """Run one immediate paper auto-entry cycle, bypassing the hourly cadence.
+
+        The shared worker lease prevents overlap. Manual runs have a persistent
+        ten-minute cooldown, while the regular hourly cadence remains unchanged.
+        """
+        if not self.enabled or self.paper_auto_entry_service is None:
+            raise RuntimeError("Autonomous paper entry is not enabled.")
+        started = await self.run_once(force_auto_entry=True)
+        if not started:
+            raise RuntimeError("Another scheduler pass is already running; try again shortly.")
+        return {
+            "started": True,
+            "state": getattr(self.last_auto_entry_result, "state", "unknown"),
+            "result": self.last_auto_entry_result,
+            "scheduler": await self.status(),
+        }
 
     async def run_forever(self, stop_event: asyncio.Event) -> None:
         """Run immediately, then at a fixed interval; finish the active tick on shutdown."""
