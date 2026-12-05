@@ -396,7 +396,9 @@ async def test_manual_run_now_bypasses_hourly_cadence_but_has_persistent_cooldow
 
         outcome = await scheduler.run_auto_entry_now()
         assert outcome["started"] is True
-        assert outcome["state"] == "no_trade"
+        assert outcome["state"] == "running"
+        assert scheduler._manual_entry_task is not None
+        await asyncio.wait_for(scheduler._manual_entry_task, timeout=2)
         assert auto_entry.calls == 1
         job = await repository.get_scheduler_job_status(
             job_name="autonomous-paper-entry"
