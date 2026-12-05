@@ -85,6 +85,52 @@ class SQLAlchemyMarketEventRepository:
             result = await connection.execute(statement, values)
         return max(0, int(result.rowcount or 0))
 
+    async def count_candle_events_by_utc_day(
+        self,
+        *,
+        pairs: list[str],
+        start_timestamp_ms: int,
+        end_timestamp_ms: int,
+    ) -> dict[tuple[str, str, int], int]:
+        """Count persisted candle timestamps per pair/timeframe/UTC day in one query."""
+        normalized_pairs = sorted({pair.strip().lower() for pair in pairs if pair.strip()})
+        if not normalized_pairs:
+            return {}
+        if start_timestamp_ms < 0 or end_timestamp_ms <= start_timestamp_ms:
+            raise ValueError("Candle timestamp range is invalid.")
+        utc_day_bucket = func.floor(
+            market_events.c.event_timestamp_ms / 86_400_000
+        ).label("utc_day_bucket")
+        interval_value = market_events.c.payload["interval"].as_string()
+        statement = (
+            select(
+                market_events.c.pair,
+                interval_value.label("interval"),
+                utc_day_bucket,
+                func.count(
+                    func.distinct(market_events.c.event_timestamp_ms)
+                ).label("candle_count"),
+            )
+            .where(
+                market_events.c.pair.in_(normalized_pairs),
+                market_events.c.event_type == "candle",
+                interval_value.in_(("1min", "5min", "15min")),
+                market_events.c.event_timestamp_ms >= start_timestamp_ms,
+                market_events.c.event_timestamp_ms < end_timestamp_ms,
+            )
+            .group_by(
+                market_events.c.pair,
+                interval_value,
+                utc_day_bucket,
+            )
+        )
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(statement)).all()
+        return {
+            (str(row.pair), str(row.interval), int(row.utc_day_bucket)): int(row.candle_count)
+            for row in rows
+        }
+
     async def count_candle_events_for_range(
         self,
         *,
