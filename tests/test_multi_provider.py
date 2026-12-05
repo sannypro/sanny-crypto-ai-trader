@@ -162,3 +162,33 @@ async def test_openrouter_fallback_is_used_after_gemini_primary_and_lite_fail():
             "http_status_code": 503,
         }
     ]
+
+class _GeminiPrimaryLiteFallbackSucceeded:
+    is_configured = True
+    model = "gemini-3.8-flash"
+    last_model_used = "gemini-3.5-flash-lite"
+    last_fallback_used = True
+    last_provider_errors = [
+        {
+            "provider": "gemini",
+            "model": "gemini-3.8-flash",
+            "error_type": "ClientError",
+            "http_status_code": 404,
+        }
+    ]
+
+    async def analyze_market(self, snapshot):
+        return GeminiPrimaryMarketAnalysis.model_validate_json(_valid_json())
+
+
+async def test_successful_gemini_lite_fallback_preserves_primary_failure_diagnostics():
+    gemini = _GeminiPrimaryLiteFallbackSucceeded()
+    interpreter = MultiProviderMarketInterpreter(gemini_interpreter=gemini)
+
+    result = await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    assert result.market_bias == "bullish"
+    assert interpreter.last_provider_used == "gemini"
+    assert interpreter.last_model_used == "gemini-3.5-flash-lite"
+    assert interpreter.last_fallback_used is True
+    assert interpreter.last_provider_errors == gemini.last_provider_errors
