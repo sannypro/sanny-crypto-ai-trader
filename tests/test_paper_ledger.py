@@ -1,9 +1,8 @@
 from decimal import Decimal
-
-from sqlalchemy import inspect as sqlalchemy_inspect, text
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import inspect as sqlalchemy_inspect, text
 
 from sanny_crypto.paper.storage import (
     InsufficientPaperCashError,
