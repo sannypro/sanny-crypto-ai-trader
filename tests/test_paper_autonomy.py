@@ -610,6 +610,7 @@ async def test_auto_entry_fails_closed_when_scanner_does_not_return_full_catalog
 @pytest.mark.asyncio
 async def test_successful_gemini_fallback_diagnostic_is_attached_to_pair_assessment():
     service, gemini, selection, execution, market = make_service()
+    gemini.model = "gemini-3.8-flash"
     gemini.last_provider_errors = [{
         "provider": "gemini",
         "model": "gemini-3.8-flash",
