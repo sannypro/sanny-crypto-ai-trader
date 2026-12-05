@@ -277,6 +277,56 @@ input,select{max-width:100%}
   .dashboard-nav a{padding:8px;font-size:10px}
 }
 
+
+/* Simplified category-based dashboard */
+.category-switcher{
+  position:sticky;top:8px;z-index:35;display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;
+  margin:14px 0 18px;padding:8px;border:1px solid var(--line);
+  border-radius:16px;background:rgba(9,16,29,.94);
+  box-shadow:0 12px 30px #0004;-webkit-backdrop-filter:blur(16px);
+  backdrop-filter:blur(16px)
+}
+.category-tab{
+  display:flex;min-width:0;flex-direction:column;align-items:center;justify-content:center;
+  gap:2px;padding:9px 5px;border:1px solid transparent;border-radius:11px;
+  color:var(--muted);background:transparent;text-align:center;cursor:pointer;
+  transition:background .15s ease,border-color .15s ease,color .15s ease
+}
+.category-tab>span{font-size:16px;line-height:1.2}
+.category-tab b{font-size:12px;font-weight:850;white-space:nowrap}
+.category-tab small{font-size:9px;color:var(--dim);letter-spacing:.25px}
+.category-tab:hover{background:#15243a;color:var(--text)}
+.category-tab.active{background:#17352f;border-color:#2e6a59;color:var(--mint)}
+.category-tab.active small{color:#a2d7c4}
+.category-views{min-width:0}
+.dashboard-view{min-width:0;scroll-margin-top:90px}
+.dashboard-view[hidden]{display:none!important}
+.category-intro{
+  display:flex;justify-content:space-between;align-items:end;gap:12px;
+  margin:10px 0 13px;padding:0 2px
+}
+.category-intro h2{margin:2px 0 1px;font-size:18px;letter-spacing:-.3px}
+.category-intro p{margin:0;color:var(--muted);font-size:11px;line-height:1.5}
+.category-kicker{color:var(--mint);font-size:9px;font-weight:850;letter-spacing:1.2px;text-transform:uppercase}
+.category-intro .mini-pill{flex:0 0 auto}
+.hero-grid.single-card{grid-template-columns:minmax(0,1fr)}
+.hero-grid.single-card .hero-card{min-height:0}
+.dashboard-view .section-head{margin-top:20px}
+.dashboard-view .section-head:first-child{margin-top:8px}
+@media(max-width:620px){
+  .category-switcher{top:4px;gap:4px;padding:6px;margin:10px 0 15px;border-radius:13px}
+  .category-tab{padding:8px 2px;border-radius:9px}
+  .category-tab>span{font-size:14px}
+  .category-tab b{font-size:10px}
+  .category-tab small{font-size:8px;letter-spacing:0}
+  .category-intro{align-items:flex-start;flex-direction:column;gap:5px;margin:8px 0 10px}
+  .category-intro h2{font-size:16px}
+  .dashboard-view .section-head{margin-top:18px}
+}
+@media(prefers-reduced-motion:reduce){
+  .category-tab{transition:none}
+}
 </style>
 </head>
 <body>
@@ -306,19 +356,17 @@ input,select{max-width:100%}
     <div class="auth-note" id="authNote">প্রথমবার শুধু একটি password তৈরি করো। এরপর থেকে একই password দিয়ে Login করবে।</div>
   </section>
 
-  <nav class="dashboard-nav" aria-label="Dashboard section navigation">
-    <span class="dashboard-nav-label">JUMP TO</span>
-    <a href="#overview"><i class="nav-dot"></i> Overview</a>
-    <a href="#account"><i class="nav-dot"></i> Account</a>
-    <a href="#activity"><i class="nav-dot"></i> Activity</a>
-    <a href="#portfolio"><i class="nav-dot"></i> Portfolio</a>
-    <a href="#bot-logs"><i class="nav-dot"></i> Bot logs</a>
-    <a href="#decisions"><i class="nav-dot"></i> Decisions</a>
-    <a href="#research"><i class="nav-dot"></i> Research</a>
-    <a href="#guide"><i class="nav-dot"></i> Guide</a>
-  </nav>
+  
 
   <main class="dashboard-content" id="dashboardMain">
+  <div class="category-switcher" id="dashboardCategoryTabs" role="tablist" aria-label="Dashboard categories">
+    <button class="category-tab active" type="button" role="tab" aria-selected="true" data-category="overview"><span>◈</span><b>সারাংশ</b><small>Overview</small></button>
+    <button class="category-tab" type="button" role="tab" aria-selected="false" data-category="trading"><span>↗</span><b>ট্রেডিং</b><small>Trading</small></button>
+    <button class="category-tab" type="button" role="tab" aria-selected="false" data-category="decisions"><span>⌕</span><b>সিদ্ধান্ত</b><small>Decisions</small></button>
+    <button class="category-tab" type="button" role="tab" aria-selected="false" data-category="research"><span>◷</span><b>রিসার্চ</b><small>Research</small></button>
+    <button class="category-tab" type="button" role="tab" aria-selected="false" data-category="system"><span>⚙</span><b>সিস্টেম</b><small>System</small></button>
+  </div>
+  <div class="category-views" id="dashboardCategoryViews"></div>
   <section class="hero-grid" id="bot-overview">
     <div class="hero-card">
       <div class="hero-top"><div class="hero-title">🤖 BOT STATUS · স্বয়ংক্রিয় কার্যক্রম</div><span class="status-pill neutral" id="botStatus">তথ্য আসেনি</span></div>
@@ -1278,6 +1326,64 @@ async function logout(){
   setConnection("Logout সম্পন্ন","neutral");
   $("activityList").innerHTML='<div class="empty">Private decision log দেখতে dashboard password দিয়ে login করো।</div>';
 }
+function setupDashboardCategories(){
+  const root=$("dashboardMain");
+  const tabs=$("dashboardCategoryTabs");
+  const viewsRoot=$("dashboardCategoryViews");
+  if(!root||!tabs||!viewsRoot||root.dataset.categoriesReady==="true")return;
+  const definitions=[
+    {id:"overview",title:"এক নজরে",subtitle:"Bot-এর অবস্থা, সর্বশেষ cycle এবং account-এর মূল হিসাব"},
+    {id:"trading",title:"ট্রেডিং ও পোর্টফোলিও",subtitle:"খোলা coin, Paper BUY/SELL, লাভ-ক্ষতি এবং strategy"},
+    {id:"decisions",title:"কেন trade হলো বা হলো না",subtitle:"প্রতিটি coin-এর AI review, Python check ও আটকে যাওয়ার কারণ"},
+    {id:"research",title:"Rejected trade-এর ফল",subtitle:"যেসব candidate কেনা হয়নি, তাদের hypothetical market outcome"},
+    {id:"system",title:"সিস্টেম ও সহায়িকা",subtitle:"AI provider fallback এবং dashboard-এর সহজ ব্যাখ্যা"}
+  ];
+  const views={};
+  for(const item of definitions){
+    const view=document.createElement("section");
+    view.className="dashboard-view";
+    view.id="dashboard-view-"+item.id;
+    view.dataset.categoryView=item.id;
+    view.hidden=item.id!=="overview";
+    view.innerHTML='<div class="category-intro"><div><div class="category-kicker">SANNY AI TRADER · '+item.title+'</div><h2>'+item.title+'</h2><p>'+item.subtitle+'</p></div></div>';
+    viewsRoot.appendChild(view);
+    views[item.id]=view;
+  }
+  const providerCard=root.querySelector(".ai-flow");
+  if(providerCard)providerCard.remove();
+  const markers={
+    account:"overview",
+    activity:"trading",
+    bot-logs:"decisions",
+    research:"research",
+    guide:"system"
+  };
+  let current="overview";
+  const originalNodes=[...root.children].filter(node=>node!==tabs&&node!==viewsRoot);
+  for(const node of originalNodes){
+    if(Object.prototype.hasOwnProperty.call(markers,node.id))current=markers[node.id];
+    if(node.id==="bot-overview")node.classList.add("single-card");
+    views[current].appendChild(node);
+  }
+  if(providerCard)views.system.insertBefore(providerCard,views.system.children[1]||null);
+  const activate=(category,scroll=false)=>{
+    if(!views[category])return;
+    for(const [id,view] of Object.entries(views))view.hidden=id!==category;
+    tabs.querySelectorAll("[data-category]").forEach(button=>{
+      const active=button.dataset.category===category;
+      button.classList.toggle("active",active);
+      button.setAttribute("aria-selected",active?"true":"false");
+      button.tabIndex=active?0:-1;
+    });
+    root.dataset.activeCategory=category;
+    if(scroll)root.scrollIntoView({behavior:"smooth",block:"start"});
+  };
+  tabs.querySelectorAll("[data-category]").forEach(button=>{
+    button.addEventListener("click",()=>activate(button.dataset.category));
+  });
+  activate("overview");
+  root.dataset.categoriesReady="true";
+}
 async function restoreSession(){
   try{
     const authStatus=await request("auth/status");
@@ -1303,6 +1409,7 @@ $("decisionSort").addEventListener("change",renderDecisionExplorer);
 $("expandDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=true));
 $("collapseDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=false));
 $("dashboardPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
+setupDashboardCategories();
 restoreSession();
 </script>
 </body>
