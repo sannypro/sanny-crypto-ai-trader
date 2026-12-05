@@ -105,6 +105,16 @@ async def test_shadow_audit_is_persisted_separately_from_paper_orders_and_cash()
         assert portfolio.recent_orders == []
         assert portfolio.recent_fills == []
         assert portfolio.open_positions == []
+        resolved_horizons = {
+            horizon: {"status": "resolved"}
+            for horizon in HORIZONS_MS
+        }
+        assert await repository.update_shadow_trade_horizons(
+            shadow_id=items[0]["shadow_id"],
+            horizon_results_json=resolved_horizons,
+            updated_at_ms=NOW + HORIZONS_MS["24h"],
+        )
+        assert await repository.list_pending_shadow_trades(limit=250) == []
     finally:
         await repository.close()
 
