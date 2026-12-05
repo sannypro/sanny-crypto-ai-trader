@@ -1,0 +1,188 @@
+# Sanny Crypto AI Trader — Next-Stage Roadmap & Chat Handoff
+
+**Repository:** `sannypro/sanny-crypto-ai-trader`  
+**Default branch:** `main`  
+**Audit snapshot:** 2026-12-05 (UTC)  
+**Purpose:** Persistent project plan and restart context for future ChatGPT conversations.
+
+> This document records the state observed during the 2026-12-05 audit. Production counts and deployment state are snapshots, not guarantees about the current state. A future session must re-check GitHub, Render, Supabase, and logs before claiming that a task is complete.
+
+## 1. Project identity and operating constraints
+
+- Render service: `srv-dc992o7lk1mc73e6o2og`
+- Render workspace: `tea-dc8bflqjnfac73ed8ipg`
+- Dashboard: https://sanny-crypto-ai-trader.onrender.com
+- Supabase project: `zseotgdiktzgidbuncjt`
+- Exchange/data provider: Bitbank; public market-data integration exists.
+- AI preference: Gemini-first, with configured provider fallback framework.
+- Trading mode: paper trading only.
+- **Live trading must remain disabled.** Do not enable it without the user's explicit, informed authorization and a separate safety review.
+- Never create fake fills, manually alter ledger rows to simulate success, or loosen risk controls merely to increase trade frequency.
+- Never ask the user to paste API secrets into chat. Use secure Render environment variables. Bitbank private API permissions must be Read Only (`参照`); no trading or withdrawal permissions.
+- The user primarily works from an iPhone and prefers concise Bangla/Banglish instructions. When asking them to perform a UI step, give precise tap-by-tap directions.
+- Treat a CI pass as code/test evidence, not proof of profitability or end-to-end production correctness.
+
+## 2. Audit findings observed on 2026-12-05
+
+### Confirmed at the time of audit
+- GitHub CI run for commit `abb1f1b4d6309cd23d28afcd7df8c0008ac048d1` completed successfully.
+- Render deployment `dep-dca9b07pdutc7384j09g` was Live for that commit.
+- Render service was configured for automatic deploys from `main`, one instance, Free plan, Virginia region.
+- Supabase public tables had RLS enabled; the inspected table grants did not show `anon` or `authenticated` privileges.
+- The database contained market events for 43 JPY pairs.
+- In a strict candle coverage query, 17 pairs met the 1m/5m/15m candle-count thresholds; only 6 also had a 1m candle within the latest five-minute window.
+- The paper ledger snapshot showed initial cash ¥100,000, no paper orders, no fills, no open positions, and no realized exits.
+- There were 48 shadow outcome records; none were fully resolved in the inspected query.
+- The latest inspected decision audit contained stale 1m candle and unavailable entry/ATR rejections for several pairs, plus legitimate strategy-condition rejections for other pairs.
+- The `autonomous-paper-entry` scheduler row was still marked `running` with an older completion timestamp. This is a production reliability issue to investigate, not proof of a specific root cause.
+- Render environment variable names included `BITBANK_API_KEY` and `BITBANK_API_SECRET`; variable names alone do not prove that valid credentials are present or that private authentication works.
+- Code inspection found a private Bitbank read-only account client/endpoint path, but a successful authenticated production smoke test and account-balance dashboard were not verified.
+- A prior Render log contained a SQLAlchemy QueuePool timeout (`QueuePool limit of size 3 overflow 0 reached`). A later short error-log query returned no entries, but the issue still needs monitoring and load testing.
+- Security documentation/code inspection raised a first-time dashboard bootstrap-token verification question. Verify the current setup route and configuration before calling this fixed.
+- A manual-only Git history secret-cleanup workflow exists. Its successful execution was not verified in the audit. Check workflow runs and rotate any credential that was ever committed.
+
+### Important interpretation
+The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
+
+## 3. Roadmap and execution order
+
+Do these stages in order. Each stage must have evidence and an acceptance check before moving on. Do not add new strategies or relax gates as a shortcut.
+
+### Stage 7 — Security and release integrity (P0)
+**Work**
+1. Inspect Git history and all branches for committed credentials; verify the manual cleanup workflow run if history rewriting is required.
+2. Revoke/rotate any credential that may have been exposed; never print secret values in logs or chat.
+3. Verify dashboard first-time setup token enforcement on a fresh/empty setup path.
+4. Confirm dashboard authentication, session/cookie protections, rate limits, and sensitive endpoint access.
+5. Confirm Bitbank key is Read Only (`参照`) and has no order/withdrawal permissions.
+6. Add/verify GitHub secret scanning and dependency/security checks; protect the main release path.
+
+**Acceptance**
+- No unresolved credential exposure; potentially exposed credentials rotated.
+- Fresh dashboard bootstrap is protected and tested.
+- Sensitive routes require authentication; secrets never appear in logs/client payloads.
+- Security checks pass.
+
+### Stage 8 — Runtime, scheduler, and database reliability (P0)
+**Work**
+1. Reproduce and diagnose the stale `running` scheduler job after process restart.
+2. Verify lease renewal, ownership, recovery, idempotency, and completion/failure finalization.
+3. Diagnose QueuePool timeouts under simultaneous dashboard, scheduler, candle backfill, and WebSocket writes.
+4. Measure Render-to-Supabase latency; decide whether region alignment is worthwhile based on measurements.
+5. Add/verify health/readiness endpoints and Render health checks.
+6. Introduce versioned database migrations instead of relying only on runtime table creation.
+7. Document and test backup/restore.
+8. Account for Free-plan sleeping and scheduled-runner limitations; do not promise guaranteed 24/7 operation on a sleeping service.
+
+**Acceptance**
+- Restart/recovery integration tests pass.
+- Scheduler never silently leaves an unrecoverable running job.
+- No recurring DB pool timeout in a representative load test.
+- Health checks and backup restore are verified.
+
+### Stage 9 — Market-data readiness engine (P0)
+**Work**
+1. Build a per-pair, per-timeframe readiness matrix for 1m/5m/15m.
+2. Validate candle count, timestamp continuity/gaps, closed-candle status, overlap, future timestamps, and latest-candle age.
+3. Prioritize incremental backfill fairly across all supported pairs; bound concurrency and DB writes.
+4. Distinguish `PENDING_DATA`, `STALE_DATA`, `DATA_GAP`, and `READY`; do not label missing data as a strategy rejection.
+5. Expose last update, missing timeframe, candle coverage, and freshness in API/dashboard.
+6. Test that readiness is deterministic and that incomplete data cannot reach strategy evaluation.
+
+**Acceptance**
+- Every pair has an explicit readiness state and reason.
+- Only pairs meeting complete history and freshness rules enter analysis.
+- Backfill does not starve live ticker/dashboard/scheduler DB activity.
+
+### Stage 10 — Bitbank private account integration (P1)
+**Work**
+1. Verify authenticated private REST calls with a real Read-Only key stored only in Render secrets.
+2. Test nonce uniqueness/monotonicity under concurrency, HMAC signing, timeouts, rate limits, and invalid credentials.
+3. Return account balances through an authenticated backend endpoint only; never expose API credentials to browser code.
+4. Show free/locked/total balances and approximate JPY valuation with a clear data timestamp.
+5. Keep real exchange balances separate from the ¥100,000 paper ledger.
+6. Make stale/unavailable account data visibly stale/unavailable, never silently present old balances as live.
+
+**Acceptance**
+- Successful read-only account smoke test.
+- No trade/withdraw capability in this integration.
+- Browser and logs contain no credentials.
+- Real account and paper account are visibly and technically separate.
+
+### Stage 11 — Decision intelligence dashboard (P1)
+**Work**
+1. Show each coin's decision path: data → Gemini → Python → walk-forward → microstructure → risk → paper execution.
+2. Use plain-language statuses and explain each rejection reason.
+3. Separate data failures from AI, strategy, walk-forward, and portfolio-risk rejections.
+4. Show scheduler heartbeat, current cycle, last start/completion/success, and last error.
+5. Show AI provider availability, fallback used, news-source health, and timestamps.
+6. Separate real account balances, paper cash/equity/P&L, open paper positions, and hypothetical shadow outcomes.
+7. Keep the existing five dashboard categories (Overview, Trading, Decisions, Research, System) coherent and mobile-friendly.
+
+**Acceptance**
+- Any audited coin can be traced to its exact decision stage and human-readable reason.
+- No stale, shadow, or real-account data is mislabeled as current paper performance.
+
+### Stage 12 — End-to-end paper execution validation (P1)
+**Work**
+1. Test the complete path: scanner → Gemini context → Python strategy → walk-forward qualification → risk → simulated execution → ledger.
+2. Validate BUY/SELL lifecycle, fee/slippage/spread assumptions, persisted stop-loss/take-profit/trailing-stop, and position manager.
+3. Test duplicate requests, idempotency, restart recovery, partial fills, rejected orders, and ledger reconciliation.
+4. Accumulate genuine paper-forward observations. Do not force a trade if no candidate passes all gates.
+5. Verify realized P&L against fills and fee-inclusive ledger accounting.
+
+**Acceptance**
+- At least one genuinely eligible candidate can traverse the complete path when market conditions allow; otherwise record why no candidate qualified.
+- Paper fills, positions, exits, and ledger reconcile.
+- No synthetic/manual trades used as evidence.
+
+### Stage 13 — Strategy research and performance validation (P2)
+**Work**
+1. Evaluate all existing strategy families with consistent walk-forward methodology.
+2. Report out-of-sample returns, drawdown, profit factor, trade count, win/loss distribution, and sample-size limitations.
+3. Resolve the 48 shadow candidates at 1h/4h/24h horizons as their target times pass; label hypothetical outcomes clearly.
+4. Analyze false positives, missed opportunities, regime sensitivity, and cost assumptions.
+5. Stress-test fees, spread, slippage, and volatility.
+6. Require documented evidence before promoting a strategy or changing thresholds.
+
+**Acceptance**
+- Strategy reports distinguish in-sample, out-of-sample, and paper-forward results.
+- No strategy is promoted based on tiny samples or backtest-only gains.
+
+### Stage 14 — Production operations and capacity (P2)
+**Work**
+1. Review growth of `market_events` and design retention/partitioning based on measured volume and query needs.
+2. Monitor DB indexes, query latency, pool saturation, API quotas, and AI-provider costs.
+3. Add structured logs, actionable alerts, incident/runbook documentation, and rollback procedures.
+4. Perform a backup restore drill and deployment rollback test.
+5. Decide whether always-on worker/hosting is needed for continuous position management.
+
+**Acceptance**
+- Monitoring and alerts are actionable.
+- Backup restore and rollback are demonstrated.
+- Capacity limits and uptime guarantees are documented honestly.
+
+## 4. Immediate next execution backlog
+
+Start here, not with new features:
+1. **Stage 7.1:** Verify history cleanup workflow status and credential rotation need.
+2. **Stage 7.2:** Inspect/fix first-time dashboard setup token enforcement with tests.
+3. **Stage 8.1:** Reproduce and fix scheduler stuck-running/restart recovery; verify in Supabase after deployment.
+4. **Stage 8.2:** Load-test and resolve DB QueuePool contention.
+5. **Stage 9.1:** Produce exact per-pair candle readiness diagnostics and fix freshness/backfill fairness.
+6. **Stage 10.1:** Verify Bitbank Read-Only account API using Render-stored credentials; never request secrets in chat.
+7. Then build decision visibility and genuine paper lifecycle evidence.
+
+## 5. Rules for future ChatGPT sessions
+
+When the user starts a new chat and says **"Crypto project continue"**, **"Next stage"**, or similar:
+
+1. Read this file first: `docs/ROADMAP_NEXT_STAGES_AND_HANDOFF.md`.
+2. Inspect the latest GitHub commit, relevant source/tests, latest CI runs, latest Render deployment/logs, and current Supabase scheduler/data/ledger state. Do not assume this snapshot is still current.
+3. Identify the first incomplete acceptance criterion in the roadmap and continue from there.
+4. Make actual code changes and tests when tool access allows; do not merely repeat the plan.
+5. Before claiming completion, verify the commit, CI result, Render deployment, and relevant production DB/log evidence.
+6. If user action is required (e.g., adding a secret in Render), explain exactly what to do and never ask them to paste credentials into chat.
+7. Keep trading paper-only and all risk/data-quality gates intact.
+
+**Safe operating rule:** Never enable live trading, place real orders, or enable withdrawals. Any future live-trading proposal requires a separate, explicit user decision and independent safety review.
