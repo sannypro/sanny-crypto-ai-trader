@@ -373,6 +373,30 @@ class PaperAutoEntryService:
                     getattr(self.gemini_interpreter, "last_fallback_used", False)
                 ),
             }
+            provider_errors = getattr(
+                self.gemini_interpreter, "last_provider_errors", []
+            )
+            primary_model = getattr(self.gemini_interpreter, "model", None)
+            primary_error = next(
+                (
+                    item for item in provider_errors
+                    if isinstance(item, dict)
+                    and item.get("model") == primary_model
+                    and item.get("error_type")
+                ),
+                None,
+            )
+            if primary_error is not None:
+                assessment["primary_error_type"] = str(
+                    primary_error["error_type"]
+                )[:80]
+                status_code = primary_error.get("http_status_code")
+                if (
+                    isinstance(status_code, int)
+                    and not isinstance(status_code, bool)
+                    and 100 <= status_code <= 599
+                ):
+                    assessment["primary_http_status_code"] = status_code
             gemini_assessments.append(assessment)
             if (
                 not self._gemini_allows_python_review(gemini_result)
