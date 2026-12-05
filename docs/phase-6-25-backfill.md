@@ -23,3 +23,14 @@ Regression coverage verifies:
 The walk-forward selector remains the final authority for market readiness. A completed daily task does not automatically make a pair eligible; the selector still checks required closed-candle counts, continuity, OHLC validity, freshness and timeframe overlap.
 
 No live orders, forced paper trades, leverage or risk-gate bypasses are added.
+
+
+## Follow-up: bounded session-pool headroom
+
+Production logs after the initial two-connection pool change still showed SQLAlchemy
+pool timeouts during concurrent dashboard reads (`/paper/performance` and
+`/paper/shadow-trades`). The per-process Supabase session pool is therefore adjusted
+to three connections, zero overflow, and a 30-second bounded wait. This leaves
+connection growth capped while allowing the shared market/news/paper engine to serve
+the scheduler plus a small amount of concurrent dashboard traffic. The change does
+not create additional engines or alter Supabase credentials/pooler mode.
