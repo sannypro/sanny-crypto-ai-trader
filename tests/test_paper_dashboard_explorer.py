@@ -103,3 +103,47 @@ def test_paper_dashboard_shows_position_manager_activity_without_triggering_acti
 
     assert 'request("manage"' not in dashboard
     assert 'request("execute"' not in dashboard
+
+
+def test_dashboard_renders_latest_cycle_intelligence_at_a_glance():
+    dashboard = (
+        Path(__file__).parents[1]
+        / "src"
+        / "sanny_crypto"
+        / "static"
+        / "paper_dashboard.html"
+    ).read_text(encoding="utf-8")
+
+    for element_id in (
+        "cycleInsight",
+        "cycleInsightHeadline",
+        "cycleInsightCopy",
+        "cycleEligible",
+        "cycleAIReviewed",
+        "cyclePythonChecked",
+        "cycleSelected",
+        "cycleStages",
+        "cycleTopReasons",
+        "cycleNextRun",
+    ):
+        assert f'id="{element_id}"' in dashboard
+
+    assert "function renderCycleInsight(activity,scheduler)" in dashboard
+    assert "renderCycleInsight(act,sched)" in dashboard
+    assert "aria-live=\"polite\"" in dashboard
+    assert "@media(max-width:620px)" in dashboard
+    assert "@media(prefers-reduced-motion:reduce)" in dashboard
+
+
+def test_manual_run_button_is_part_of_authenticated_overview():
+    dashboard = (
+        Path(__file__).parents[1]
+        / "src"
+        / "sanny_crypto"
+        / "static"
+        / "paper_dashboard.html"
+    ).read_text(encoding="utf-8")
+
+    assert 'id="runNowBtn"' in dashboard
+    assert 'request("scheduler/run-now"' in dashboard
+    assert '$("runNowBtn").disabled=!loggedIn' in dashboard
