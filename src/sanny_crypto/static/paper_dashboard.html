@@ -187,9 +187,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
   </section>
 
   <section class="auth" aria-label="Dashboard password setup and login">
-    <input id="dashboardPassword" type="password" autocomplete="new-password" placeholder="নিজের password লিখো (কমপক্ষে ১২ অক্ষর)">
-    <input id="setupToken" type="password" autocomplete="off" placeholder="Render setup token (শুধু প্রথমবার)" hidden>
-    <input id="confirmPassword" type="password" autocomplete="new-password" placeholder="Password আবার লিখো" hidden>
+    <input id="dashboardPassword" type="password" autocomplete="current-password" placeholder="Dashboard password লিখো" aria-label="Dashboard password">
+    <input id="setupToken" type="password" autocomplete="off" placeholder="প্রথমবারের setup code (শুধু একবার)" aria-label="One-time setup code" hidden>
     <button class="btn primary" id="connectBtn">🔐 Password সেট করো</button>
     <button class="btn ghost" id="logoutBtn" hidden>Logout</button>
     <span class="auth-state" id="authState">প্রথমবার password সেট করতে হবে</span>
@@ -386,17 +385,15 @@ let passwordSetupRequired=true;
 function setAuthUI(loggedIn){
   $("dashboardPassword").hidden=loggedIn;
   $("setupToken").hidden=loggedIn||!passwordSetupRequired;
-  $("confirmPassword").hidden=loggedIn||!passwordSetupRequired;
   $("connectBtn").hidden=loggedIn;
   $("logoutBtn").hidden=!loggedIn;
   $("connectBtn").textContent=passwordSetupRequired?"🔐 Password সেট করো":"🔐 Login";
   $("dashboardPassword").autocomplete=passwordSetupRequired?"new-password":"current-password";
-  $("confirmPassword").autocomplete="new-password";
   setText("authState",loggedIn?"লগইন সক্রিয় · ৭ দিন":passwordSetupRequired?"প্রথমবার password সেট করো":"লগইন প্রয়োজন");
   $("authNote").textContent=loggedIn
     ?"এই browser-এ secure login session সক্রিয়। Logout করলে session শেষ হবে।"
     :passwordSetupRequired
-      ?"কমপক্ষে ১২ অক্ষরের password দাও এবং আবার লিখে নিশ্চিত করো। Password-এর hash database-এ থাকবে; আগের token লাগবে না।"
+      ?"প্রথমবার হলে একটি শক্তিশালী password (কমপক্ষে ১২ অক্ষর) এবং Render-এর একবারের setup code দাও। এরপর থেকে শুধু password লাগবে।"
       :"নিজের সেট করা password দিয়ে Login করো। Secure browser session ৭ দিন থাকবে।";
 }
 function setConnection(label,kind){
@@ -965,8 +962,7 @@ async function refreshDashboard(){
 async function connect(){
   const password=$("dashboardPassword").value;
   if(!password){setText("authState","Password লিখতে হবে");return}
-  if(passwordSetupRequired&&password!==$("confirmPassword").value){setText("authState","দুইবার একই password লিখো");return}
-  if(passwordSetupRequired&&password.length<12){setText("authState","কমপক্ষে ১২ অক্ষর লাগবে");return}
+  if(passwordSetupRequired&&password.length<12){setText("authState","প্রথমবারের password কমপক্ষে ১২ অক্ষরের হতে হবে");return}
   $("connectBtn").disabled=true;$("connectBtn").textContent="অপেক্ষা করো…";
   try{
     const setupToken=$("setupToken").value;
@@ -976,7 +972,7 @@ async function connect(){
       headers:passwordSetupRequired?{"X-Dashboard-Setup-Token":setupToken}:{},
       body:JSON.stringify({password})
     });
-    $("dashboardPassword").value="";$("confirmPassword").value="";$("setupToken").value="";
+    $("dashboardPassword").value="";$("setupToken").value="";
     connected=true;setAuthUI(true);setConnection(passwordSetupRequired?"Password তৈরি হয়েছে":"Login সফল","good");
     await refreshDashboard();
     if(timer)clearInterval(timer);
@@ -1023,7 +1019,6 @@ $("expandDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("
 $("collapseDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=false));
 $("dashboardPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
 $("setupToken").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
-$("confirmPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
 restoreSession();
 </script>
 </body>
