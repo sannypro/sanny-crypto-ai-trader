@@ -42,7 +42,6 @@ class Settings(BaseSettings):
     market_data_candle_refresh_lookback_seconds: int = Field(default=86400, ge=3600, le=86400)
     backfill_admin_token: SecretStr | None = None
     paper_dashboard_token: SecretStr | None = None
-    paper_dashboard_setup_token: SecretStr | None = None
     news_feeds: str = (
         "cointelegraph=https://cointelegraph.com/rss;"
         "coindesk=https://www.coindesk.com/arc/outboundfeeds/rss/;"
@@ -96,12 +95,6 @@ class Settings(BaseSettings):
             and len(self.backfill_admin_token.get_secret_value()) < 32
         ):
             raise ValueError("BACKFILL_ADMIN_TOKEN must contain at least 32 characters.")
-        if (
-            self.paper_dashboard_setup_token is not None
-            and self.paper_dashboard_setup_token.get_secret_value()
-            and len(self.paper_dashboard_setup_token.get_secret_value()) < 32
-        ):
-            raise ValueError("PAPER_DASHBOARD_SETUP_TOKEN must contain at least 32 characters.")
         if self.risk_per_trade_pct > Decimal(str(self.max_daily_loss_pct)):
             raise ValueError("RISK_PER_TRADE_PCT cannot exceed MAX_DAILY_LOSS_PCT.")
         if self.risk_maximum_position_pct > self.risk_maximum_portfolio_exposure_pct:
