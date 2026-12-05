@@ -8,7 +8,7 @@ The previous task plan processed every eligible pair's 1-minute history before m
 
 The resumable planner now follows the scanner's ranked pair order. For each pair, it interleaves the completed dates with the 1m, 5m and 15m timeframes. This lets the highest-ranked pair reach complete multi-timeframe history progressively rather than filling one timeframe across the whole universe first.
 
-The existing 18-task budget per run is unchanged. Each task remains one pair, one completed date and one timeframe. Completed tasks remain permanently skipped; empty, partial and failed tasks retain the existing retry behavior. Never-attempted tasks are still prioritized ahead of retries, so a repeatedly failing high-ranked pair cannot starve new work for later pairs.
+The existing 18-task budget per run is unchanged. Each task remains one pair, one completed date and one timeframe. Completed tasks remain permanently skipped; empty, partial and failed tasks retain the existing retry behavior. Never-attempted tasks are still prioritized ahead of retries, so a repeatedly failing high-ranked pair cannot starve new work for later pairs. Scheduler checkpoints for the entire task plan are fetched in one database query rather than one round-trip per candidate task. This reduces pre-backfill latency for a full research universe without changing claim, retry or completion semantics.
 
 ## Readiness and safety
 
