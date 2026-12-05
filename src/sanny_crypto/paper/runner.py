@@ -300,10 +300,10 @@ async def run_resumable_backfill_tasks(
                     persisted_count = None
                     persistence_matches = False
 
-                if rejected:
-                    task_error = f"{rejected} candle quality or scope rejections"
-                elif not date_scope_matches:
+                if not date_scope_matches:
                     task_error = "Bitbank candle response did not match the requested UTC date/timeframe or contained duplicate timestamps."
+                elif rejected:
+                    task_error = f"{rejected} candle quality rejections"
                 elif not persistence_matches:
                     task_error = (
                         "Persisted candle coverage shortfall (timestamp gap): "
