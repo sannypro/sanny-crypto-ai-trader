@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, select
+from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, select, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -30,6 +30,7 @@ Index("ix_news_source_published", news_articles.c.source_id, news_articles.c.pub
 
 class NewsRepository(Protocol):
     async def append(self, article: NewsArticle) -> bool: ...
+    async def touch_fetched_at(self, article_id: str, fetched_at_ms: int) -> None: ...
     async def list_recent(self, *, limit: int = 50, asset: str | None = None, impact: str | None = None) -> list[NewsArticle]: ...
 
 
@@ -61,18 +62,38 @@ class SQLAlchemyNewsRepository:
             result = await connection.execute(statement)
         return result.rowcount == 1
 
+    async def touch_fetched_at(self, article_id: str, fetched_at_ms: int) -> None:
+        """Record that an existing article was seen again in a successful feed refresh."""
+        statement = (
+            update(news_articles)
+            .where(news_articles.c.article_id == article_id)
+            .values(fetched_at_ms=fetched_at_ms)
+        )
+        async with self.engine.begin() as connection:
+            await connection.execute(statement)
+
     async def list_recent(self, *, limit: int = 50, asset: str | None = None, impact: str | None = None) -> list[NewsArticle]:
         if not 1 <= limit <= 200:
             raise ValueError("News query limit must be between 1 and 200.")
-        statement = select(news_articles.c.payload).order_by(
+        statement = select(
+            news_articles.c.payload,
+            news_articles.c.fetched_at_ms,
+        ).order_by(
             news_articles.c.published_at_ms.desc().nullslast(), news_articles.c.fetched_at_ms.desc()
         )
         if impact:
             statement = statement.where(news_articles.c.impact == impact)
         statement = statement.limit(200 if asset else limit)
         async with self.engine.connect() as connection:
-            rows = (await connection.execute(statement)).scalars().all()
-        articles = [NewsArticle.model_validate(row) for row in rows]
+            rows = (await connection.execute(statement)).mappings().all()
+        articles = []
+        for row in rows:
+            payload = dict(row["payload"])
+            # The relational column is the authoritative last-seen timestamp. The
+            # payload retains first_seen_at_ms so duplicate feed reads do not rewrite
+            # the article's original provenance.
+            payload["fetched_at_ms"] = int(row["fetched_at_ms"])
+            articles.append(NewsArticle.model_validate(payload))
         if asset:
             articles = [item for item in articles if asset.upper() in item.asset_symbols]
         return articles[:limit]
