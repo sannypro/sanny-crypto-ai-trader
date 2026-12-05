@@ -573,3 +573,41 @@ async def test_scheduler_reclaims_abandoned_auto_entry_before_hourly_cadence(tmp
         assert status["last_error"] is None
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_same_scheduler_serializes_overlapping_passes_without_losing_lease(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'paper-scheduler-local-lock.db'}"
+    )
+    manager = FakePositionManager()
+    try:
+        await repository.initialize(now_ms=NOW)
+        scheduler = PaperPositionScheduler(
+            paper_ledger_repository=repository,
+            paper_position_manager=manager,
+            interval_seconds=15,
+            lease_seconds=180,
+            owner_id="same-process-owner",
+        )
+
+        first = asyncio.create_task(scheduler.run_once(now_ms=NOW))
+        await asyncio.wait_for(manager.started.wait(), timeout=2)
+        second = asyncio.create_task(scheduler.run_once(now_ms=NOW + 1))
+        await asyncio.sleep(0.05)
+
+        # The second task must wait locally rather than renewing/releasing the
+        # same owner lease concurrently with the first task.
+        assert manager.calls == 1
+        assert not second.done()
+
+        manager.release.set()
+        assert await asyncio.wait_for(first, timeout=2)
+        assert await asyncio.wait_for(second, timeout=2)
+        assert manager.calls == 2
+        assert scheduler.last_error is None
+        lease = await repository.get_worker_lease(lease_name=LEASE_NAME)
+        assert lease["owner_id"] is None
+    finally:
+        manager.release.set()
+        await repository.close()
