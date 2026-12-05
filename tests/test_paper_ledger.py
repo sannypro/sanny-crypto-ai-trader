@@ -642,6 +642,63 @@ async def test_fifo_lots_attribute_realized_pnl_to_each_entry_strategy():
 
 
 @pytest.mark.asyncio
+async def test_open_inventory_is_attributed_to_each_originating_buy_strategy():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        await repository.record_fill(
+            pair="btc_jpy", side="buy", quantity=Decimal("0.001"),
+            price=Decimal("10000000"), fee_jpy=Decimal("10"),
+            idempotency_key="open-trend-buy", now_ms=NOW + 1,
+            metadata_json={"strategy": "trend_pullback"},
+        )
+        await repository.record_fill(
+            pair="btc_jpy", side="buy", quantity=Decimal("0.002"),
+            price=Decimal("11000000"), fee_jpy=Decimal("22"),
+            idempotency_key="open-breakout-btc-buy", now_ms=NOW + 2,
+            metadata_json={"strategy": "confirmed_breakout"},
+        )
+        await repository.record_fill(
+            pair="eth_jpy", side="buy", quantity=Decimal("0.05"),
+            price=Decimal("100000"), fee_jpy=Decimal("5"),
+            idempotency_key="open-breakout-eth-buy", now_ms=NOW + 3,
+            metadata_json={"strategy": "confirmed_breakout"},
+        )
+
+        summary = await repository.get_performance_ledger_summary()
+        exposure = {
+            item["strategy"]: item["positions"]
+            for item in summary["strategy_open_exposure"]
+        }
+
+        assert exposure["trend_pullback"] == [{
+            "pair": "btc_jpy",
+            "open_lot_count": 1,
+            "quantity": Decimal("0.001"),
+            "cost_basis_jpy": Decimal("10010"),
+        }]
+        assert exposure["confirmed_breakout"] == [
+            {
+                "pair": "btc_jpy",
+                "open_lot_count": 1,
+                "quantity": Decimal("0.002"),
+                "cost_basis_jpy": Decimal("22022"),
+            },
+            {
+                "pair": "eth_jpy",
+                "open_lot_count": 1,
+                "quantity": Decimal("0.05"),
+                "cost_basis_jpy": Decimal("5005"),
+            },
+        ]
+        assert summary["unattributed_open_exposure"] == []
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_legacy_open_positions_are_backfilled_as_unattributed_fifo_lots():
     repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
     try:
@@ -671,6 +728,7 @@ async def test_legacy_open_positions_are_backfilled_as_unattributed_fifo_lots():
         assert summary["net_realized_pnl_jpy"] == Decimal("979")
         assert summary["strategy_realized_outcomes"] == []
         assert summary["unattributed_exit_count"] == 1
+        assert summary["unattributed_realized_pnl_jpy"] == Decimal("979")
     finally:
         await repository.close()
 
