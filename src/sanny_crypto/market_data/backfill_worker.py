@@ -8,11 +8,24 @@ from datetime import datetime, timezone
 from sanny_crypto.paper.runner import (
     BACKFILL_LOOKBACK_DAYS,
     build_backfill_tasks,
-    has_walk_forward_history,
     run_resumable_backfill_tasks,
 )
+from sanny_crypto.selection.coverage import SelectionDataReadiness
 
 LOGGER = logging.getLogger(__name__)
+
+FRESHNESS_ONLY_BLOCKERS = {
+    "latest_1min_candle_is_stale",
+    "latest_1min_close_timestamp_is_in_the_future",
+}
+
+
+def requires_historical_backfill(readiness) -> bool:
+    """Do not backfill old dates when freshness is the only readiness blocker."""
+    return any(
+        reason not in FRESHNESS_ONLY_BLOCKERS
+        for reason in readiness.blocking_reasons
+    )
 
 
 class HistoricalBackfillWorker:
@@ -80,9 +93,10 @@ class HistoricalBackfillWorker:
                     limit=settings.paper_auto_entry_candle_limit,
                     now_ms=checked_at_ms,
                 )
-                if has_walk_forward_history(
+                readiness = SelectionDataReadiness().evaluate(
                     candidate.pair, frames, now_ms=checked_at_ms
-                ):
+                )
+                if not requires_historical_backfill(readiness):
                     return None
                 return candidate.pair.lower()
 
