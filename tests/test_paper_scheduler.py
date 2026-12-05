@@ -361,6 +361,51 @@ async def test_scheduler_runs_auto_entry_only_when_persistent_job_is_due(tmp_pat
 
 
 @pytest.mark.asyncio
+async def test_manual_run_now_bypasses_hourly_cadence_but_has_persistent_cooldown(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'paper-manual-run-now.db'}"
+    )
+
+    class AutoEntry:
+        def __init__(self):
+            self.calls = 0
+
+        async def run_cycle(self, *, now_ms):
+            self.calls += 1
+            return SimpleNamespace(state="no_trade")
+
+    manager = FakePositionManager()
+    manager.release.set()
+    auto_entry = AutoEntry()
+    try:
+        await repository.initialize(now_ms=NOW)
+        scheduler = PaperPositionScheduler(
+            paper_ledger_repository=repository,
+            paper_position_manager=manager,
+            paper_auto_entry_service=auto_entry,
+            auto_entry_interval_seconds=3600,
+            interval_seconds=15,
+            lease_seconds=180,
+            owner_id="manual-run-now",
+        )
+
+        outcome = await scheduler.run_auto_entry_now()
+        assert outcome["started"] is True
+        assert outcome["state"] == "no_trade"
+        assert auto_entry.calls == 1
+        job = await repository.get_scheduler_job_status(
+            job_name="autonomous-paper-entry"
+        )
+        assert job["last_state"] == "no_trade"
+
+        with pytest.raises(RuntimeError, match="Another scheduler pass"):
+            await scheduler.run_auto_entry_now()
+        assert auto_entry.calls == 1
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_scheduler_marks_auto_entry_interrupted_when_shutdown_cancels_cycle(tmp_path):
     repository = SQLAlchemyPaperLedgerRepository(
         f"sqlite+aiosqlite:///{tmp_path / 'paper-auto-entry-interrupted.db'}"
