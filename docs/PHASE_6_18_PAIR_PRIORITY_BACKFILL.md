@@ -1,0 +1,26 @@
+# Phase 6.18 — Pair-priority multi-timeframe backfill
+
+## Problem
+
+The previous task plan processed every eligible pair's 1-minute history before moving to 5-minute and then 15-minute history. The selector requires all three timeframes, so a pair could remain unusable until many cycles later even after substantial 1-minute backfill had completed.
+
+## Change
+
+The resumable planner now follows the scanner's ranked pair order. For each pair, it interleaves the completed dates with the 1m, 5m and 15m timeframes. This lets the highest-ranked pair reach complete multi-timeframe history progressively rather than filling one timeframe across the whole universe first.
+
+The existing 18-task budget per run is unchanged. Each task remains one pair, one completed date and one timeframe. Completed tasks remain permanently skipped; empty, partial and failed tasks retain the existing retry behavior. Never-attempted tasks are still prioritized ahead of retries, so a repeatedly failing high-ranked pair cannot starve new work for later pairs.
+
+## Readiness and safety
+
+- Today's closed-candle refresh still runs before historical backfill.
+- Backfill covers the previous nine completed calendar days.
+- The walk-forward selector still requires at least 9,600 closed 1m, 1,800 closed 5m and 600 closed 15m candles, plus continuity, freshness, OHLC and overlap validation.
+- No readiness threshold is reduced. A pair with an incomplete timeframe, stale candles or any other selector failure remains NO TRADE.
+- The persisted one-hour entry cadence, Gemini-first context, independent Python validation, microstructure checks, portfolio-risk controls and paper ledger are unchanged.
+- No forced paper order, live order, leverage or exchange private API is introduced. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
+## Verification
+
+A regression test checks that scanner-ranked pairs receive a sequence interleaving dates and all three timeframes. Existing tests continue to verify that completed tasks are skipped, retryable failures recover and never-attempted work is not starved. CI must pass before release.
+
+This change improves how quickly complete research evidence is gathered for early-ranked markets; it does not guarantee that any strategy will qualify or become profitable.
