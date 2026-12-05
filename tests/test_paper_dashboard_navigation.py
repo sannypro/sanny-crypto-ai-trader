@@ -15,11 +15,11 @@ def test_dashboard_has_professional_categorized_sidebar_navigation():
     dashboard = _dashboard_text()
 
     for marker in (
-        'id="dashboardSidebar"',
-        'id="dashboardMenuToggle"',
-        'id="dashboardSidebarBackdrop"',
-        'class="dashboard-layout"',
-        'class="dashboard-mobile-bar"',
+        'sidebar.id="dashboardSidebar"',
+        'mobileToggle.id="dashboardMenuToggle"',
+        'backdrop.id="dashboardSidebarBackdrop"',
+        'layout.className="dashboard-layout"',
+        'mobileBar.className="dashboard-mobile-bar"',
         'Main dashboard menu',
         'WORKSPACE',
         'TRADING',
@@ -61,8 +61,8 @@ def test_sidebar_navigation_targets_existing_dashboard_sections():
         assert target in dashboard
 
     for behavior in (
-        "function setActiveMenu(category,targetId)",
-        "function closeMobileMenu()",
+        "const setActiveMenu=(category,targetId)=>",
+        "const closeMobileMenu=()=>{",
         'event.key==="Escape"',
         'mobileToggle.setAttribute("aria-expanded"',
         'target.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"})',
