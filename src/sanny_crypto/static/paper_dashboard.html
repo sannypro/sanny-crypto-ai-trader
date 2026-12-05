@@ -449,6 +449,7 @@ async function request(path,options={}){
 }
 let passwordSetupRequired=true;
 function setAuthUI(loggedIn){
+  $("runNowBtn").disabled=!loggedIn;
   $("dashboardPassword").hidden=loggedIn;
   $("connectBtn").hidden=loggedIn;
   $("logoutBtn").hidden=!loggedIn;
