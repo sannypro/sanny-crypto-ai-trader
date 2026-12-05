@@ -34,3 +34,14 @@ to three connections, zero overflow, and a 30-second bounded wait. This leaves
 connection growth capped while allowing the shared market/news/paper engine to serve
 the scheduler plus a small amount of concurrent dashboard traffic. The change does
 not create additional engines or alter Supabase credentials/pooler mode.
+
+
+## Phase 6.27 — Gemini fallback diagnostics
+
+The previous paper decision audits showed the Lite fallback model was used but did
+not retain the primary Gemini model's error type/status when the Lite fallback
+succeeded. The multi-provider wrapper now copies the inner Gemini interpreter's
+safe provider-error metadata into the decision audit path. This is diagnostic only:
+it does not change model order, fallback eligibility, trade permissions, or risk
+gates. Future audits can distinguish primary-model HTTP/auth/quota/validation
+failures from successful Lite fallback responses.
