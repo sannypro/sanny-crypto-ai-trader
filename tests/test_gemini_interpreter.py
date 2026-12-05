@@ -347,6 +347,12 @@ async def test_primary_503_uses_gemini_35_flash_lite_fallback(monkeypatch):
     ]
     assert interpreter.last_model_used == "gemini-3.5-flash-lite"
     assert interpreter.last_fallback_used is True
+    assert interpreter.last_provider_errors == [{
+        "provider": "gemini",
+        "model": "gemini-3.8-flash",
+        "error_type": "_FakeProviderUnavailable",
+        "http_status_code": 503,
+    }]
     assert sleeps == [1.0]
     assert len(clients) == 3
     assert all(client.aio.closed and client.closed for client in clients)
