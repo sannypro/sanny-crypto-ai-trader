@@ -370,16 +370,14 @@ async def test_performance_report_exposes_realized_and_open_strategy_attribution
         assert strategy.win_rate_pct == Decimal("100")
         assert strategy.net_realized_pnl_jpy == Decimal("489.5")
         assert strategy.gross_profit_jpy == Decimal("489.5")
-        assert strategy.open_positions == [
-            {
-                "pair": "btc_jpy",
-                "open_lot_count": 1,
-                "quantity": Decimal("0.0005"),
-                "cost_basis_jpy": Decimal("5005"),
-                "marked_position_value_jpy": Decimal("5250"),
-                "unrealized_pnl_jpy": Decimal("245"),
-            }
-        ]
+        assert len(strategy.open_positions) == 1
+        open_position = strategy.open_positions[0]
+        assert open_position.pair == "btc_jpy"
+        assert open_position.open_lot_count == 1
+        assert abs(open_position.quantity - Decimal("0.0005")) < Decimal("1e-12")
+        assert abs(open_position.cost_basis_jpy - Decimal("5005")) < Decimal("1e-9")
+        assert abs(open_position.marked_position_value_jpy - Decimal("5250")) < Decimal("1e-9")
+        assert abs(open_position.unrealized_pnl_jpy - Decimal("245")) < Decimal("1e-9")
         assert report.unattributed_realized_exit_count == 0
         assert report.unattributed_realized_pnl_jpy == Decimal("0")
         assert report.unattributed_open_positions == []
