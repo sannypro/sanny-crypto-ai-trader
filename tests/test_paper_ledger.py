@@ -682,9 +682,20 @@ async def test_initialize_upgrades_legacy_sqlite_exit_schema_and_creates_lot_tab
         await repository.initialize(
             initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
         )
-        # Recreate the schema shape that existed before Phase 6.16.
+        # Recreate the table as it existed before the sell_order_id column was added.
         async with repository.engine.begin() as connection:
-            await connection.execute(text("ALTER TABLE paper_realized_exits DROP COLUMN sell_order_id"))
+            await connection.execute(text("DROP TABLE paper_realized_exits"))
+            await connection.execute(text("""
+                CREATE TABLE paper_realized_exits (
+                    exit_id VARCHAR(64) PRIMARY KEY,
+                    account_id VARCHAR(40) NOT NULL REFERENCES paper_accounts(account_id),
+                    pair VARCHAR(40) NOT NULL,
+                    quantity NUMERIC(38, 18) NOT NULL,
+                    realized_pnl_jpy NUMERIC(38, 18) NOT NULL,
+                    timestamp_ms BIGINT NOT NULL,
+                    entry_order_id VARCHAR(64)
+                )
+            """))
             await connection.execute(text("DROP TABLE paper_position_lots"))
 
         await repository.initialize(
