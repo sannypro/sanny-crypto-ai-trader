@@ -808,8 +808,15 @@ class SQLAlchemyPaperLedgerRepository:
         now_ms: int,
         interval_ms: int,
         stale_timeout_ms: int | None = None,
+        allow_running_recovery: bool = False,
     ) -> bool:
-        """Persistently claim a job, with optional recovery for abandoned work."""
+        """Persistently claim a job, with optional recovery for abandoned work.
+
+        allow_running_recovery is reserved for a manual run after this caller
+        has acquired the exclusive shared worker lease. It reclaims a stranded
+        running row left behind by a process restart without waiting for the
+        background scheduler's longer stale timeout.
+        """
         if (
             not job_name or len(job_name) > 64 or interval_ms < 1_000
             or (stale_timeout_ms is not None and stale_timeout_ms < 1_000)
@@ -840,9 +847,12 @@ class SQLAlchemyPaperLedgerRepository:
                 last_completed is None or int(last_completed) < last_started
             )
             interrupted = row["last_state"] == "interrupted"
+            running_unfinished = (
+                row["last_state"] == "running" and was_started_after_last_completion
+            )
+            manual_recovery = allow_running_recovery and running_unfinished
             abandoned = (
-                row["last_state"] == "running"
-                and was_started_after_last_completion
+                running_unfinished
                 and now_ms >= last_started
                 and now_ms - last_started >= (
                     stale_timeout_ms
@@ -854,6 +864,7 @@ class SQLAlchemyPaperLedgerRepository:
                 now_ms - last_started < interval_ms
                 and not abandoned
                 and not interrupted
+                and not manual_recovery
             ):
                 return False
             result = await connection.execute(
@@ -866,6 +877,8 @@ class SQLAlchemyPaperLedgerRepository:
                     last_error=(
                         "reclaimed interrupted job after scheduler shutdown"
                         if interrupted else
+                        "reclaimed running job after exclusive manual-run lease"
+                        if manual_recovery else
                         "reclaimed abandoned running job after stale timeout"
                         if abandoned else None
                     ),
