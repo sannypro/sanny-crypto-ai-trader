@@ -66,8 +66,8 @@ async def test_backfill_worker_only_schedules_scanner_eligible_pairs_without_rea
 
     monkeypatch.setattr(
         backfill_worker,
-        "has_walk_forward_history",
-        lambda pair, frames, *, now_ms: pair == "eth_jpy",
+        "requires_historical_backfill",
+        lambda readiness: readiness.pair == "btc_jpy",
     )
     monkeypatch.setattr(
         backfill_worker, "run_resumable_backfill_tasks", fake_backfill_runner
@@ -112,3 +112,19 @@ async def test_backfill_worker_rejects_unbounded_cycle_configuration():
             application=application,
             max_tasks_per_cycle=19,
         )
+
+
+
+def test_freshness_only_blockers_do_not_schedule_old_historical_days():
+    stale_only = SimpleNamespace(
+        blocking_reasons=["latest_1min_candle_is_stale"]
+    )
+    stale_and_missing_history = SimpleNamespace(
+        blocking_reasons=[
+            "latest_1min_candle_is_stale",
+            "insufficient_15min_candles:100_of_640",
+        ]
+    )
+
+    assert not backfill_worker.requires_historical_backfill(stale_only)
+    assert backfill_worker.requires_historical_backfill(stale_and_missing_history)
