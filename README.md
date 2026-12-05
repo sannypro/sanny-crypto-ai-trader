@@ -184,9 +184,9 @@ Configuration: `MARKET_DATA_CANDLE_REFRESH_INTERVAL_SECONDS=60` and `MARKET_DATA
 
 ## Paper activity dashboard
 
-Open `/dashboard` on the deployed API service. Set `PAPER_DASHBOARD_TOKEN` (at least 32 random characters) in the hosting provider's environment settings, then enter that same token in the dashboard. The token is sent only as the `X-Paper-Dashboard-Token` header for the private decision activity endpoint and is held in page memory for the current tab. Do not use a Gemini API key as this dashboard token.
+Open `/dashboard` on the deployed API service. Dashboard access uses the password you set for the private dashboard and a short-lived secure browser session; the password is stored as a salted hash in the database. On a fresh, uninitialized deployment only, first-time password setup also requires the server-side `PAPER_DASHBOARD_SETUP_TOKEN` (at least 32 random characters) in the `X-Dashboard-Setup-Token` request header. Never put this bootstrap token in the repository or browser source. An already initialized dashboard continues to use its existing password; it does not need to be reset.
 
-The dashboard refreshes paper portfolio/performance and displays bounded decision audits, structured Gemini assessments, independent Python validations, rejection reasons and execution summaries. Missing fields are shown as unavailable rather than inferred. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`; the dashboard is read-only and does not submit trades.
+The dashboard refreshes paper portfolio/performance and displays bounded decision audits, structured Gemini assessments, independent Python validations, rejection reasons and execution summaries. The Position activity timeline shows recent ledger BUY/SELL fills and the latest position-manager HOLD/SELL check, including its reason and stop/remaining-quantity context. HOLD entries are only the latest scheduler snapshot, not a durable historical event log. Missing fields are shown as unavailable rather than inferred. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`; the dashboard is read-only and does not submit trades.
 
 
 ## Phase 6.13.3 — Multi-provider AI failover
