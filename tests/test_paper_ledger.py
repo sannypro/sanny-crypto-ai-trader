@@ -716,3 +716,35 @@ async def test_initialize_upgrades_legacy_sqlite_exit_schema_and_creates_lot_tab
         assert lot_table_exists is True
     finally:
         await repository.close()
+
+@pytest.mark.asyncio
+async def test_scheduler_job_statuses_fetch_multiple_checkpoints_and_omit_unknown_keys():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        assert await repository.claim_scheduler_job(
+            job_name="checkpoint-completed", now_ms=NOW, interval_ms=3_600_000,
+        )
+        await repository.complete_scheduler_job(
+            job_name="checkpoint-completed", now_ms=NOW + 1,
+            success=True, state="completed",
+        )
+        assert await repository.claim_scheduler_job(
+            job_name="checkpoint-running", now_ms=NOW + 2, interval_ms=3_600_000,
+        )
+
+        statuses = await repository.get_scheduler_job_statuses(job_names=[
+            "checkpoint-completed",
+            "checkpoint-running",
+            "missing-checkpoint",
+            "checkpoint-completed",
+        ])
+
+        assert set(statuses) == {"checkpoint-completed", "checkpoint-running"}
+        assert statuses["checkpoint-completed"]["last_state"] == "completed"
+        assert statuses["checkpoint-running"]["last_state"] == "running"
+        assert await repository.get_scheduler_job_statuses(job_names=[]) == {}
+    finally:
+        await repository.close()
