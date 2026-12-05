@@ -156,9 +156,20 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
 @media(max-width:900px){.decision-tools{grid-template-columns:1fr 1fr}.decision-tools input{grid-column:1/-1}}
 @media(max-width:560px){.decision-tools{grid-template-columns:1fr 1fr}.decision-tools input{grid-column:1/-1}.decision-tools .btn{padding:9px 8px;font-size:10px}.decision-evidence{grid-template-columns:1fr}.decision-stage{grid-template-columns:25px minmax(0,1fr)}.decision-stage>.tag{grid-column:2;justify-self:start}}
 
+.skip-link{position:absolute;left:12px;top:-100px;z-index:100;padding:10px 13px;border-radius:10px;background:#e8f2ff;color:#101a2a;font-weight:800;text-decoration:none}
+.skip-link:focus{top:12px}
+.workspace-nav{position:sticky;top:8px;z-index:40;display:flex;gap:6px;align-items:center;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin:13px 0 18px;padding:8px;border:1px solid #2b3c55;border-radius:15px;background:rgba(10,17,30,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 10px 28px #0003}
+.workspace-nav::-webkit-scrollbar{display:none}
+.workspace-nav a{flex:0 0 auto;display:inline-flex;align-items:center;min-height:36px;padding:8px 12px;border:1px solid transparent;border-radius:10px;color:#aebed4;font-size:11px;font-weight:800;letter-spacing:.15px;text-decoration:none;white-space:nowrap;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.workspace-nav a:hover{color:var(--text);background:#172840;border-color:#344b6d}
+.workspace-nav a[aria-current="location"]{color:var(--mint);background:#112a25;border-color:#2a6554}
+.workspace-nav a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.section-anchor{scroll-margin-top:88px}
+@media(max-width:560px){.workspace-nav{top:4px;margin:10px -2px 15px;padding:6px;border-radius:12px;gap:4px}.workspace-nav a{min-height:34px;padding:7px 10px;font-size:10px}.section-anchor{scroll-margin-top:76px}}
 </style>
 </head>
 <body>
+<a class="skip-link" href="#overview">মূল কনটেন্টে যাও</a>
 <div class="shell">
   <header class="header">
     <div class="brand-wrap">
@@ -177,6 +188,16 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     <div class="last-update" id="lastUpdated">সর্বশেষ আপডেট: অপেক্ষমাণ</div>
   </section>
 
+  <nav class="workspace-nav" aria-label="Dashboard quick navigation">
+    <a href="#overview" aria-current="location">Overview</a>
+    <a href="#account">Account</a>
+    <a href="#activity">Activity</a>
+    <a href="#portfolio">Portfolio</a>
+    <a href="#decision-log">Decisions</a>
+    <a href="#shadow-lab">Shadow lab</a>
+    <a href="#guide">Guide</a>
+  </nav>
+
   <section class="auth" aria-label="Dashboard password setup and login">
     <input id="dashboardPassword" type="password" autocomplete="new-password" placeholder="নিজের password লিখো (কমপক্ষে ১২ অক্ষর)">
     <input id="confirmPassword" type="password" autocomplete="new-password" placeholder="Password আবার লিখো" hidden>
@@ -186,7 +207,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     <div class="auth-note" id="authNote">নিজের শক্তিশালী password নিজেই তৈরি করো। এটি encrypted hash হিসেবে database-এ থাকবে; Render token লাগবে না।</div>
   </section>
 
-  <section class="hero-grid">
+  <section class="hero-grid section-anchor" id="overview">
     <div class="hero-card">
       <div class="hero-top"><div class="hero-title">🤖 BOT STATUS · স্বয়ংক্রিয় কার্যক্রম</div><span class="status-pill neutral" id="botStatus">তথ্য আসেনি</span></div>
       <div class="big-status" id="botHeadline">Dashboard connect করো</div>
@@ -208,7 +229,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     </div>
   </section>
 
-  <div class="section-head"><div><h2>অ্যাকাউন্টের সারাংশ</h2><p>Paper account-এর আসল ledger থেকে হিসাব করা</p></div><span class="mini-pill">JPY · Japanese Yen</span></div>
+  <div class="section-head section-anchor" id="account"><div><h2>অ্যাকাউন্টের সারাংশ</h2><p>Paper account-এর আসল ledger থেকে হিসাব করা</p></div><span class="mini-pill">JPY · Japanese Yen</span></div>
   <section class="metric-grid">
     <article class="metric-card"><div class="metric-top"><span class="metric-label">মোট অ্যাকাউন্ট ভ্যালু</span><span class="metric-icon">◈</span></div><div class="metric-value" id="equity">—</div><div class="metric-foot">Cash + খোলা position-এর market value</div></article>
     <article class="metric-card"><div class="metric-top"><span class="metric-label">Available cash</span><span class="metric-icon">¥</span></div><div class="metric-value" id="cash">—</div><div class="metric-foot">নতুন paper entry-এর আগে থাকা cash</div></article>
@@ -216,7 +237,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     <article class="metric-card"><div class="metric-top"><span class="metric-label">আজকের লাভ / ক্ষতি</span><span class="metric-icon">◷</span></div><div class="metric-value" id="dailyPnl">—</div><div class="metric-foot" id="dailyReturn">আজকের হিসাব · Japan time</div></article>
   </section>
 
-  <div class="section-head"><div><h2>Trading activity</h2><p>কতগুলো সিদ্ধান্ত হয়েছে এবং paper ledger-এ কী ঘটেছে</p></div></div>
+  <div class="section-head section-anchor" id="activity"><div><h2>Trading activity</h2><p>কতগুলো সিদ্ধান্ত হয়েছে এবং paper ledger-এ কী ঘটেছে</p></div></div>
   <section class="metric-grid">
     <article class="metric-card"><div class="metric-top"><span class="metric-label">Open positions</span><span class="metric-icon">▣</span></div><div class="metric-value" id="openCount">—</div><div class="metric-foot" id="openNames">এখন খোলা position</div></article>
     <article class="metric-card"><div class="metric-top"><span class="metric-label">মোট paper fills</span><span class="metric-icon">⇄</span></div><div class="metric-value" id="fillCount">—</div><div class="metric-foot" id="orderCount">Simulated BUY / SELL</div></article>
@@ -243,7 +264,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     </div>
   </section>
 
-  <div class="section-head"><div><h2>Strategy attribution · strategy-wise P&amp;L</h2><p>FIFO entry lot অনুযায়ী actual paper fills-এর লাভ-ক্ষতি; shadow ফল এখানে মেশানো হয় না</p></div></div>
+  <div class="section-head section-anchor" id="portfolio"><div><h2>Strategy attribution · strategy-wise P&amp;L</h2><p>FIFO entry lot অনুযায়ী actual paper fills-এর লাভ-ক্ষতি; shadow ফল এখানে মেশানো হয় না</p></div></div>
   <section class="panel">
     <div class="decision-help">প্রতিটি BUY lot-এর metadata-তে থাকা strategy অনুযায়ী SELL-এর realized P&amp;L ভাগ করা হয়। এখনো বন্ধ না হওয়া lot-এর market value ও unrealized P&amp;L দেখানো হয়। পুরোনো বা metadata-বিহীন lot অনুমান করে কোনো strategy-র নামে বসানো হয় না।</div>
     <div id="strategyAttribution"><div class="empty">Strategy attribution load হচ্ছে…</div></div>
@@ -257,7 +278,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     <div><div class="section-head"><div><h2>Bot-এর সর্বশেষ অবস্থা</h2><p>Scheduler health এবং শেষ cycle</p></div></div><div class="panel" id="schedulerPanel"><div class="empty">Scheduler তথ্যের অপেক্ষায়।</div></div></div>
   </section>
 
-  <div class="section-head"><div><h2>Coin-wise decision explorer</h2><p>প্রতিটি coin কোন ধাপে আটকাল, AI কী দেখেছে, Python কী যাচাই করেছে—একেকটি করে খুলে দেখো</p></div><span class="mini-pill" id="decisionTotal">0 cycles</span></div>
+  <div class="section-head section-anchor" id="decision-log"><div><h2>Coin-wise decision explorer</h2><p>প্রতিটি coin কোন ধাপে আটকাল, AI কী দেখেছে, Python কী যাচাই করেছে—একেকটি করে খুলে দেখো</p></div><span class="mini-pill" id="decisionTotal">0 cycles</span></div>
   <section class="panel">
     <div class="decision-tools">
       <input id="decisionSearch" type="search" placeholder="Coin খুঁজো, যেমন BTC / ETH / XRP" aria-label="Search coin decisions">
@@ -278,7 +299,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     <div id="activityList" class="activity-list"><div class="empty">Private decision log দেখতে dashboard password দিয়ে login করো।</div></div>
   </section>
 
-  <div class="section-head"><div><h2>Rejected trade · Shadow outcome</h2><p>যে candidate trade হয়নি, পরের market candle-এ তার hypothetical ফল কী হয়েছে</p></div><span class="mini-pill" id="shadowTotal">0 candidates</span></div>
+  <div class="section-head section-anchor" id="shadow-lab"><div><h2>Rejected trade · Shadow outcome</h2><p>যে candidate trade হয়নি, পরের market candle-এ তার hypothetical ফল কী হয়েছে</p></div><span class="mini-pill" id="shadowTotal">0 candidates</span></div>
   <section class="panel">
     <div class="decision-help">এটি শুধু পর্যবেক্ষণ: decision-time-এর best ask (না থাকলে last price) থেকে ১h / ৪h / ২৪h markout হিসাব হয়। Configured fee, slippage ও spread cost বাদ দিয়ে net return দেখানো হয়; reference size ¥10,000। কোনো paper cash, position, order বা risk rule বদলায় না। Future candle না এলে ফল pending থাকবে।</div>
     <div class="metric-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">
@@ -297,7 +318,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     <div id="shadowTrades"><div class="empty">Shadow outcome-এর অপেক্ষায়।</div></div>
   </section>
 
-  <div class="section-head"><div><h2>এই dashboard কীভাবে বুঝবে?</h2><p>AI signal, Python check এবং risk gate-এর সহজ মানে</p></div></div>
+  <div class="section-head section-anchor" id="guide"><div><h2>এই dashboard কীভাবে বুঝবে?</h2><p>AI signal, Python check এবং risk gate-এর সহজ মানে</p></div></div>
   <section class="panel">
     <div class="explain-grid">
       <div class="explain-item"><b>মোট account value</b><span>হাতে থাকা cash + open coin-এর বর্তমান মূল্য।</span></div>
@@ -923,6 +944,23 @@ $("expandDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("
 $("collapseDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=false));
 $("dashboardPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
 $("confirmPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
+const sectionLinks=Array.from(document.querySelectorAll(".workspace-nav a"));
+if("IntersectionObserver" in window&&sectionLinks.length){
+  const sectionObserver=new IntersectionObserver(entries=>{
+    const current=entries
+      .filter(entry=>entry.isIntersecting)
+      .sort((a,b)=>b.intersectionRatio-a.intersectionRatio)[0];
+    if(!current)return;
+    sectionLinks.forEach(link=>{
+      if(link.hash==="#"+current.target.id)link.setAttribute("aria-current","location");
+      else link.removeAttribute("aria-current");
+    });
+  },{rootMargin:"-92px 0px -68% 0px",threshold:[0,.15,.35,.6]});
+  sectionLinks.forEach(link=>{
+    const target=document.querySelector(link.hash);
+    if(target)sectionObserver.observe(target);
+  });
+}
 restoreSession();
 </script>
 </body>
