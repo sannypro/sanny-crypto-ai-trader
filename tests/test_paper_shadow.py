@@ -1,0 +1,228 @@
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from sanny_crypto.paper.models import PaperAutoEntryCycleResponse
+from sanny_crypto.paper.shadow import HORIZONS_MS, PaperShadowTradeTracker
+from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
+
+
+NOW = 1_800_000_000_000
+
+
+def shadow_candidate():
+    return {
+        "pair": "btc_jpy",
+        "strategy": "trend_pullback",
+        "blocked_stage": "python",
+        "rejection_reasons": ["python_strategy_validation_failed:btc_jpy"],
+        "entry_price_jpy": "100",
+        "entry_price_source": "best_ask",
+        "fee_bps_per_side": "12",
+        "slippage_bps_per_side": "5",
+        "spread_cost_bps": "10",
+        "reference_notional_jpy": "10000",
+    }
+
+
+class FakeShadowLedger:
+    def __init__(self, rows):
+        self.rows = rows
+        self.updates = []
+
+    async def list_pending_shadow_trades(self, *, limit):
+        assert limit == 250
+        return self.rows[:limit]
+
+    async def update_shadow_trade_horizons(
+        self, *, shadow_id, horizon_results_json, updated_at_ms
+    ):
+        self.updates.append({
+            "shadow_id": shadow_id,
+            "horizon_results_json": horizon_results_json,
+            "updated_at_ms": updated_at_ms,
+        })
+        return True
+
+
+class FakeMarketData:
+    def __init__(self, events):
+        self.events = events
+        self.calls = []
+
+    async def list_candle_events(self, *, pair, interval, limit):
+        self.calls.append((pair, interval, limit))
+        return self.events
+
+
+def candle_event(*, timestamp_ms, close, source="rest_historical", is_closed=True):
+    return SimpleNamespace(
+        pair="btc_jpy",
+        event_type="candle",
+        source=source,
+        event_timestamp_ms=timestamp_ms,
+        payload={
+            "interval": "1min",
+            "close": str(close),
+            "is_closed": is_closed,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_shadow_audit_is_persisted_separately_from_paper_orders_and_cash():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        response = PaperAutoEntryCycleResponse(
+            state="no_trade",
+            generated_at_ms=NOW,
+            scanner_eligible_pairs=1,
+            pairs_evaluated=1,
+            shadow_candidates=[shadow_candidate()],
+            rejection_reasons=["python_strategy_validation_failed:btc_jpy"],
+        )
+
+        audit_id = await repository.record_auto_entry_decision(response)
+        items = await repository.list_recent_shadow_trades(limit=10)
+        pending = await repository.list_pending_shadow_trades(limit=250)
+        portfolio = await repository.get_portfolio_snapshot(limit=10)
+
+        assert len(items) == len(pending) == 1
+        assert items[0]["audit_id"] == audit_id
+        assert items[0]["pair"] == "btc_jpy"
+        assert items[0]["blocked_stage"] == "python"
+        assert items[0]["entry_price_jpy"] == Decimal("100")
+        assert items[0]["horizon_results_json"]["1h"]["status"] == "pending"
+        assert items[0]["horizon_results_json"]["4h"]["status"] == "pending"
+        assert items[0]["horizon_results_json"]["24h"]["status"] == "pending"
+        assert portfolio.account.cash_balance_jpy == Decimal("100000")
+        assert portfolio.recent_orders == []
+        assert portfolio.recent_fills == []
+        assert portfolio.open_positions == []
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_shadow_tracker_uses_only_closed_forward_candles_and_nets_configured_costs():
+    entry_at = NOW
+    target_1h = entry_at + HORIZONS_MS["1h"]
+    row = {
+        "shadow_id": "shadow-1",
+        "generated_at_ms": entry_at,
+        "pair": "btc_jpy",
+        "entry_price_jpy": Decimal("100"),
+        "fee_bps_per_side": Decimal("12"),
+        "slippage_bps_per_side": Decimal("5"),
+        "spread_cost_bps": Decimal("10"),
+        "reference_notional_jpy": Decimal("10000"),
+        "horizon_results_json": {
+            horizon: {
+                "status": "pending",
+                "target_at_ms": entry_at + offset,
+            }
+            for horizon, offset in HORIZONS_MS.items()
+        },
+    }
+    market = FakeMarketData([
+        candle_event(
+            timestamp_ms=entry_at - 60_000,
+            close="200",
+        ),
+        candle_event(
+            timestamp_ms=target_1h,
+            close="100.5",
+        ),
+        candle_event(
+            timestamp_ms=target_1h + 60_000,
+            close="999",
+            source="socketio",
+            is_closed=False,
+        ),
+    ])
+    ledger = FakeShadowLedger([row])
+    tracker = PaperShadowTradeTracker(
+        paper_ledger_repository=ledger,
+        market_data_repository=market,
+    )
+
+    updated = await tracker.process_pending(now_ms=target_1h + 60_000)
+
+    assert updated == 1
+    assert market.calls == [("btc_jpy", "1min", 1600)]
+    saved = ledger.updates[0]["horizon_results_json"]
+    one_hour = saved["1h"]
+    assert one_hour["status"] == "resolved"
+    assert one_hour["data_status"] == "closed_future_candle"
+    assert Decimal(one_hour["gross_return_bps"]) == Decimal("50.00")
+    # 12 bps fee x 2 + 5 bps slippage x 2 + 10 bps spread = 44 bps.
+    assert Decimal(one_hour["estimated_cost_bps"]) == Decimal("44.00")
+    assert Decimal(one_hour["net_return_bps"]) == Decimal("6.00")
+    assert Decimal(one_hour["estimated_net_pnl_jpy"]) == Decimal("6.00")
+    assert one_hour["outcome"] == "profitable"
+    assert saved["4h"]["status"] == "pending"
+    assert saved["24h"]["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_shadow_tracker_never_resolves_from_predecision_or_unclosed_candles():
+    entry_at = NOW
+    target_1h = entry_at + HORIZONS_MS["1h"]
+    row = {
+        "shadow_id": "shadow-2",
+        "generated_at_ms": entry_at,
+        "pair": "btc_jpy",
+        "entry_price_jpy": "100",
+        "fee_bps_per_side": "12",
+        "slippage_bps_per_side": "5",
+        "spread_cost_bps": "10",
+        "reference_notional_jpy": "10000",
+        "horizon_results_json": {
+            horizon: {"status": "pending", "target_at_ms": entry_at + offset}
+            for horizon, offset in HORIZONS_MS.items()
+        },
+    }
+    market = FakeMarketData([
+        candle_event(timestamp_ms=entry_at - 60_000, close="250"),
+        candle_event(
+            timestamp_ms=target_1h,
+            close="80",
+            source="socketio",
+            is_closed=False,
+        ),
+    ])
+    ledger = FakeShadowLedger([row])
+    tracker = PaperShadowTradeTracker(
+        paper_ledger_repository=ledger,
+        market_data_repository=market,
+    )
+
+    updated = await tracker.process_pending(now_ms=target_1h + 60_000)
+
+    assert updated == 1
+    saved = ledger.updates[0]["horizon_results_json"]
+    assert saved["1h"]["status"] == "pending"
+    assert saved["1h"]["data_status"] == "awaiting_closed_future_candle"
+    assert saved["4h"]["status"] == "pending"
+    assert saved["24h"]["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_shadow_tracker_check_interval_prevents_duplicate_polling():
+    ledger = FakeShadowLedger([])
+    market = FakeMarketData([])
+    tracker = PaperShadowTradeTracker(
+        paper_ledger_repository=ledger,
+        market_data_repository=market,
+        check_interval_ms=60_000,
+    )
+
+    assert await tracker.process_pending(now_ms=NOW) == 0
+    assert await tracker.process_pending(now_ms=NOW + 15_000) == 0
+    assert market.calls == []
