@@ -1,23 +1,25 @@
-# Phase 6.25 — Historical candle backfill
+# Phase 6.25 — Historical backfill integrity
 
 ## Scope
 
-Build historical Bitbank candle coverage for active JPY pairs without relaxing selection readiness, paper risk checks, or live-trading safeguards.
+Harden the existing resumable historical-candle worker in `src/sanny_crypto/paper/runner.py`. The paper scheduler's `paper_scheduler_jobs` table remains the single source of truth for task claims, retries and completion. No second checkpoint table or parallel backfill scheduler is introduced.
 
-## Readiness requirements
+## Correctness changes
 
-The current selection gate requires 9,600 closed 1-minute candles, 1,920 5-minute candles, 640 15-minute candles, at least 9,585 minutes of common timeframe overlap, no large timestamp gaps, valid OHLC values, and a fresh latest 1-minute close. A seven-complete-UTC-day backfill is the initial coverage target; readiness remains the source of truth.
+- Validate every returned candle against the requested pair, interval and UTC calendar day before ingestion.
+- Reject the entire response when it contains a wrong pair, wrong interval, out-of-day timestamp, invalid timestamp or duplicate timestamp. Rejected responses are not written to market history.
+- Verify the exact returned timestamps exist in persistent market storage before marking the task completed. A same-day aggregate count is not sufficient evidence because other timestamps could make that count look complete.
+- Treat missing exact timestamps as a retryable partial task. The next scheduler cycle can retry it under the existing retry interval and task budget.
+- Preserve the bounded task budget, never-attempted-task priority, retry fairness, Bitbank public GET-only access, selector readiness thresholds and paper-only trading mode.
 
-## Request and persistence rules
+## Verification
 
-- Bitbank short-interval history is addressed by pair, interval, and UTC calendar date (YYYYMMDD).
-- Process oldest dates first and cap requests per worker invocation.
-- Persist completion per (pair, interval, UTC date) so a process restart resumes without replaying completed work.
-- A failed date must remain retryable; only successful fetch + durable ingest may advance its checkpoint.
-- Repeated ingestion is safe because market event IDs are conflict-protected.
-- Keep request spacing conservative and do not run broad concurrent backfills.
-- Backfill is opt-in until checkpoint storage, authentication, rate limits, observability, and tests are complete.
+Regression coverage verifies:
+- Exact persisted timestamp lookup filters by pair, interval and closed-candle semantics.
+- A daily count that matches the response size cannot hide missing requested timestamps.
+- Out-of-scope responses are not ingested.
+- Existing resumable-backfill and readiness behavior remains unchanged.
 
-## Current implementation
+The walk-forward selector remains the final authority for market readiness. A completed daily task does not automatically make a pair eligible; the selector still checks required closed-candle counts, continuity, OHLC validity, freshness and timeframe overlap.
 
-backfill_planner.py provides deterministic UTC date expansion, normalized pair ordering, completed-job skipping, and a hard per-batch request cap. It does not issue exchange requests or write checkpoints. The worker, database checkpoint table, authenticated admin trigger, and dashboard progress view remain follow-up work and must pass CI before any production backfill begins.
+No live orders, forced paper trades, leverage or risk-gate bypasses are added.
