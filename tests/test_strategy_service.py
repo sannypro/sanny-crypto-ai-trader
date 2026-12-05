@@ -1,5 +1,8 @@
+import hashlib
+
 import pytest
 
+from sanny_crypto.market_data.models import NormalizedMarketEvent
 from sanny_crypto.news.models import NewsArticle
 from sanny_crypto.strategy.service import StrategyResearchService
 
@@ -43,3 +46,82 @@ async def test_news_guard_flags_recent_high_impact_story():
     result = await service.research("btc_jpy", now_ms=now)
     assert result.news_guard.state == "high_impact_event"
     assert result.news_guard.high_impact_articles == 1
+
+
+
+class IntervalMarketRepo:
+    def __init__(self, rows_by_interval):
+        self.rows_by_interval = rows_by_interval
+        self.calls = []
+
+    async def list_events(self, *, limit=100, pair=None, event_type=None):
+        raise AssertionError("mixed-timeframe query must not be used when candle reader exists")
+
+    async def list_candle_events(self, *, pair, interval=None, limit=12000):
+        self.calls.append((pair, interval, limit))
+        return self.rows_by_interval[interval][:limit]
+
+
+class CaptureStrategyEngine:
+    def __init__(self):
+        self.frames = None
+
+    def evaluate(self, pair, frames, **kwargs):
+        self.frames = frames
+        return frames
+
+
+def make_candle_events(pair, interval, *, now_ms, count=60):
+    duration = {"1min": 60_000, "5min": 300_000, "15min": 900_000}[interval]
+    latest_open = (now_ms // duration) * duration - duration
+    first_open = latest_open - (count - 1) * duration
+    rows = []
+    for index in range(count):
+        timestamp = first_open + index * duration
+        payload = {
+            "pair": pair,
+            "interval": interval,
+            "open": "100",
+            "high": "102",
+            "low": "99",
+            "close": str(100 + index / 100),
+            "volume": "10",
+            "timestamp": timestamp,
+            "is_closed": True,
+        }
+        event_id = hashlib.sha256(
+            f"{pair}:{interval}:{timestamp}".encode("utf-8")
+        ).hexdigest()
+        rows.append(NormalizedMarketEvent(
+            event_id=event_id,
+            exchange="bitbank",
+            pair=pair,
+            event_type="candle",
+            source="rest_historical",
+            event_timestamp_ms=timestamp,
+            received_at_ms=now_ms + index,
+            payload=payload,
+        ))
+    return rows
+
+
+@pytest.mark.asyncio
+async def test_strategy_research_loads_each_timeframe_with_its_own_limit():
+    now = 1_800_000_000_000
+    rows = {
+        interval: make_candle_events("btc_jpy", interval, now_ms=now)
+        for interval in ("1min", "5min", "15min")
+    }
+    market = IntervalMarketRepo(rows)
+    engine = CaptureStrategyEngine()
+    service = StrategyResearchService(market, NewsRepo([]), engine=engine)
+
+    result = await service.research("btc_jpy", limit=60, now_ms=now)
+
+    assert set(result) == {"1min", "5min", "15min"}
+    assert all(len(result[interval]) == 60 for interval in result)
+    assert market.calls == [
+        ("btc_jpy", "1min", 60),
+        ("btc_jpy", "5min", 60),
+        ("btc_jpy", "15min", 60),
+    ]
