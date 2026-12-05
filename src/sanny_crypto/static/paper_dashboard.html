@@ -612,6 +612,7 @@ input,select{max-width:100%}
 let timer = null;
 let connected = false;
 let refreshing = false;
+let refreshPending = false;
 let manualRunCooldownUntil = 0;
 const $ = id => document.getElementById(id);
 const fmt = value => value == null || value === "" ? "—" : Number(value).toLocaleString("en-US",{maximumFractionDigits:2});
@@ -1293,16 +1294,26 @@ function renderDecisions(rows){
 }
 async function waitForManualAutoEntryCycle(previousStartedAt){
   const pollStartedAt=Date.now();
+  let observedStartedAt=0;
   while(connected && Date.now()-pollStartedAt<15*60*1000){
     await new Promise(resolve=>setTimeout(resolve,3000));
     const scheduler=await request("scheduler");
     const startedAt=Number(scheduler.last_auto_entry_started_at_ms)||0;
     const completedAt=Number(scheduler.last_auto_entry_completed_at_ms)||0;
-    if(startedAt>previousStartedAt && scheduler.last_auto_entry_state!=="running" && completedAt>=startedAt){
+    if(startedAt>previousStartedAt){
+      observedStartedAt=startedAt;
+      manualRunCooldownUntil=Math.max(manualRunCooldownUntil,startedAt+120000);
+    }
+    if(observedStartedAt && scheduler.last_auto_entry_state!=="running" && completedAt>=observedStartedAt){
       return scheduler;
     }
     const elapsed=Math.floor((Date.now()-pollStartedAt)/1000);
-    setText("runNowNote","Paper cycle চলছে · "+elapsed+" sec · coin-wise audit তৈরি হলে dashboard নিজে refresh হবে।");
+    if(!observedStartedAt && elapsed>=30){
+      throw new Error("Server request পেয়েছে, কিন্তু ৩০ সেকেন্ডেও scheduler job claim হয়নি। Scheduler/System tab-এর lease ও error দেখো।");
+    }
+    setText("runNowNote",observedStartedAt
+      ? "Paper cycle চলছে · "+elapsed+" sec · coin-wise audit তৈরি হলে dashboard নিজে refresh হবে।"
+      : "Server scheduler lease পাওয়ার অপেক্ষা · "+elapsed+" sec");
   }
   throw new Error("১৫ মিনিটেও cycle completion পাওয়া যায়নি। Scheduler/System tab-এর job state ও error পরীক্ষা করো।");
 }
@@ -1316,8 +1327,7 @@ async function runAutoEntryNow(){
     const before=await request("scheduler");
     const previousStartedAt=Number(before.last_auto_entry_started_at_ms)||0;
     await request("scheduler/run-now",{method:"POST",body:JSON.stringify({})});
-    manualRunCooldownUntil=Math.max(manualRunCooldownUntil,Date.now()+120000);
-    setText("runNowNote","Cycle accepted · এখন backend completion ও নতুন decision audit-এর জন্য অপেক্ষা করছি।");
+    setText("runNowNote","Cycle request accepted · scheduler job claim ও completion-এর জন্য অপেক্ষা করছি।");
     const completed=await waitForManualAutoEntryCycle(previousStartedAt);
     const state=completed.last_auto_entry_state||"unknown";
     const label=state==="filled"?"Paper BUY fill হয়েছে":state==="no_trade"?"Cycle শেষ · কোনো trade হয়নি":state==="blocked"?"Safety gate trade আটকে দিয়েছে":state==="error"?"Cycle error হয়েছে":"Cycle সম্পন্ন";
@@ -1337,7 +1347,8 @@ async function runAutoEntryNow(){
   }
 }
 async function refreshDashboard(){
-  if(!connected||refreshing)return;
+  if(!connected)return;
+  if(refreshing){refreshPending=true;return}
   refreshing=true;
   $("refreshBtn").textContent="↻ Loading";
   setConnection("আপডেট হচ্ছে","neutral");
@@ -1384,6 +1395,10 @@ async function refreshDashboard(){
   setText("lastUpdated","সর্বশেষ আপডেট: "+new Date().toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo"}));
   $("refreshBtn").textContent="↻ রিফ্রেশ";
   refreshing=false;
+  if(refreshPending&&connected){
+    refreshPending=false;
+    void refreshDashboard();
+  }
 }
 async function connect(){
   const password=$("dashboardPassword").value;
