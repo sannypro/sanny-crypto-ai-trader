@@ -191,6 +191,54 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
 }
 .dashboard-nav a .nav-dot{width:6px;height:6px;border-radius:50%;background:var(--mint);opacity:.8}
 .dashboard-content{min-width:0}
+.cycle-insight{
+  margin:18px 0 26px;padding:20px;
+  border:1px solid #2c4058;border-radius:20px;
+  background:linear-gradient(135deg,#13243a 0%,#101b2c 58%,#10251f 100%);
+  box-shadow:0 18px 45px #0003;min-width:0
+}
+.cycle-insight-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.cycle-insight-head h2{font-size:clamp(18px,2vw,23px);letter-spacing:-.4px;margin:5px 0}
+.cycle-insight-head p{font-size:12px;line-height:1.6;color:var(--muted);margin:0;max-width:700px}
+.cycle-insight-meta{display:grid;justify-items:end;gap:6px}
+.cycle-stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:17px}
+.cycle-stat{min-width:0;padding:12px 13px;border:1px solid #2b4058;border-radius:13px;background:#0b1728}
+.cycle-stat span{display:block;color:#a9bad2;font-size:10px;font-weight:750}
+.cycle-stat b{display:block;font-size:clamp(19px,2vw,25px);line-height:1.25;margin:7px 0 3px;overflow-wrap:anywhere}
+.cycle-stat small{display:block;color:var(--dim);font-size:10px;line-height:1.4}
+.cycle-insight-bottom{display:grid;grid-template-columns:1.1fr .9fr;gap:16px;margin-top:16px;padding-top:15px;border-top:1px solid #2b4058}
+.cycle-subtitle{font-size:11px;font-weight:850;color:#dce8f8;margin-bottom:9px}
+.cycle-stage-list{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.cycle-stage{display:flex;align-items:center;justify-content:center;min-height:39px;padding:7px 5px;border:1px solid #31445e;border-radius:9px;background:#101c2d;color:#9cadc5;font-size:9px;font-weight:800;text-align:center}
+.cycle-stage.done{color:var(--mint);border-color:#2e6859;background:#102920}
+.cycle-stage.current{color:var(--amber);border-color:#795f32;background:#302719}
+.cycle-stage.blocked{color:var(--red);border-color:#70404a;background:#2b1b24}
+.cycle-next-run{margin-top:9px;color:#a8bad2;font-size:10px;line-height:1.5}
+.cycle-reasons{display:grid;gap:7px}
+.cycle-reason{padding:9px 10px;border:1px solid #3f4d61;border-left:3px solid var(--amber);border-radius:9px;background:#171f2b;color:#d9e1ee;font-size:10px;line-height:1.55}
+.cycle-reason.good{border-left-color:var(--mint);background:#10251f}
+.cycle-reason.bad{border-left-color:var(--red);background:#2a1d26}
+@media(max-width:900px){
+  .cycle-insight-bottom{grid-template-columns:1fr}
+  .cycle-stage-list{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@media(max-width:620px){
+  .cycle-insight{padding:15px;margin:14px 0 22px;border-radius:16px}
+  .cycle-insight-meta{justify-items:start}
+  .cycle-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .cycle-stat{padding:10px}
+  .cycle-stage-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cycle-stage:last-child{grid-column:1/-1}
+  .cycle-insight-head p{font-size:11px}
+}
+@media(max-width:380px){
+  .cycle-stat b{font-size:18px}
+  .cycle-stage{font-size:9px}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
 .section-head[id],#overview,#bot-overview{scroll-margin-top:92px}
 .section-head[id]{
   padding-left:12px;border-left:2px solid #2d6e65
@@ -277,6 +325,39 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
         <div class="flow-step"><div class="flow-num">2</div><div><div class="flow-name">Gemini Flash-Lite</div><div class="flow-sub">Same-provider fallback</div></div><span class="flow-state">দ্বিতীয়</span></div>
         <div class="flow-step" id="flowOpenRouter"><div class="flow-num">3</div><div><div class="flow-name">OpenRouter Free</div><div class="flow-sub">External fallback</div></div><span class="flow-state">সক্রিয় হবে key থাকলে</span></div>
         <div class="flow-step disabled"><div class="flow-num">4</div><div><div class="flow-name">Groq</div><div class="flow-sub">পরবর্তী ধাপে যোগ হবে</div></div><span class="flow-state">বন্ধ</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="cycle-insight" id="cycleInsight" aria-live="polite">
+    <div class="cycle-insight-head">
+      <div>
+        <div class="eyebrow">LATEST DECISION · LIVE INTELLIGENCE</div>
+        <h2 id="cycleInsightHeadline">সর্বশেষ cycle-এর অপেক্ষায়</h2>
+        <p id="cycleInsightCopy">Dashboard connect করলে bot-এর শেষ scan, AI review এবং trade না হওয়ার কারণ এখানে সংক্ষেপে দেখাবে।</p>
+      </div>
+      <div class="cycle-insight-meta">
+        <span class="tag blue" id="cycleInsightState">তথ্য আসেনি</span>
+        <span class="cycle-context" id="cycleInsightTime">—</span>
+      </div>
+    </div>
+    <div class="cycle-stat-grid">
+      <article class="cycle-stat"><span>Scanner eligible</span><b id="cycleEligible">—</b><small>যোগ্য market pair</small></article>
+      <article class="cycle-stat"><span>AI reviewed</span><b id="cycleAIReviewed">—</b><small>AI assessment পাওয়া pair</small></article>
+      <article class="cycle-stat"><span>Python checked</span><b id="cyclePythonChecked">—</b><small id="cyclePythonNote">independent validation</small></article>
+      <article class="cycle-stat"><span>Selected candidate</span><b id="cycleSelected">—</b><small id="cycleStrategy">strategy নির্বাচন হয়নি</small></article>
+    </div>
+    <div class="cycle-insight-bottom">
+      <div class="cycle-stage-wrap">
+        <div class="cycle-subtitle">Decision pipeline</div>
+        <div class="cycle-stage-list" id="cycleStages">
+          <span class="cycle-stage pending">1 · Scanner</span><span class="cycle-stage pending">2 · AI review</span><span class="cycle-stage pending">3 · Python</span><span class="cycle-stage pending">4 · Walk-forward</span><span class="cycle-stage pending">5 · Paper execution</span>
+        </div>
+        <div class="cycle-next-run" id="cycleNextRun">পরবর্তী নিয়মিত scan: —</div>
+      </div>
+      <div class="cycle-reasons-wrap">
+        <div class="cycle-subtitle">এই cycle-এ কী হয়েছে?</div>
+        <div id="cycleTopReasons" class="cycle-reasons"><div class="empty">সর্বশেষ decision-এর জন্য অপেক্ষা করছে।</div></div>
       </div>
     </div>
   </section>
@@ -466,6 +547,74 @@ function setConnection(label,kind){
   const el=$("connectionPill");
   el.className="status-pill "+(kind||"neutral");
   el.innerHTML='<i class="dot"></i><span>'+safe(label)+'</span>';
+}
+function renderCycleInsight(activity,scheduler){
+  const latest=arr(activity?.decisions)[0];
+  const headline=$("cycleInsightHeadline");
+  const stateEl=$("cycleInsightState");
+  if(!latest){
+    headline.textContent="সর্বশেষ cycle-এর অপেক্ষায়";
+    $("cycleInsightCopy").textContent="এখনো কোনো saved auto-entry decision পাওয়া যায়নি। Manual run বা পরবর্তী scheduled scan শেষ হলে এখানে বিস্তারিত দেখা যাবে।";
+    stateEl.className="tag blue";stateEl.textContent="কোনো audit নেই";
+    setText("cycleInsightTime","—");
+    ["cycleEligible","cycleAIReviewed","cyclePythonChecked","cycleSelected","cyclePythonNote","cycleStrategy","cycleNextRun"].forEach(id=>setText(id,"—"));
+    $("cycleStages").innerHTML=["Scanner","AI review","Python","Walk-forward","Paper execution"].map((name,i)=>'<span class="cycle-stage pending">'+(i+1)+" · "+name+"</span>").join("");
+    $("cycleTopReasons").innerHTML='<div class="empty">প্রথম auto-entry cycle শেষ হলে এখানে কারণ দেখাবে।</div>';
+    return;
+  }
+  const state=String(latest.state||"unknown");
+  const ai=arr(latest.gemini_assessments_json);
+  const python=arr(latest.python_validations_json);
+  const reasons=arr(latest.rejection_reasons_json);
+  const eligible=Number(latest.scanner_eligible_pairs)||0;
+  const evaluated=Number(latest.pairs_evaluated)||0;
+  const passed=python.filter(x=>x?.state==="passed").length;
+  const rejected=python.filter(x=>x?.state==="rejected"||x?.state==="error").length;
+  const selected=latest.selected_pair||null;
+  const headlineText=state==="filled"?"Paper trade simulated হয়েছে":state==="blocked"?"Safety gate cycle আটকে দিয়েছে":state==="no_trade"?"এই cycle-এ valid entry মেলেনি":state==="no_eligible_candidates"?"Scanner যোগ্য pair পায়নি":stateText(state);
+  headline.textContent=headlineText;
+  stateEl.className="tag "+(state==="filled"?"good":state==="blocked"?"bad":state==="no_trade"?"warn":"blue");
+  stateEl.textContent=stateText(state);
+  setText("cycleInsightTime",dateTime(latest.generated_at_ms));
+  const selectedText=selected?String(selected).toUpperCase():"কেউ নয়";
+  const selectionText=selected?(latest.selected_strategy||"Strategy pending"):"কোনো candidate selected হয়নি";
+  $("cycleInsightCopy").textContent=state==="filled"
+    ? "শেষ cycle-এ "+selectedText+" pair-এ simulated paper execution হয়েছে। ফলাফল Account ও Orders section-এ দেখো।"
+    : "Bot "+eligible+"টি eligible pair পেয়েছে, "+evaluated+"টি pair evaluate করেছে। "+(reasons.length?"সর্বোচ্চ প্রভাবের rejection কারণ নিচে দেখানো হয়েছে।":"এই audit-এ নির্দিষ্ট rejection reason সংরক্ষিত নেই।");
+  setText("cycleEligible",eligible);
+  setText("cycleAIReviewed",ai.length||evaluated);
+  setText("cyclePythonChecked",python.length);
+  setText("cyclePythonNote",passed+" passed · "+rejected+" rejected");
+  setText("cycleSelected",selectedText);
+  setText("cycleStrategy",selectionText);
+  const hasSelection=!!selected;
+  const selectedForExecution=state==="filled"||state==="blocked";
+  const stages=[
+    {name:"Scanner",ok:eligible>0,stop:eligible===0},
+    {name:"AI review",ok:ai.length>0||evaluated>0,stop:eligible>0&&evaluated===0},
+    {name:"Python",ok:python.length>0,stop:evaluated>0&&python.length===0},
+    {name:"Walk-forward",ok:hasSelection,stop:python.length>0&&!hasSelection},
+    {name:"Paper execution",ok:state==="filled",stop:selectedForExecution&&state!=="filled"}
+  ];
+  const firstStop=stages.findIndex(x=>x.stop);
+  $("cycleStages").innerHTML=stages.map((stage,i)=>{
+    const kind=stage.ok?"done":stage.stop?"blocked":firstStop===-1&&i===stages.length-1?"current":"pending";
+    return '<span class="cycle-stage '+kind+'">'+(i+1)+" · "+stage.name+"</span>";
+  }).join("");
+  const interval=Number(scheduler?.auto_entry_interval_seconds)||3600;
+  const lastStarted=Number(scheduler?.last_auto_entry_started_at_ms||latest.generated_at_ms)||0;
+  const next=lastStarted?dateTime(lastStarted+interval*1000):"—";
+  setText("cycleNextRun","পরবর্তী নিয়মিত scan আনুমানিক: "+next+" · Manual run হলে cadence নতুন করে গণনা হয়।");
+  const uniqueReasons=[...new Set(reasons.map(r=>cycleReasonText(r)))].filter(Boolean).slice(0,3);
+  if(state==="filled"){
+    $("cycleTopReasons").innerHTML='<div class="cycle-reason good">Paper execution সফল। এটি simulated fill—বাস্তব exchange order নয়।</div>';
+  }else if(uniqueReasons.length){
+    $("cycleTopReasons").innerHTML=uniqueReasons.map((reason,i)=>'<div class="cycle-reason '+(i===0?"bad":"")+'">'+safe(reason)+'</div>').join("");
+  }else if(state==="no_trade"){
+    $("cycleTopReasons").innerHTML='<div class="cycle-reason">সব প্রয়োজনীয় শর্তের audit reason পাওয়া যায়নি। Coin-wise Decision Explorer-এ বিস্তারিত records দেখো।</div>';
+  }else{
+    $("cycleTopReasons").innerHTML='<div class="cycle-reason">এই cycle-এর জন্য অতিরিক্ত blocker সংরক্ষিত নেই।</div>';
+  }
 }
 function renderBot(scheduler,performance){
   if(!scheduler){
@@ -1013,6 +1162,7 @@ async function refreshDashboard(){
   renderPerformance(perf,port);
   renderStrategyAttribution(perf);
   renderBot(sched,perf);
+  renderCycleInsight(act,sched);
   renderToday(obj(act?.analytics));
   renderPositions(port);
   renderOrders(port);
