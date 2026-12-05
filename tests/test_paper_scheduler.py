@@ -467,3 +467,57 @@ async def test_shadow_tracking_does_not_block_position_or_hourly_entry_scheduler
         if scheduler._shadow_task is not None:
             await asyncio.gather(scheduler._shadow_task, return_exceptions=True)
         await repository.close()
+
+@pytest.mark.asyncio
+async def test_scheduler_reclaims_abandoned_auto_entry_before_hourly_cadence(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'paper-auto-entry-recovery.db'}"
+    )
+
+    class AutoEntry:
+        def __init__(self):
+            self.calls = 0
+
+        async def run_cycle(self, *, now_ms):
+            from sanny_crypto.paper.models import PaperAutoEntryCycleResponse
+
+            self.calls += 1
+            return PaperAutoEntryCycleResponse(
+                state="no_trade",
+                generated_at_ms=now_ms,
+                rejection_reasons=["recovered_cycle_completed"],
+            )
+
+    manager = FakePositionManager()
+    manager.release.set()
+    auto_entry = AutoEntry()
+    try:
+        await repository.initialize(now_ms=NOW)
+        assert await repository.claim_scheduler_job(
+            job_name="autonomous-paper-entry",
+            now_ms=NOW,
+            interval_ms=3_600_000,
+        )
+
+        scheduler = PaperPositionScheduler(
+            paper_ledger_repository=repository,
+            paper_position_manager=manager,
+            paper_auto_entry_service=auto_entry,
+            auto_entry_interval_seconds=3600,
+            interval_seconds=15,
+            lease_seconds=180,
+            owner_id="recovery-worker",
+        )
+        recovered_at = NOW + 15 * 60 * 1000
+        assert await scheduler.run_once(now_ms=recovered_at)
+        assert auto_entry.calls == 1
+
+        status = await repository.get_scheduler_job_status(
+            job_name="autonomous-paper-entry"
+        )
+        assert status["last_started_at_ms"] == recovered_at
+        assert status["last_state"] == "no_trade"
+        assert status["last_success_at_ms"] is not None
+        assert status["last_error"] is None
+    finally:
+        await repository.close()
