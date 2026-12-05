@@ -243,6 +243,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
     </div>
   </section>
 
+  <div class="section-head"><div><h2>Strategy attribution · strategy-wise P&amp;L</h2><p>FIFO entry lot অনুযায়ী actual paper fills-এর লাভ-ক্ষতি; shadow ফল এখানে মেশানো হয় না</p></div></div>
+  <section class="panel">
+    <div class="decision-help">প্রতিটি BUY lot-এর metadata-তে থাকা strategy অনুযায়ী SELL-এর realized P&amp;L ভাগ করা হয়। এখনো বন্ধ না হওয়া lot-এর market value ও unrealized P&amp;L দেখানো হয়। পুরোনো বা metadata-বিহীন lot অনুমান করে কোনো strategy-র নামে বসানো হয় না।</div>
+    <div id="strategyAttribution"><div class="empty">Strategy attribution load হচ্ছে…</div></div>
+  </section>
+
   <div class="section-head"><div><h2>Open positions</h2><p>যেসব coin এখনো paper account-এ রাখা আছে</p></div></div>
   <section class="panel"><div id="positionsList" class="position-list"><div class="empty">এখনো কোনো position data নেই।</div></div></section>
 
@@ -460,6 +466,47 @@ function renderPerformance(perf,portfolio){
   setText("winRate",pct(perf.win_rate_pct));
   setText("exitCount",(perf.realized_exit_count??0)+" exits · Win "+(perf.winning_exits??0)+" / Loss "+(perf.losing_exits??0));
   setText("heroPositions",perf.open_positions??0);
+}
+function renderStrategyAttribution(perf){
+  const root=$("strategyAttribution");
+  if(!perf){
+    root.innerHTML='<div class="empty">Performance তথ্য পাওয়া যায়নি; strategy attribution দেখানো যাচ্ছে না।</div>';
+    return;
+  }
+  const strategies=arr(perf.strategy_attribution);
+  const unknownExits=Number(perf.unattributed_realized_exit_count||0);
+  const unknownPnl=Number(perf.unattributed_realized_pnl_jpy||0);
+  const unknownOpen=arr(perf.unattributed_open_positions);
+  if(!strategies.length&&!unknownExits&&!unknownOpen.length){
+    root.innerHTML='<div class="empty">এখনো কোনো paper entry fill হয়নি। Strategy-wise P&amp;L তৈরির মতো বাস্তব paper trade নেই।</div>';
+    return;
+  }
+  const positionText=positions=>{
+    if(!positions.length)return '<span class="decision-caption">বর্তমানে open lot নেই</span>';
+    return positions.map(p=>{
+      const mark=p.marked_position_value_jpy==null?'Market mark নেই':yen(p.marked_position_value_jpy);
+      const unrealized=p.unrealized_pnl_jpy==null?'—':yen(p.unrealized_pnl_jpy);
+      return '<div class="decision-caption"><b>'+safe(pairLabel(p.pair))+'</b> · qty '+safe(p.quantity)+
+        ' · basis '+safe(yen(p.cost_basis_jpy))+' · value '+safe(mark)+' · unrealized '+safe(unrealized)+'</div>';
+    }).join('');
+  };
+  const rows=strategies.map(item=>{
+    const pnl=Number(item.net_realized_pnl_jpy||0);
+    const exits=Number(item.realized_exit_count||0);
+    const pf=item.profit_factor==null?'—':fmt(item.profit_factor);
+    return '<tr><td><b>'+safe(item.strategy)+'</b>'+positionText(arr(item.open_positions))+'</td>'+
+      '<td class="'+(pnl>0?'positive':pnl<0?'negative':'')+'">'+safe(yen(item.net_realized_pnl_jpy))+'</td>'+
+      '<td>'+exits+' · '+Number(item.winning_exits||0)+'W / '+Number(item.losing_exits||0)+'L / '+Number(item.breakeven_exits||0)+'BE'+
+      '<div class="decision-caption">Win rate '+safe(pct(item.win_rate_pct))+'</div></td>'+
+      '<td>'+safe(pf)+'</td></tr>';
+  }).join('');
+  const unknownRows=unknownOpen.map(p=>'<div class="decision-caption">'+safe(pairLabel(p.pair))+
+    ' · qty '+safe(p.quantity)+' · basis '+safe(yen(p.cost_basis_jpy))+'</div>').join('');
+  root.innerHTML='<div class="table-wrap"><table><thead><tr><th>Strategy / open inventory</th><th>Net realized P&amp;L</th><th>SELL allocations</th><th>Profit factor</th></tr></thead><tbody>'+
+    (rows||'')+'</tbody></table></div>'+
+    '<div class="decision-help">Unattributed realized exits: <b>'+unknownExits+'</b> · P&amp;L '+safe(yen(unknownPnl))+
+    (unknownRows?'<div style="margin-top:6px">Unattributed open inventory:'+unknownRows+'</div>':'')+
+    '<br>Win rate ও profit factor কেবল originating strategy শনাক্ত করা realized SELL allocations থেকে; ছোট sample কোনো edge প্রমাণ করে না।</div>';
 }
 function renderToday(analytics){
   const today=obj(analytics?.today);
@@ -787,6 +834,7 @@ async function refreshDashboard(){
   const port=portfolio.status==="fulfilled"?portfolio.value:null;
   const sched=scheduler.status==="fulfilled"?scheduler.value:null;
   renderPerformance(perf,port);
+  renderStrategyAttribution(perf);
   renderBot(sched,perf);
   renderToday(obj(act?.analytics));
   renderPositions(port);
