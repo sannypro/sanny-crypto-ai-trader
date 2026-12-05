@@ -275,15 +275,20 @@ class SQLAlchemyPaperLedgerRepository:
                     "ALTER TABLE public.paper_realized_exits "
                     "ADD COLUMN IF NOT EXISTS sell_order_id VARCHAR(64)"
                 ))
-                # These internal tables are private to the server-side application connection.
-                await connection.execute(text(
-                    "REVOKE ALL PRIVILEGES ON TABLE public.paper_entry_decision_audits "
-                    "FROM anon, authenticated, PUBLIC"
-                ))
-                await connection.execute(text(
-                    "REVOKE ALL PRIVILEGES ON TABLE public.paper_position_lots "
-                    "FROM anon, authenticated, PUBLIC"
-                ))
+                # Paper ledger tables are server-side only. RLS with no policies already
+                # denies client rows; revoke direct Data API grants as defense in depth.
+                preparer = connection.dialect.identifier_preparer
+                for table in metadata.sorted_tables:
+                    if not table.name.startswith("paper_"):
+                        continue
+                    schema = table.schema or "public"
+                    qualified_name = (
+                        f"{preparer.quote_schema(schema)}.{preparer.quote(table.name)}"
+                    )
+                    await connection.execute(text(
+                        f"REVOKE ALL PRIVILEGES ON TABLE {qualified_name} "
+                        "FROM anon, authenticated, PUBLIC"
+                    ))
             elif connection.dialect.name == "sqlite":
                 # SQLite CREATE TABLE IF NOT EXISTS does not add columns to an existing table.
                 migrations = (
