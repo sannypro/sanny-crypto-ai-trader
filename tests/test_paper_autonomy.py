@@ -614,8 +614,15 @@ async def test_successful_gemini_fallback_diagnostic_is_attached_to_pair_assessm
     gemini.last_provider_errors = [{
         "provider": "gemini",
         "model": "gemini-3.8-flash",
-        "error_type": "ServerError",
-        "http_status_code": 503,
+        "error_type": "ClientError",
+        "http_status_code": 429,
+        "failure_category": "daily_quota_exhausted",
+        "quota_id": "GenerateRequestsPerDayPerModel-FreeTier",
+        "quota_metric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+        "quota_value": 20,
+        "quota_model": "gemini-3.8-flash",
+        "quota_location": "global",
+        "retry_delay_seconds": 12.5,
     }]
 
     result = await service.run_cycle(now_ms=NOW)
@@ -624,8 +631,13 @@ async def test_successful_gemini_fallback_diagnostic_is_attached_to_pair_assessm
     assessment = result.gemini_assessments[0]
     assert assessment["model_used"] == "gemini-test-model"
     assert assessment["fallback_used"] is False
-    assert assessment["primary_error_type"] == "ServerError"
-    assert assessment["primary_http_status_code"] == 503
+    assert assessment["primary_error_type"] == "ClientError"
+    assert assessment["primary_http_status_code"] == 429
+    assert assessment["failure_category"] == "daily_quota_exhausted"
+    assert assessment["quota_id"] == "GenerateRequestsPerDayPerModel-FreeTier"
+    assert assessment["quota_metric"] == "generativelanguage.googleapis.com/generate_content_free_tier_requests"
+    assert assessment["quota_value"] == 20
+    assert assessment["retry_delay_seconds"] == 12.5
     assert execution.requests
 
 
