@@ -321,3 +321,67 @@ async def test_performance_report_reconciles_realized_loss_and_zero_profit_facto
         assert report.open_positions == 0
     finally:
         await repository.close()
+
+@pytest.mark.asyncio
+async def test_performance_report_exposes_realized_and_open_strategy_attribution(tmp_path):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'performance-strategy-attribution.db'}"
+    )
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW - 1,
+        )
+        await repository.record_fill(
+            pair="btc_jpy",
+            side="buy",
+            quantity=Decimal("0.001"),
+            price=Decimal("10000000"),
+            fee_jpy=Decimal("10"),
+            idempotency_key="attribution-buy",
+            now_ms=NOW,
+            metadata_json={"strategy": "trend_pullback"},
+        )
+        await repository.record_fill(
+            pair="btc_jpy",
+            side="sell",
+            quantity=Decimal("0.0005"),
+            price=Decimal("11000000"),
+            fee_jpy=Decimal("5.5"),
+            idempotency_key="attribution-partial-sell",
+            now_ms=NOW + 1,
+            metadata_json={"exit_reason": "take_profit"},
+        )
+        service = PaperPerformanceService(
+            paper_ledger_repository=repository,
+            market_client=FakeMarket(timestamp=NOW + 2, last="10500000"),
+        )
+
+        report = await service.get_report(now_ms=NOW + 2)
+
+        assert len(report.strategy_attribution) == 1
+        strategy = report.strategy_attribution[0]
+        assert strategy.strategy == "trend_pullback"
+        assert strategy.realized_exit_count == 1
+        assert strategy.winning_exits == 1
+        assert strategy.losing_exits == 0
+        assert strategy.breakeven_exits == 0
+        assert strategy.win_rate_pct == Decimal("100")
+        assert strategy.net_realized_pnl_jpy == Decimal("489.5")
+        assert strategy.gross_profit_jpy == Decimal("489.5")
+        assert strategy.open_positions == [
+            {
+                "pair": "btc_jpy",
+                "open_lot_count": 1,
+                "quantity": Decimal("0.0005"),
+                "cost_basis_jpy": Decimal("5005"),
+                "marked_position_value_jpy": Decimal("5250"),
+                "unrealized_pnl_jpy": Decimal("245"),
+            }
+        ]
+        assert report.unattributed_realized_exit_count == 0
+        assert report.unattributed_realized_pnl_jpy == Decimal("0")
+        assert report.unattributed_open_positions == []
+    finally:
+        await repository.close()
