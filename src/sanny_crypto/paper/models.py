@@ -183,6 +183,7 @@ class PaperAutoEntryCycleResponse(BaseModel):
     analysis_order: Literal["gemini_then_python"] | None = None
     gemini_assessments: list[dict[str, Any]] = Field(default_factory=list)
     python_validations: list[dict[str, Any]] = Field(default_factory=list)
+    shadow_candidates: list[dict[str, Any]] = Field(default_factory=list)
     paper_execution: PaperExecutionOutcome | None = None
     rejection_reasons: list[str] = Field(default_factory=list)
     note: str = (
