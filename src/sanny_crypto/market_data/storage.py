@@ -34,6 +34,18 @@ Index(
 )
 Index("ix_market_events_exchange_timestamp", market_events.c.exchange, market_events.c.event_timestamp_ms)
 
+backfill_checkpoints = Table(
+    "market_data_backfill_checkpoints",
+    metadata,
+    Column("pair", String(40), primary_key=True),
+    Column("interval", String(8), primary_key=True),
+    Column("utc_date", String(8), primary_key=True),
+    Column("completed", BigInteger, nullable=False, default=0),
+    Column("attempts", BigInteger, nullable=False, default=0),
+    Column("last_error", String(240), nullable=True),
+    Column("updated_at_ms", BigInteger, nullable=False),
+)
+
 
 class SQLAlchemyMarketEventRepository:
     """Append-only event repository with event-ID conflict protection."""
@@ -45,6 +57,86 @@ class SQLAlchemyMarketEventRepository:
     async def initialize(self) -> None:
         async with self.engine.begin() as connection:
             await initialize_metadata(connection, metadata)
+
+    async def list_completed_backfill_jobs(
+        self, *, pairs: list[str], start_date: str, end_date: str
+    ) -> set[tuple[str, str, str]]:
+        """Return completed pair/timeframe/UTC-date keys for a bounded date window."""
+        normalized_pairs = sorted({pair.strip().lower() for pair in pairs if pair.strip()})
+        if not normalized_pairs:
+            return set()
+        if len(start_date) != 8 or len(end_date) != 8 or end_date < start_date:
+            raise ValueError("Backfill date range must use ordered YYYYMMDD dates.")
+        statement = select(
+            backfill_checkpoints.c.pair,
+            backfill_checkpoints.c.interval,
+            backfill_checkpoints.c.utc_date,
+        ).where(
+            backfill_checkpoints.c.pair.in_(normalized_pairs),
+            backfill_checkpoints.c.utc_date >= start_date,
+            backfill_checkpoints.c.utc_date <= end_date,
+            backfill_checkpoints.c.completed == 1,
+        )
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(statement)).all()
+        return {(str(row.pair), str(row.interval), str(row.utc_date)) for row in rows}
+
+    async def mark_backfill_completed(
+        self, *, pair: str, interval: str, utc_date: str, now_ms: int
+    ) -> None:
+        """Persist success only after all candles for the date were ingested."""
+        self._validate_backfill_key(pair, interval, utc_date)
+        values = {
+            "pair": pair.strip().lower(), "interval": interval, "utc_date": utc_date,
+            "completed": 1, "attempts": 1, "last_error": None, "updated_at_ms": now_ms,
+        }
+        await self._upsert_backfill_checkpoint(values, increment_attempts=False)
+
+    async def mark_backfill_failed(
+        self, *, pair: str, interval: str, utc_date: str, error: str, now_ms: int
+    ) -> None:
+        """Persist a retryable failure; failures never count as completed."""
+        self._validate_backfill_key(pair, interval, utc_date)
+        values = {
+            "pair": pair.strip().lower(), "interval": interval, "utc_date": utc_date,
+            "completed": 0, "attempts": 1, "last_error": " ".join(error.split())[:240],
+            "updated_at_ms": now_ms,
+        }
+        await self._upsert_backfill_checkpoint(values, increment_attempts=True)
+
+    @staticmethod
+    def _validate_backfill_key(pair: str, interval: str, utc_date: str) -> None:
+        from datetime import datetime
+        if not pair.strip() or interval not in {"1min", "5min", "15min"}:
+            raise ValueError("Invalid backfill pair or interval.")
+        if len(utc_date) != 8:
+            raise ValueError("Backfill date must use YYYYMMDD.")
+        datetime.strptime(utc_date, "%Y%m%d")
+
+    async def _upsert_backfill_checkpoint(
+        self, values: dict[str, Any], *, increment_attempts: bool
+    ) -> None:
+        dialect = self.engine.dialect.name
+        if dialect == "sqlite":
+            insert = sqlite_insert(backfill_checkpoints).values(**values)
+        elif dialect == "postgresql":
+            insert = postgresql_insert(backfill_checkpoints).values(**values)
+        else:
+            raise RuntimeError("Backfill checkpoints require SQLite or PostgreSQL.")
+        updates = {
+            "completed": insert.excluded.completed,
+            "last_error": insert.excluded.last_error,
+            "updated_at_ms": insert.excluded.updated_at_ms,
+        }
+        if increment_attempts:
+            updates["attempts"] = backfill_checkpoints.c.attempts + 1
+        else:
+            updates["attempts"] = backfill_checkpoints.c.attempts + 1
+        statement = insert.on_conflict_do_update(
+            index_elements=["pair", "interval", "utc_date"], set_=updates
+        )
+        async with self.engine.begin() as connection:
+            await connection.execute(statement)
 
     async def append_event(self, event: NormalizedMarketEvent) -> bool:
         values: dict[str, Any] = event.model_dump()
