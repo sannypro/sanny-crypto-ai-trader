@@ -1,9 +1,10 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
+from sanny_crypto.exchange.bitbank.models import Candle
 from sanny_crypto.paper.runner import (
     backfill_task_job_name,
     build_backfill_tasks,
@@ -26,7 +27,21 @@ class FlakyBitbankClient:
         if key in self.fail_once_for:
             self.fail_once_for.remove(key)
             raise TimeoutError("temporary public market-data timeout")
-        return [{"timestamp": date, "interval": interval}]
+        timestamp = int(
+            datetime.strptime(date, "%Y%m%d")
+            .replace(hour=12, tzinfo=timezone.utc)
+            .timestamp() * 1000
+        )
+        return [Candle(
+            pair=pair,
+            interval=interval,
+            open=Decimal("100"),
+            high=Decimal("101"),
+            low=Decimal("99"),
+            close=Decimal("100.5"),
+            volume=Decimal("10"),
+            timestamp=timestamp,
+        )]
 
 
 class FakeMarketDataProcessor:
@@ -193,5 +208,64 @@ async def test_never_attempted_tasks_are_not_starved_by_repeated_failures():
         assert second["tasks_attempted"] == 2
         assert second["tasks_completed"] == 2
         assert [call[0] for call in client.calls[2:]] == ["btc_jpy", "eth_jpy"]
+    finally:
+        await repository.close()
+
+
+
+@pytest.mark.asyncio
+async def test_previously_completed_task_is_retried_when_persisted_candle_coverage_is_missing():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    client = FlakyBitbankClient()
+
+    class MissingPersistedCoverage:
+        repository = SimpleNamespace(
+            count_candle_events_for_range=lambda **kwargs: None
+        )
+
+    async def count_missing(**kwargs):
+        return 0
+
+    MissingPersistedCoverage.repository.count_candle_events_for_range = count_missing
+
+    processor = FakeMarketDataProcessor()
+    processor.repository = MissingPersistedCoverage.repository
+    today = date(2026, 12, 4)
+    task = ("xrp_jpy", today - timedelta(days=1), "5min")
+    name = backfill_task_job_name(*task)
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        assert await repository.claim_scheduler_job(
+            job_name=name,
+            now_ms=NOW,
+            interval_ms=15 * 60 * 1000,
+        )
+        await repository.complete_scheduler_job(
+            job_name=name,
+            now_ms=NOW + 1,
+            success=True,
+            state="completed",
+        )
+
+        result = await run_resumable_backfill_tasks(
+            repository,
+            client,
+            processor,
+            [task],
+            now_ms=NOW + 15 * 60 * 1000 + 2,
+            max_tasks=1,
+        )
+
+        assert result["tasks_skipped_completed"] == 0
+        assert result["tasks_attempted"] == 1
+        assert result["tasks_partial"] == 1
+        status = await repository.get_scheduler_job_status(job_name=name)
+        assert status["last_state"] == "partial"
+        assert "Persisted candle coverage shortfall" in status["last_error"]
     finally:
         await repository.close()
