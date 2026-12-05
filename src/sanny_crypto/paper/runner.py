@@ -38,11 +38,14 @@ def build_backfill_tasks(pairs: list[str], *, today, lookback_days: int = BACKFI
         today - timedelta(days=offset)
         for offset in range(lookback_days, 0, -1)
     ]
+    # Complete the highest-priority pair's full multi-timeframe history before
+    # moving to the next pair. This allows usable pairs to become walk-forward
+    # ready early instead of finishing every pair's 1m history before any 5m/15m work.
     return [
         (pair, day, interval)
-        for interval in BACKFILL_INTERVALS
-        for day in days
         for pair in normalized_pairs
+        for day in days
+        for interval in BACKFILL_INTERVALS
     ]
 
 
