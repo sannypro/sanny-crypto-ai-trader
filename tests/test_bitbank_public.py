@@ -117,6 +117,32 @@ async def test_api_error_and_invalid_pair_are_not_silently_accepted():
         await http_client.aclose()
 
 
+
+@pytest.mark.asyncio
+async def test_parallel_public_requests_obey_shared_request_start_rate_limit():
+    request_started_at = []
+
+    async def handler(request):
+        request_started_at.append(asyncio.get_running_loop().time())
+        await asyncio.sleep(0.01)
+        return httpx.Response(200, json={"success": 1, "data": {
+            "sell": "2", "buy": "1", "high": "3", "low": "1",
+            "open": "1", "last": "2", "vol": "4", "timestamp": 10,
+        }})
+
+    client, http_client = _client_with_handler(handler)
+    try:
+        await asyncio.gather(*(client.get_ticker(f"coin{i}_jpy") for i in range(5)))
+        assert len(request_started_at) == 5
+        gaps = [
+            later - earlier
+            for earlier, later in zip(request_started_at, request_started_at[1:])
+        ]
+        assert all(gap >= client._minimum_request_interval_seconds - 0.02 for gap in gaps)
+    finally:
+        await http_client.aclose()
+
+
 @pytest.mark.asyncio
 async def test_retry_on_transient_server_error():
     attempts = 0
