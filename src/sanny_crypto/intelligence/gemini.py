@@ -113,7 +113,7 @@ def _safe_provider_error_diagnostics(exc: Exception) -> dict[str, Any]:
         elif isinstance(detail_type, str) and detail_type.endswith("RetryInfo"):
             delay = item.get("retryDelay")
             if isinstance(delay, str):
-                match = re.fullmatch(r"(\\d+(?:\\.\\d+)?)s", delay.strip())
+                match = re.fullmatch(r"(\d+(?:\.\d+)?)s", delay.strip())
                 if match:
                     diagnostics["retry_delay_seconds"] = min(float(match.group(1)), 3600.0)
     return diagnostics
