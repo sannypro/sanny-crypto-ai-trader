@@ -174,7 +174,11 @@ class _GeminiPrimaryLiteFallbackSucceeded:
             "provider": "gemini",
             "model": "gemini-3.8-flash",
             "error_type": "ClientError",
-            "http_status_code": 404,
+            "http_status_code": 429,
+            "failure_category": "daily_quota_exhausted",
+            "quota_id": "GenerateRequestsPerDayPerModel-FreeTier",
+            "quota_metric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+            "quota_value": 20,
         }
     ]
 
