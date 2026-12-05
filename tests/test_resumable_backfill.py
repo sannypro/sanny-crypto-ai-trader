@@ -269,3 +269,87 @@ async def test_previously_completed_task_is_retried_when_persisted_candle_covera
         assert "Persisted candle coverage shortfall" in status["last_error"]
     finally:
         await repository.close()
+
+@pytest.mark.asyncio
+async def test_backfill_requires_exact_persisted_timestamps_not_only_daily_count():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    client = FlakyBitbankClient()
+
+    async def same_daily_count(**kwargs):
+        return 1
+
+    async def no_exact_timestamps(**kwargs):
+        return set()
+
+    processor = FakeMarketDataProcessor()
+    processor.repository = SimpleNamespace(
+        count_candle_events_for_range=same_daily_count,
+        get_persisted_candle_timestamps=no_exact_timestamps,
+    )
+    task_date = date(2026, 12, 3)
+    task = ("btc_jpy", task_date, "1min")
+    name = backfill_task_job_name(*task)
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        result = await run_resumable_backfill_tasks(
+            repository, client, processor, [task], now_ms=NOW + 1, max_tasks=1,
+        )
+
+        assert result["tasks_partial"] == 1
+        status = await repository.get_scheduler_job_status(job_name=name)
+        assert status["last_state"] == "partial"
+        assert "Persisted candle timestamp gap" in status["last_error"]
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_backfill_does_not_ingest_candles_outside_requested_pair_scope():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    client = FlakyBitbankClient()
+
+    class WrongPairClient:
+        async def get_candlesticks(self, pair, interval, *, date):
+            candles = await client.get_candlesticks(pair, interval, date=date)
+            return [candles[0].model_copy(update={"pair": "eth_jpy"})]
+
+    class RecordingProcessor(FakeMarketDataProcessor):
+        def __init__(self):
+            self.ingest_calls = 0
+
+        async def ingest_candles(self, candles, *, source):
+            self.ingest_calls += 1
+            return await super().ingest_candles(candles, source=source)
+
+    processor = RecordingProcessor()
+    task_date = date(2026, 12, 3)
+    task = ("btc_jpy", task_date, "1min")
+    name = backfill_task_job_name(*task)
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        result = await run_resumable_backfill_tasks(
+            repository,
+            WrongPairClient(),
+            processor,
+            [task],
+            now_ms=NOW + 1,
+            max_tasks=1,
+        )
+
+        assert result["tasks_partial"] == 1
+        assert processor.ingest_calls == 0
+        status = await repository.get_scheduler_job_status(job_name=name)
+        assert status["last_state"] == "partial"
+        assert "did not match" in status["last_error"]
+    finally:
+        await repository.close()
