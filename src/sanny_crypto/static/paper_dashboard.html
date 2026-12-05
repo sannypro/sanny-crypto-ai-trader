@@ -1145,7 +1145,7 @@ function renderPositionActivity(scheduler,portfolio){
   const latest=Number(last?.generated_at_ms)||0;
   setText("positionActivityCount",events.length+" events");
   setText("positionActivityNote",latest
-    ?"Open Positions-manager check: "+dateTime(latest)+" · "+(last.checked_positions??actions.length)+" positions checked · HOLD "+(last.holding_count??0)+" · exit "+(last.exited_count??0)+" · blocked "+(last.blocked_count??0)+". Latest cycle snapshot; this is not a complete historical HOLD log."
+    ?"Latest position-manager check: "+dateTime(latest)+" · "+(last.checked_positions??actions.length)+" positions checked · HOLD "+(last.holding_count??0)+" · exits "+(last.exited_count??0)+" · blocked "+(last.blocked_count??0)+". Latest cycle snapshot; this is not a complete historical HOLD log."
     :"Position-management data is not available yet. Recent BUY / SELL ledger fills will appear here.");
   if(!events.length){
     root.innerHTML='<div class="empty">No position-management or paper-fill events yet.</div>';
@@ -1480,29 +1480,29 @@ async function waitForManualAutoEntryCycle(previousStartedAt){
     }
     const elapsed=Math.floor((Date.now()-pollStartedAt)/1000);
     if(!observedStartedAt && elapsed>=30){
-      throw new Error("Server request Details, No records yet scheduler job claim Details। Scheduler/System tab-Details lease Details error Details।");
+      throw new Error("The server received the request, but the scheduler did not claim the job within 30 seconds. Check the scheduler lease and error in the System tab.");
     }
     setText("runNowNote",observedStartedAt
       ? "Paper cycle Details · "+elapsed+" sec · coin-wise audit Unknown dashboard Details refresh Details।"
       : "Server scheduler lease Unknown · "+elapsed+" sec");
   }
-  throw new Error("Unknown cycle completion Unknown। Scheduler/System tab-Details job state Details error Unknown।");
+  throw new Error("The cycle did not complete within 15 minutes. Check the job state and error in the Scheduler/System tab.");
 }
 async function runAutoEntryNow(){
   if(!connected)return;
   const button=$("runNowBtn");
   button.dataset.running="true";
   updateRunNowControl();
-  setText("runNowNote","Details Paper cycle Unknown। Risk Details strategy gate Unknown।");
+  setText("runNowNote","Starting an immediate paper cycle. Risk and strategy gates remain unchanged.");
   try{
     const before=await request("scheduler");
     const previousStartedAt=Number(before.last_auto_entry_started_at_ms)||0;
     await request("scheduler/run-now",{method:"POST",body:JSON.stringify({})});
-    setText("runNowNote","Cycle request accepted · scheduler job claim Details completion-No records yet Details।");
+    setText("runNowNote","Cycle request accepted. Waiting for the scheduler to claim and complete the job.");
     const completed=await waitForManualAutoEntryCycle(previousStartedAt);
     const state=completed.last_auto_entry_state||"unknown";
     const label=state==="filled"?"Paper BUY fill Details":state==="no_trade"?"Cycle Details · Details trade Details":state==="blocked"?"Safety gate trade Unknown":state==="error"?"Cycle error Details":"Cycle Details";
-    setText("runNowNote",label+" · Details coin-wise AI/Python decision reload Unknown। Live trading Details।");
+    setText("runNowNote",label+" · Reloading coin-level AI/Python decisions. Live trading remains disabled.");
     setConnection(label,state==="error"?"warn":"good");
     await refreshDashboard();
     if(state==="error" && completed.last_auto_entry_error){
