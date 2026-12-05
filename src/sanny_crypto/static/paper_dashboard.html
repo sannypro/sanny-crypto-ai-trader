@@ -328,30 +328,101 @@ input,select{max-width:100%}
   .category-tab{transition:none}
 }
 </style>
+<script>
+  tailwind.config = {
+    corePlugins: { preflight: false },
+    theme: {
+      extend: {
+        colors: {
+          terminal: { bg: "#080d19", panel: "#111b2d", line: "#273750" },
+          signal: { mint: "#56e0b0", red: "#ff8292", amber: "#f4c56c", blue: "#91b8ff" }
+        },
+        boxShadow: {
+          terminal: "0 24px 70px rgba(0,0,0,.28)",
+          mint: "0 14px 38px rgba(16,185,129,.12)"
+        }
+      }
+    }
+  };
+</script>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style id="dashboard-visual-polish">
+  body {
+    background:
+      radial-gradient(900px 480px at 8% -180px, rgba(35, 87, 100, .48), transparent 68%),
+      radial-gradient(760px 420px at 100% 12%, rgba(31, 67, 111, .22), transparent 70%),
+      #080d19;
+  }
+  .shell { isolation:isolate; }
+  .header { border-color:rgba(71,93,122,.55); }
+  .brand-mark { box-shadow:0 10px 35px rgba(16,185,129,.16), inset 0 1px rgba(255,255,255,.08); }
+  .mode-pill { box-shadow:inset 0 1px rgba(255,255,255,.04); }
+  .category-tab.active { box-shadow:inset 0 1px rgba(255,255,255,.06), 0 5px 18px rgba(16,185,129,.08); }
+  .hero-card,.panel,.metric-card { box-shadow:0 18px 48px rgba(0,0,0,.18), inset 0 1px rgba(255,255,255,.025); }
+  .metric-card:hover,.position:hover,.decision:hover { border-color:rgba(86,224,176,.34); }
+  .metric-card { overflow:hidden; }
+  .metric-card:before {
+    content:"";position:absolute;inset:0 auto auto 18px;width:52px;height:2px;
+    border-radius:999px;background:linear-gradient(90deg,rgba(86,224,176,.85),transparent);
+    opacity:.55;pointer-events:none;
+  }
+  .btn.primary { box-shadow:0 8px 24px rgba(31,130,108,.16),inset 0 1px rgba(255,255,255,.08); }
+  .btn.primary:hover { box-shadow:0 12px 30px rgba(31,130,108,.24),inset 0 1px rgba(255,255,255,.1); }
+  .table-wrap { border-radius:12px; }
+  tbody tr { transition:background .16s ease; }
+  tbody tr:hover { background:rgba(30,49,74,.38); }
+  .decision summary { transition:background .16s ease; }
+  input,select { transition:border-color .16s ease,box-shadow .16s ease; }
+  input:focus,select:focus {
+    border-color:rgba(86,224,176,.58)!important;
+    box-shadow:0 0 0 3px rgba(86,224,176,.09);
+    outline:none;
+  }
+  .category-switcher { border-color:rgba(71,93,122,.62); }
+  .cycle-insight { position:relative; }
+  .cycle-insight:after {
+    content:"";position:absolute;right:-80px;bottom:-170px;width:280px;height:280px;
+    border-radius:50%;background:radial-gradient(circle,rgba(34,197,145,.09),transparent 68%);
+    pointer-events:none;
+  }
+  .cycle-stat,.info-box,.position,.decision { box-shadow:inset 0 1px rgba(255,255,255,.018); }
+  .dashboard-view { animation:dashboard-enter .24s ease both; }
+  @keyframes dashboard-enter { from { opacity:.72; transform:translateY(5px) } to { opacity:1; transform:translateY(0) } }
+  @media(max-width:620px) {
+    .header { top:6px; }
+    .metric-card:before { left:12px; }
+    .cycle-insight { padding:15px; }
+    .cycle-stat-grid { gap:7px; }
+  }
+  @media(prefers-reduced-motion:reduce) {
+    .dashboard-view { animation:none; }
+    .metric-card,.position,.decision,tbody tr { transition:none; }
+  }
+</style>
 </head>
-<body>
-<div class="shell">
-  <header class="header">
+<body class="antialiased selection:bg-emerald-400/25 selection:text-white">
+<div class="shell relative mx-auto w-full max-w-[1600px] px-3 sm:px-5 lg:px-8 2xl:px-10">
+  <header class="header sticky top-3 z-40 rounded-2xl border border-slate-700/70 bg-slate-950/80 px-3 py-3 shadow-2xl shadow-black/30 backdrop-blur-xl sm:px-5">
     <div class="brand-wrap">
-      <div class="brand-mark">S</div>
+      <div class="brand-mark ring-1 ring-emerald-300/25 shadow-lg shadow-emerald-500/15">S</div>
       <div><div class="brand">SANNY <span>AI TRADER</span></div><div class="brand-sub">Crypto paper trading · নিয়ন্ত্রিত ডেমো অ্যাকাউন্ট</div></div>
     </div>
     <div class="header-right">
       <span class="mode-pill"><i class="dot"></i> PAPER MODE · LIVE ORDERS OFF</span>
       <span class="status-pill neutral" id="connectionPill"><i class="dot"></i><span>সংযোগ হয়নি</span></span>
-      <div class="actions"><button class="btn ghost" id="refreshBtn">↻ রিফ্রেশ</button></div>
+      <div class="actions"><button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="refreshBtn">↻ রিফ্রেশ</button></div>
     </div>
   </header>
 
-  <section class="intro" id="overview">
+  <section class="intro rounded-2xl border border-slate-800/70 bg-slate-900/30 px-4 py-5 shadow-xl shadow-black/10 sm:px-6" id="overview">
     <div><div class="eyebrow">TRADING OVERVIEW</div><h1>তোমার Paper Trading Dashboard</h1><p>এক নজরে ব্যালান্স, লাভ-ক্ষতি, বটের অবস্থা এবং প্রতিটি সিদ্ধান্তের কারণ দেখো। এটি শুধু simulated trading—বাস্তব exchange order পাঠায় না।</p></div>
     <div class="last-update" id="lastUpdated">সর্বশেষ আপডেট: অপেক্ষমাণ</div>
   </section>
 
-  <section class="auth" aria-label="Dashboard password setup and login">
+  <section class="auth rounded-2xl border-slate-700/80 shadow-xl shadow-black/20 backdrop-blur-xl" aria-label="Dashboard password setup and login">
     <input id="dashboardPassword" type="password" autocomplete="current-password" placeholder="Dashboard password লিখো" aria-label="Dashboard password">
-    <button class="btn primary" id="connectBtn">🔐 Password সেট করো</button>
-    <button class="btn ghost" id="logoutBtn" hidden>Logout</button>
+    <button class="btn primary shadow-lg shadow-emerald-500/10 transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-emerald-300/60" id="connectBtn">🔐 Password সেট করো</button>
+    <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="logoutBtn" hidden>Logout</button>
     <span class="auth-state" id="authState">প্রথমবার password সেট করতে হবে</span>
     <div class="auth-note" id="authNote">প্রথমবার শুধু একটি password তৈরি করো। এরপর থেকে একই password দিয়ে Login করবে।</div>
   </section>
@@ -359,21 +430,21 @@ input,select{max-width:100%}
   
 
   <main class="dashboard-content" id="dashboardMain">
-  <div class="category-switcher" id="dashboardCategoryTabs" role="tablist" aria-label="Dashboard categories">
-    <button class="category-tab active" type="button" role="tab" aria-selected="true" data-category="overview"><span>◈</span><b>সারাংশ</b><small>Overview</small></button>
-    <button class="category-tab" type="button" role="tab" aria-selected="false" data-category="trading"><span>↗</span><b>ট্রেডিং</b><small>Trading</small></button>
-    <button class="category-tab" type="button" role="tab" aria-selected="false" data-category="decisions"><span>⌕</span><b>সিদ্ধান্ত</b><small>Decisions</small></button>
-    <button class="category-tab" type="button" role="tab" aria-selected="false" data-category="research"><span>◷</span><b>রিসার্চ</b><small>Research</small></button>
-    <button class="category-tab" type="button" role="tab" aria-selected="false" data-category="system"><span>⚙</span><b>সিস্টেম</b><small>System</small></button>
+  <div class="category-switcher shadow-xl shadow-black/30 ring-1 ring-white/5" id="dashboardCategoryTabs" role="tablist" aria-label="Dashboard categories">
+    <button class="category-tab active group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="true" data-category="overview"><span>◈</span><b>সারাংশ</b><small>Overview</small></button>
+    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="trading"><span>↗</span><b>ট্রেডিং</b><small>Trading</small></button>
+    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="decisions"><span>⌕</span><b>সিদ্ধান্ত</b><small>Decisions</small></button>
+    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="research"><span>◷</span><b>রিসার্চ</b><small>Research</small></button>
+    <button class="category-tab group min-h-14 transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-800/70" type="button" role="tab" aria-selected="false" data-category="system"><span>⚙</span><b>সিস্টেম</b><small>System</small></button>
   </div>
   <div class="category-views" id="dashboardCategoryViews"></div>
   <section class="hero-grid" id="bot-overview">
-    <div class="hero-card">
+    <div class="hero-card rounded-2xl border-slate-700/70 shadow-terminal transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/25">
       <div class="hero-top"><div class="hero-title">🤖 BOT STATUS · স্বয়ংক্রিয় কার্যক্রম</div><span class="status-pill neutral" id="botStatus">তথ্য আসেনি</span></div>
       <div class="big-status" id="botHeadline">Dashboard connect করো</div>
       <div class="hero-copy" id="botDescription">Connect করলে bot scheduler, সর্বশেষ সিদ্ধান্ত এবং পরবর্তী নিয়মিত check-এর তথ্য এখানে দেখাবে।</div>
       <div class="actions" style="margin-top:14px;flex-wrap:wrap">
-        <button class="btn primary" id="runNowBtn" type="button">▶ এখনই Bot চালাও</button>
+        <button class="btn primary shadow-lg shadow-emerald-500/10 transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-emerald-300/60" id="runNowBtn" type="button">▶ এখনই Bot চালাও</button>
         <span class="hero-copy" id="runNowNote">৬০ মিনিটের schedule অপেক্ষা না করে একবার Paper trading cycle চালাবে।</span>
       </div>
       <div class="hero-meta">
@@ -382,7 +453,7 @@ input,select{max-width:100%}
         <div class="meta-item"><span class="meta-label">চলমান position</span><span class="meta-value" id="heroPositions">—</span></div>
       </div>
     </div>
-    <div class="hero-card ai-flow">
+    <div class="hero-card ai-flow rounded-2xl border-slate-700/70 shadow-terminal">
       <h2>AI fallback sequence</h2><p>একটি AI সাড়া না দিলে পরের provider চেষ্টা হবে। Groq আপাতত বন্ধ।</p>
       <div class="flow-list">
         <div class="flow-step" id="flowGemini"><div class="flow-num">1</div><div><div class="flow-name">Gemini 3.8 Flash</div><div class="flow-sub">Primary analyst</div></div><span class="flow-state">প্রথম</span></div>
@@ -393,7 +464,7 @@ input,select{max-width:100%}
     </div>
   </section>
 
-  <section class="cycle-insight" id="cycleInsight" aria-live="polite">
+  <section class="cycle-insight overflow-hidden rounded-2xl ring-1 ring-white/5 shadow-2xl shadow-black/25" id="cycleInsight" aria-live="polite">
     <div class="cycle-insight-head">
       <div>
         <div class="eyebrow">LATEST DECISION · LIVE INTELLIGENCE</div>
@@ -428,22 +499,22 @@ input,select{max-width:100%}
 
   <div class="section-head" id="account"><div><h2>অ্যাকাউন্টের সারাংশ</h2><p>Paper account-এর আসল ledger থেকে হিসাব করা</p></div><span class="mini-pill">JPY · Japanese Yen</span></div>
   <section class="metric-grid">
-    <article class="metric-card"><div class="metric-top"><span class="metric-label">মোট অ্যাকাউন্ট ভ্যালু</span><span class="metric-icon">◈</span></div><div class="metric-value" id="equity">—</div><div class="metric-foot">Cash + খোলা position-এর market value</div></article>
-    <article class="metric-card"><div class="metric-top"><span class="metric-label">Available cash</span><span class="metric-icon">¥</span></div><div class="metric-value" id="cash">—</div><div class="metric-foot">নতুন paper entry-এর আগে থাকা cash</div></article>
-    <article class="metric-card"><div class="metric-top"><span class="metric-label">মোট লাভ / ক্ষতি</span><span class="metric-icon">↗</span></div><div class="metric-value" id="totalPnl">—</div><div class="metric-foot" id="totalReturn">শুরু থেকে মোট পরিবর্তন</div></article>
-    <article class="metric-card"><div class="metric-top"><span class="metric-label">আজকের লাভ / ক্ষতি</span><span class="metric-icon">◷</span></div><div class="metric-value" id="dailyPnl">—</div><div class="metric-foot" id="dailyReturn">আজকের হিসাব · Japan time</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">মোট অ্যাকাউন্ট ভ্যালু</span><span class="metric-icon">◈</span></div><div class="metric-value" id="equity">—</div><div class="metric-foot">Cash + খোলা position-এর market value</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Available cash</span><span class="metric-icon">¥</span></div><div class="metric-value" id="cash">—</div><div class="metric-foot">নতুন paper entry-এর আগে থাকা cash</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">মোট লাভ / ক্ষতি</span><span class="metric-icon">↗</span></div><div class="metric-value" id="totalPnl">—</div><div class="metric-foot" id="totalReturn">শুরু থেকে মোট পরিবর্তন</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">আজকের লাভ / ক্ষতি</span><span class="metric-icon">◷</span></div><div class="metric-value" id="dailyPnl">—</div><div class="metric-foot" id="dailyReturn">আজকের হিসাব · Japan time</div></article>
   </section>
 
   <div class="section-head" id="activity"><div><h2>Trading activity</h2><p>কতগুলো সিদ্ধান্ত হয়েছে এবং paper ledger-এ কী ঘটেছে</p></div></div>
   <section class="metric-grid">
-    <article class="metric-card"><div class="metric-top"><span class="metric-label">Open positions</span><span class="metric-icon">▣</span></div><div class="metric-value" id="openCount">—</div><div class="metric-foot" id="openNames">এখন খোলা position</div></article>
-    <article class="metric-card"><div class="metric-top"><span class="metric-label">মোট paper fills</span><span class="metric-icon">⇄</span></div><div class="metric-value" id="fillCount">—</div><div class="metric-foot" id="orderCount">Simulated BUY / SELL</div></article>
-    <article class="metric-card"><div class="metric-top"><span class="metric-label">সম্পন্ন exit-এর win rate</span><span class="metric-icon">✓</span></div><div class="metric-value" id="winRate">—</div><div class="metric-foot" id="exitCount">SELL fill-এর হিসাব</div></article>
-    <article class="metric-card"><div class="metric-top"><span class="metric-label">AI fallback ব্যবহারের হার</span><span class="metric-icon">⚡</span></div><div class="metric-value" id="fallbackRate">—</div><div class="metric-foot" id="fallbackLabel">AI model usage audit</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Open positions</span><span class="metric-icon">▣</span></div><div class="metric-value" id="openCount">—</div><div class="metric-foot" id="openNames">এখন খোলা position</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">মোট paper fills</span><span class="metric-icon">⇄</span></div><div class="metric-value" id="fillCount">—</div><div class="metric-foot" id="orderCount">Simulated BUY / SELL</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">সম্পন্ন exit-এর win rate</span><span class="metric-icon">✓</span></div><div class="metric-value" id="winRate">—</div><div class="metric-foot" id="exitCount">SELL fill-এর হিসাব</div></article>
+    <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">AI fallback ব্যবহারের হার</span><span class="metric-icon">⚡</span></div><div class="metric-value" id="fallbackRate">—</div><div class="metric-foot" id="fallbackLabel">AI model usage audit</div></article>
   </section>
 
   <section class="two-col" style="margin-top:14px">
-    <div class="panel">
+    <div class="panel rounded-2xl border-slate-700/70 shadow-terminal">
       <div class="panel-head"><div><div class="panel-title">আজকের সিদ্ধান্ত</div><div class="panel-sub">Japan time অনুযায়ী</div></div><span class="tag blue" id="todayDate">—</span></div>
       <div class="metric-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
         <div class="info-box"><small>আজ মোট check</small><b id="todayChecks">—</b></div>
@@ -452,7 +523,7 @@ input,select{max-width:100%}
         <div class="info-box"><small>মোট pair evaluate</small><b id="todayEvaluated">—</b></div>
       </div>
     </div>
-    <div class="panel">
+    <div class="panel rounded-2xl border-slate-700/70 shadow-terminal">
       <div class="panel-head"><div><div class="panel-title">লাভ-ক্ষতির breakdown</div><div class="panel-sub">Ledger-derived · fee অন্তর্ভুক্ত নয় যেখানে উল্লেখ নেই</div></div></div>
       <div class="validation-row"><span>Realized P&amp;L · বন্ধ trade</span><b id="realizedPnl">—</b></div>
       <div class="validation-row"><span>Unrealized P&amp;L · open position</span><b id="unrealizedPnl">—</b></div>
@@ -462,27 +533,27 @@ input,select{max-width:100%}
   </section>
 
   <div class="section-head" id="strategy"><div><h2>Strategy attribution · strategy-wise P&amp;L</h2><p>FIFO entry lot অনুযায়ী actual paper fills-এর লাভ-ক্ষতি; shadow ফল এখানে মেশানো হয় না</p></div></div>
-  <section class="panel">
+  <section class="panel rounded-2xl border-slate-700/70 shadow-terminal">
     <div class="decision-help">প্রতিটি BUY lot-এর metadata-তে থাকা strategy অনুযায়ী SELL-এর realized P&amp;L ভাগ করা হয়। এখনো বন্ধ না হওয়া lot-এর market value ও unrealized P&amp;L দেখানো হয়। পুরোনো বা metadata-বিহীন lot অনুমান করে কোনো strategy-র নামে বসানো হয় না।</div>
     <div id="strategyAttribution"><div class="empty">Strategy attribution load হচ্ছে…</div></div>
   </section>
 
   <div class="section-head" id="portfolio"><div><h2>Open positions</h2><p>যেসব coin এখনো paper account-এ রাখা আছে</p></div></div>
-  <section class="panel"><div id="positionsList" class="position-list"><div class="empty">এখনো কোনো position data নেই।</div></div></section>
+  <section class="panel rounded-2xl border-slate-700/70 shadow-terminal"><div id="positionsList" class="position-list"><div class="empty">এখনো কোনো position data নেই।</div></div></section>
 
   <section class="two-col" style="margin-top:14px">
-    <div><div class="section-head" id="orders"><div><h2>সর্বশেষ paper orders</h2><p>শুধু simulated filled orders</p></div></div><div class="panel"><div id="ordersList"><div class="empty">কোনো paper order নেই।</div></div></div></div>
+    <div><div class="section-head" id="orders"><div><h2>সর্বশেষ paper orders</h2><p>শুধু simulated filled orders</p></div></div><div class="panel rounded-2xl border-slate-700/70 shadow-terminal"><div id="ordersList"><div class="empty">কোনো paper order নেই।</div></div></div></div>
     <div><div class="section-head"><div><h2>Bot-এর সর্বশেষ অবস্থা</h2><p>Scheduler health এবং শেষ cycle</p></div></div><div class="panel" id="schedulerPanel"><div class="empty">Scheduler তথ্যের অপেক্ষায়।</div></div></div>
   </section>
 
   <div class="section-head" id="bot-logs"><div><h2>Position activity timeline</h2><p>সর্বশেষ HOLD / SELL management check এবং ledger-এর BUY / SELL fills</p></div><span class="mini-pill" id="positionActivityCount">0 events</span></div>
-  <section class="panel">
+  <section class="panel rounded-2xl border-slate-700/70 shadow-terminal">
     <div class="decision-help" id="positionActivityNote">Position manager-এর সর্বশেষ cycle এবং সাম্প্রতিক paper ledger event এখানে দেখাবে। এটি read-only; dashboard কোনো management action চালায় না।</div>
     <div id="positionActivityList" class="position-timeline"><div class="empty">Activity timeline-এর অপেক্ষায়।</div></div>
   </section>
 
   <div class="section-head" id="decisions"><div><h2>Coin-wise decision explorer</h2><p>প্রতিটি coin কোন ধাপে আটকাল, AI কী দেখেছে, Python কী যাচাই করেছে—একেকটি করে খুলে দেখো</p></div><span class="mini-pill" id="decisionTotal">0 cycles</span></div>
-  <section class="panel">
+  <section class="panel rounded-2xl border-slate-700/70 shadow-terminal">
     <div class="decision-tools">
       <input id="decisionSearch" type="search" placeholder="Coin খুঁজো, যেমন BTC / ETH / XRP" aria-label="Search coin decisions">
       <select id="decisionFilter" aria-label="Filter decisions">
@@ -494,8 +565,8 @@ input,select{max-width:100%}
         <option value="not_evaluated">AI analysis হয়নি / data pending</option>
       </select>
       <select id="decisionSort" aria-label="Sort decisions"><option value="newest">নতুন আগে</option><option value="oldest">পুরোনো আগে</option></select>
-      <button class="btn ghost" id="expandDecisionsBtn" type="button">সব খুলুন</button>
-      <button class="btn ghost" id="collapseDecisionsBtn" type="button">সব বন্ধ</button>
+      <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="expandDecisionsBtn" type="button">সব খুলুন</button>
+      <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="collapseDecisionsBtn" type="button">সব বন্ধ</button>
       <span class="mini-pill" id="decisionMatchCount">0 দেখানো হচ্ছে</span>
     </div>
     <div class="decision-help">সিদ্ধান্তের ধাপ: <b>Scanner → AI market review → Python strategy → Walk-forward test → Paper execution</b>। কোনো ধাপে প্রয়োজনীয় প্রমাণ না মিললে bot পরের ধাপে যায় না। "Not evaluated" মানে coin-টি বিশ্লেষণই হয়নি—এটিকে AI rejection হিসেবে ধরা যাবে না।</div>
@@ -503,7 +574,7 @@ input,select{max-width:100%}
   </section>
 
   <div class="section-head" id="research"><div><h2>Rejected trade · Shadow outcome</h2><p>যে candidate trade হয়নি, পরের market candle-এ তার hypothetical ফল কী হয়েছে</p></div><span class="mini-pill" id="shadowTotal">0 candidates</span></div>
-  <section class="panel">
+  <section class="panel rounded-2xl border-slate-700/70 shadow-terminal">
     <div class="decision-help">এটি শুধু পর্যবেক্ষণ: decision-time-এর best ask (না থাকলে last price) থেকে ১h / ৪h / ২৪h markout হিসাব হয়। Configured fee, slippage ও spread cost বাদ দিয়ে net return দেখানো হয়; reference size ¥10,000। কোনো paper cash, position, order বা risk rule বদলায় না। Future candle না এলে ফল pending থাকবে।</div>
     <div class="metric-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px">
       <div class="info-box"><small>২৪ ঘণ্টার ফল resolved</small><b id="shadowResolved">—</b></div>
@@ -522,7 +593,7 @@ input,select{max-width:100%}
   </section>
 
   <div class="section-head" id="guide"><div><h2>এই dashboard কীভাবে বুঝবে?</h2><p>AI signal, Python check এবং risk gate-এর সহজ মানে</p></div></div>
-  <section class="panel">
+  <section class="panel rounded-2xl border-slate-700/70 shadow-terminal">
     <div class="explain-grid">
       <div class="explain-item"><b>মোট account value</b><span>হাতে থাকা cash + open coin-এর বর্তমান মূল্য।</span></div>
       <div class="explain-item"><b>Realized P&amp;L</b><span>যে position-এর SELL fill হয়েছে, সেখান থেকে ledger-এ হিসাব করা লাভ/ক্ষতি।</span></div>
