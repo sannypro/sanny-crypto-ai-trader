@@ -18,16 +18,16 @@ def test_research_section_explains_hypothetical_results_in_plain_english():
         "What Happened to Coins the Bot Didn't Buy?",
         "When the bot skips a coin",
         "if you had invested ¥10,000",
-        "the gain or loss after 1, 4, and 24 hours",
+        "the dashboard estimates the gain or loss after 1, 4, and 24 hours",
         "These are hypothetical results",
         "They do not change your paper balance",
         "Why the Bot Skipped These Coins",
         "Would Have Gained After 24h",
-        "Awaiting Future Price Data",
-        "Why It Was Skipped",
-        "After 1 Hour",
-        "After 4 Hours",
-        "After 24 Hours",
+        "Awaiting future price data",
+        "Why skipped",
+        "After 1h",
+        "After 4h",
+        "After 24h",
     ):
         assert phrase in dashboard
 
@@ -50,7 +50,7 @@ def test_research_section_translates_technical_stages_and_reasons():
 
     assert "<th>Gate</th>" not in dashboard
     assert "rejected candidate" not in dashboard
-    assert "২৪h win rate" not in dashboard
+    assert "24h win rate" not in dashboard
     assert "average_net_return_bps" in dashboard
     assert "Number(row.average_net_return_bps)/100" in dashboard
 
