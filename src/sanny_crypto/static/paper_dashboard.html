@@ -652,7 +652,7 @@ th{letter-spacing:.75px}
     <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Today's P&L</span><span class="metric-icon">◷</span></div><div class="metric-value" id="dailyPnl">—</div><div class="metric-foot" id="dailyReturn">Today's result · Japan time</div></article>
   </section>
 
-  <div class="section-head" id="activity"><div><h2>Trading activity</h2><p>Last Decision Details Details paper ledger-No records yet</p></div></div>
+  <div class="section-head" id="activity"><div><h2>Trading activity</h2><p>Last Decision Unknown paper ledger-No records yet</p></div></div>
   <section class="metric-grid">
     <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Open positions</span><span class="metric-icon">▣</span></div><div class="metric-value" id="openCount">—</div><div class="metric-foot" id="openNames">Details Open Positions</div></article>
     <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Total Paper Fills</span><span class="metric-icon">⇄</span></div><div class="metric-value" id="fillCount">—</div><div class="metric-foot" id="orderCount">Simulated BUY / SELL</div></article>
@@ -738,20 +738,20 @@ th{letter-spacing:.75px}
       <div class="info-box"><small>24-Hour Outcome</small><b id="shadow24hSummary">—</b></div>
     </div>
     <div class="subheading">Bot Why the Bot Skipped These Coins</div>
-    <div id="shadowStageSummary"><div class="empty">No records yet Details Details।</div></div>
-    <div id="shadowReasonSummary" class="decision-help">No records yet Details, No records yet No records yet Details।</div>
+    <div id="shadowStageSummary"><div class="empty">No results available yet.</div></div>
+    <div id="shadowReasonSummary" class="decision-help">No skip reasons have been recorded yet.</div>
     <div id="shadowTrades"><div class="empty">No later price outcomes are available yet.</div></div>
   </section>
 
-  <div class="section-head" id="guide"><div><h2>Dashboard Guide</h2><p>AI signal, Python check Details risk gate-No records yet</p></div></div>
+  <div class="section-head" id="guide"><div><h2>Dashboard Guide</h2><p>Plain-English explanations of AI signals, Python checks, and risk controls</p></div></div>
   <section class="panel rounded-2xl border-slate-700/70 shadow-terminal">
     <div class="explain-grid">
-      <div class="explain-item"><b>Details account value</b><span>Details Details cash + open coin-No records yet।</span></div>
-      <div class="explain-item"><b>Realized P&amp;L</b><span>Open Positions-Details SELL fill Details, Details Details ledger-No records yet Details/Details।</span></div>
-      <div class="explain-item"><b>Unrealized P&amp;L</b><span>Details Open Positions No records yet Details market price No records yet।</span></div>
-      <div class="explain-item"><b>No trade</b><span>Details market check Details, No records yet Details—Details Details order Details।</span></div>
-      <div class="explain-item"><b>AI assessment</b><span>AI-Details market context; Details Details trade No records yet।</span></div>
-      <div class="explain-item"><b>Python validation</b><span>Strategy, market data, news, risk Details execution condition-No records yet Details।</span></div>
+      <div class="explain-item"><b>Total account value</b><span>Available cash plus the current value of open positions.</span></div>
+      <div class="explain-item"><b>Realized P&amp;L</b><span>Profit or loss recorded in the ledger when a position is sold.</span></div>
+      <div class="explain-item"><b>Unrealized P&amp;L</b><span>Estimated change in value using the current market price, before selling an open position.</span></div>
+      <div class="explain-item"><b>No trade</b><span>The bot checked the market, but not all conditions passed, so it placed no order.</span></div>
+      <div class="explain-item"><b>AI assessment</b><span>AI market context; this is not permission to trade by itself.</span></div>
+      <div class="explain-item"><b>Python validation</b><span>Rule-based checks for strategy, market data, news, risk, and execution conditions.</span></div>
     </div>
     <div class="notice">Paper Trading only. Results are simulated and do not guarantee real-world returns. This dashboard is read-only and cannot place BUY or SELL orders.</div>
   </section>
@@ -776,11 +776,11 @@ const obj = value => value && typeof value === "object" && !Array.isArray(value)
 const arr = value => Array.isArray(value) ? value : [];
 const setText = (id,value) => { $(id).textContent = value == null ? "—" : String(value); };
 const colorValue = (id,displayValue,signValue=displayValue) => { const el=$(id); el.textContent=displayValue==null?"—":displayValue; el.classList.remove("positive","negative","warning-text"); const n=Number(signValue); if(Number.isFinite(n)&&n>0)el.classList.add("positive"); if(Number.isFinite(n)&&n<0)el.classList.add("negative"); };
-const stateText = state => ({filled:"Paper fill Details",no_trade:"Details Details · No trade",blocked:"Risk / safety gate-Details blocked",no_eligible_candidates:"Details pair Details Details",disabled:"Bot Details",already_processed:"Details process Details"}[state] || state || "Details");
+const stateText = state => ({filled:"Paper fill completed",no_trade:"Conditions not met · No trade",blocked:"Blocked by risk / safety gate",no_eligible_candidates:"No eligible pairs found",disabled:"Bot disabled",already_processed:"Already processed"}[state] || state || "Details");
 const stateClass = state => state==="filled"?"good":state==="no_trade"||state==="blocked"?"warn":state==="disabled"?"bad":"neutral";
-const trendText = value => ({uptrend:"Details",downtrend:"Details",range:"No records yet",mixed:"Details",unclear:"Details",bullish:"Details Details",bearish:"Details Details",neutral:"Details",positive:"Details",negative:"Details",moderate:"Details",low:"Details",high:"Details",extreme:"Details Details",unknown:"Details"}[value] || value || "Details Details");
+const trendText = value => ({uptrend:"Details",downtrend:"Details",range:"No records yet",mixed:"Details",unclear:"Details",bullish:"Unknown",bearish:"Unknown",neutral:"Details",positive:"Details",negative:"Details",moderate:"Details",low:"Details",high:"Details",extreme:"Unknown",unknown:"Details"}[value] || value || "Unknown");
 const providerText = model => {
-  if(!model)return "Provider name Details Details";
+  if(!model)return "Provider name unavailable";
   const s=String(model);
   if(s.startsWith("openrouter:"))return "OpenRouter · "+s.slice(11);
   if(s.startsWith("groq:"))return "Groq · "+s.slice(5);
@@ -789,18 +789,18 @@ const providerText = model => {
 };
 function explainReason(raw){
   const s=String(raw||"");
-  if(s.includes("gemini_market_context_not_suitable_for_long_spot"))return "AI-Details market analysis Details Details long/BUY entry-No records yet Details Details।";
-  if(s.includes("gemini_primary_analysis_failed"))return "Gemini Details/Details configured fallback provider Details valid analysis Details Details। Details Details trade No records yet।";
-  if(s.includes("market_snapshot_unavailable")||s.includes("insufficient_closed_candles"))return "Details coin-No records yet candle data Details Details।";
+  if(s.includes("gemini_market_context_not_suitable_for_long_spot"))return "AI-Details market analysis Unknown long/BUY entry-No results available yet.";
+  if(s.includes("gemini_primary_analysis_failed"))return "Gemini Details/Details configured fallback provider Details valid analysis Unknown। Unknown trade No records yet।";
+  if(s.includes("market_snapshot_unavailable")||s.includes("insufficient_closed_candles"))return "Details coin-No records yet candle data Unknown।";
   if(s.includes("market_snapshot_build_failed"))return "Market snapshot No records yet Details।";
-  if(s.includes("python_strategy_analysis_failed"))return "Python strategy analysis Details Details।";
-  if(s.includes("python_strategy_validation_failed"))return "AI review-Details Details Python-Details strategy rules Details Details।";
-  if(s.includes("scanner_returned_no_eligible"))return "Market scanner Details Details JPY spot pair Details Details।";
-  if(s.includes("ticker_missing"))return "Details pair-Details fresh ticker Details Details।";
+  if(s.includes("python_strategy_analysis_failed"))return "Python strategy analysis Unknown।";
+  if(s.includes("python_strategy_validation_failed"))return "AI review-Unknown Python-Details strategy rules Unknown।";
+  if(s.includes("scanner_returned_no_eligible"))return "Market scanner Unknown JPY spot pair Unknown।";
+  if(s.includes("ticker_missing"))return "Details pair-Details fresh ticker Unknown।";
   if(s.includes("news")||s.includes("regulatory")||s.includes("security_incident"))return "News safety filter No records yet Details news condition clear Details।";
-  if(s.includes("risk")||s.includes("exposure")||s.includes("cooldown")||s.includes("max_"))return "Portfolio risk limit Details safety rule order Details Details।";
-  if(s.includes("microstructure")||s.includes("order_book")||s.includes("slippage"))return "Order book, liquidity Details Details slippage-No records yet Details।";
-  return "Details data, strategy Details safety check trade Details Details।";
+  if(s.includes("risk")||s.includes("exposure")||s.includes("cooldown")||s.includes("max_"))return "Portfolio risk limit Details safety rule order Unknown।";
+  if(s.includes("microstructure")||s.includes("order_book")||s.includes("slippage"))return "Order book, liquidity Unknown slippage-No records yet Details।";
+  return "Details data, strategy Details safety check trade Unknown।";
 }
 async function request(path,options={}){
   const headers={...(options.headers||{})};
@@ -822,20 +822,20 @@ function updateRunNowControl(){
   if(!button)return;
   if(button.dataset.running==="true"){
     button.disabled=true;
-    button.textContent="⏳ Bot Details…";
+    button.textContent="⏳ Bot running…";
     return;
   }
   const remaining=Math.max(0,manualRunCooldownUntil-Date.now());
   if(!connected){
     button.disabled=true;
-    button.textContent="🔒 Login Details";
+    button.textContent="🔒 Login required";
     return;
   }
   if(remaining>0){
     const minutes=Math.ceil(remaining/60000);
     button.disabled=true;
-    button.textContent="⏱ No records yet "+minutes+"m Details";
-    setText("runNowNote","Server cooldown Details। "+minutes+" No records yet manual paper cycle Details Details।");
+    button.textContent="⏱ Available again in "+minutes+"m";
+    setText("runNowNote","Server cooldown active. You can run another manual paper cycle in "+minutes+" minutes.");
     return;
   }
   button.disabled=false;
@@ -849,12 +849,12 @@ function setAuthUI(loggedIn){
   $("logoutBtn").hidden=!loggedIn;
   $("connectBtn").textContent=passwordSetupRequired?"🔐 Set password":"🔐 Login";
   $("dashboardPassword").autocomplete=passwordSetupRequired?"new-password":"current-password";
-  setText("authState",loggedIn?"Details Details · Details Details":passwordSetupRequired?"Details password Details Details":"Details Details");
+  setText("authState",loggedIn?"Logged in · 7-day session":passwordSetupRequired?"Create a password":"Unknown");
   $("authNote").textContent=loggedIn
-    ?"Details browser-Details secure login session Details। Logout Details session Details Details।"
+    ?"A secure login session is active in this browser. Logging out will end the session."
     :passwordSetupRequired
-      ?"No records yet password (No records yet) Details Details। No records yet password Details।"
-      :"No records yet password Details Login Details। Secure browser session No records yet।";
+      ?"No records yet password (No records yet) Unknown। No records yet password Details।"
+      :"No records yet password Details Login required। Secure browser session No records yet।";
 }
 function setConnection(label,kind){
   const el=$("connectionPill");
@@ -867,12 +867,12 @@ function renderCycleInsight(activity,scheduler){
   const stateEl=$("cycleInsightState");
   if(!latest){
     headline.textContent="Waiting for the latest cycle";
-    $("cycleInsightCopy").textContent="Details Details saved auto-entry decision Details Details। Manual run Details Details scheduled scan No records yet No records yet।";
+    $("cycleInsightCopy").textContent="Unknown saved auto-entry decision Unknown। Manual run Unknown scheduled scan No records yet No records yet।";
     stateEl.className="tag blue";stateEl.textContent="Details audit Details";
     setText("cycleInsightTime","—");
     ["cycleEligible","cycleAIReviewed","cyclePythonChecked","cycleSelected","cyclePythonNote","cycleStrategy","cycleNextRun"].forEach(id=>setText(id,"—"));
     $("cycleStages").innerHTML=["Scanner","AI review","Python","Walk-forward","Paper execution"].map((name,i)=>'<span class="cycle-stage pending">'+(i+1)+" · "+name+"</span>").join("");
-    $("cycleTopReasons").innerHTML='<div class="empty">Details auto-entry cycle No records yet Details Details।</div>';
+    $("cycleTopReasons").innerHTML='<div class="empty">Details auto-entry cycle No results available yet.</div>';
     return;
   }
   const state=String(latest.state||"unknown");
@@ -886,16 +886,16 @@ function renderCycleInsight(activity,scheduler){
   const aiVeto=ai.length>0&&ai.every(x=>x?.abstain===true);
   const aiFailed=reasons.some(r=>String(r).includes("gemini_primary_analysis_failed"));
   const selected=latest.selected_pair||null;
-  const headlineText=state==="filled"?"Paper trade simulated Details":state==="blocked"?"Safety gate cycle Details Details":state==="no_trade"?"No valid entry in this cycle":state==="no_eligible_candidates"?"Scanner Details pair Details":stateText(state);
+  const headlineText=state==="filled"?"Paper trade simulated Details":state==="blocked"?"Safety gate cycle Unknown":state==="no_trade"?"No valid entry in this cycle":state==="no_eligible_candidates"?"Scanner Details pair Details":stateText(state);
   headline.textContent=headlineText;
   stateEl.className="tag "+(state==="filled"?"good":state==="blocked"?"bad":state==="no_trade"?"warn":"blue");
   stateEl.textContent=stateText(state);
   setText("cycleInsightTime",dateTime(latest.generated_at_ms));
-  const selectedText=selected?String(selected).toUpperCase():"Details Details";
+  const selectedText=selected?String(selected).toUpperCase():"Unknown";
   const selectionText=selected?(latest.selected_strategy||"Strategy pending"):"No candidate selected";
   $("cycleInsightCopy").textContent=state==="filled"
-    ? "Details cycle-Details "+selectedText+" pair-Details simulated paper execution Details। Details Account Details Orders section-Details Details।"
-    : "Bot "+eligible+"Details eligible pair Details, "+evaluated+"Pairs evaluated Details। "+(reasons.length?"Details Details rejection No records yet Details।":"Details audit-Details Details rejection reason Details Details।");
+    ? "Details cycle-Details "+selectedText+" pair-Details simulated paper execution Details। Details Account Details Orders section-Unknown।"
+    : "Bot "+eligible+"Details eligible pair Details, "+evaluated+"Pairs evaluated Details। "+(reasons.length?"Unknown rejection No records yet Details।":"Details audit-Unknown rejection reason Unknown।");
   setText("cycleEligible",eligible);
   setText("cycleAIReviewed",ai.length);
   setText("cyclePythonChecked",python.length);
@@ -919,21 +919,21 @@ function renderCycleInsight(activity,scheduler){
   const interval=Number(scheduler?.auto_entry_interval_seconds)||3600;
   const lastStarted=Number(scheduler?.last_auto_entry_started_at_ms||latest.generated_at_ms)||0;
   const next=lastStarted?dateTime(lastStarted+interval*1000):"—";
-  setText("cycleNextRun","Details Details scan Details: "+next+" · Manual run Details cadence No records yet Details।");
+  setText("cycleNextRun","Unknown scan Details: "+next+" · Manual run Details cadence No records yet Details।");
   const uniqueReasons=[...new Set(reasons.map(r=>cycleReasonText(r)))].filter(Boolean).slice(0,3);
   if(state==="filled"){
     $("cycleTopReasons").innerHTML='<div class="cycle-reason good">Paper execution Details। Details simulated fill—Details exchange order Details।</div>';
   }else if(uniqueReasons.length){
     $("cycleTopReasons").innerHTML=uniqueReasons.map((reason,i)=>'<div class="cycle-reason '+(i===0?"bad":"")+'">'+safe(reason)+'</div>').join("");
   }else if(state==="no_trade"){
-    $("cycleTopReasons").innerHTML='<div class="cycle-reason">No records yet audit reason Details Details। Coin-wise Decision Explorer-Details Details records Details।</div>';
+    $("cycleTopReasons").innerHTML='<div class="cycle-reason">No records yet audit reason Unknown। Coin-wise Decision Explorer-Unknown records Details।</div>';
   }else{
-    $("cycleTopReasons").innerHTML='<div class="cycle-reason">Details cycle-No records yet blocker Details Details।</div>';
+    $("cycleTopReasons").innerHTML='<div class="cycle-reason">Details cycle-No records yet blocker Unknown।</div>';
   }
 }
 function renderBot(scheduler,performance){
   if(!scheduler){
-    setText("botStatus","Scheduler Details Details");
+    setText("botStatus","Scheduler Unknown");
     setText("botHeadline","Bot status unavailable");
     setText("botDescription","Scheduler API No records yet Details।");
     return;
@@ -946,16 +946,16 @@ function renderBot(scheduler,performance){
   const elapsedLabel=elapsedSeconds==null?"—":elapsedSeconds<60?elapsedSeconds+" sec":Math.floor(elapsedSeconds/60)+"m "+(elapsedSeconds%60)+"s";
   const label=active?"Auto paper bot Details":scheduler.enabled?"Scheduler enabled · checking":"Scheduler Details";
   $("botStatus").className="status-pill "+(active?"good":scheduler.enabled?"warn":"bad");
-  setText("botStatus",active?"Details":scheduler.enabled?"Details Details":"Details");
+  setText("botStatus",active?"Details":scheduler.enabled?"Unknown":"Details");
   setText("botHeadline",label);
-  const description=isEntryRunning?"Details auto-entry cycle Details · "+elapsedLabel+". AI reviewed Details decision Details shadow record Details Details।":
-    state==="filled"?"Details cycle-Details paper order fill Details।":
-    state==="no_trade"?"Details cycle Details, Details entry-No records yet।":
-    state==="blocked"?"Details cycle risk/safety gate-No records yet।":
-    scheduler.last_auto_entry_error?"Details auto-entry cycle-Details error Details।":
-    "Scheduler position monitor Details; Details entry check Details interval Details Details।";
+  const description=isEntryRunning?"Auto-entry cycle running · "+elapsedLabel+". AI reviewed Details decision Details shadow record Unknown।":
+    state==="filled"?"The latest cycle filled a paper order.":
+    state==="no_trade"?"The latest cycle completed, but entry conditions were not met.":
+    state==="blocked"?"The latest cycle was blocked by a risk/safety gate.":
+    scheduler.last_auto_entry_error?"The latest auto-entry cycle encountered an error.":
+    "Position monitor is active; entry checks follow the configured interval.";
   setText("botDescription",description);
-  setText("cycleInterval",scheduler.auto_entry_enabled?Math.round((scheduler.auto_entry_interval_seconds||3600)/60)+" Details Details":"Details");
+  setText("cycleInterval",scheduler.auto_entry_enabled?Math.round((scheduler.auto_entry_interval_seconds||3600)/60)+" Unknown":"Details");
   setText("lastCycle",dateTime(scheduler.last_auto_entry_completed_at_ms));
   const lastEntryStarted=Number(scheduler.last_auto_entry_started_at_ms)||0;
   if(lastEntryStarted)manualRunCooldownUntil=Math.max(manualRunCooldownUntil,lastEntryStarted+120000);
@@ -969,7 +969,7 @@ function renderBot(scheduler,performance){
   }
   const lines=[
     ["Position scheduler",scheduler.enabled?"Details":"Details"],
-    ["Scheduler process",scheduler.running?"Details":"Details Details"],
+    ["Scheduler process",scheduler.running?"Details":"Unknown"],
     ["Auto entry",scheduler.auto_entry_enabled?"Details":"Details"],
     ["Entry check interval",scheduler.auto_entry_interval_seconds?Math.round(scheduler.auto_entry_interval_seconds/60)+" Details":"—"],
     ["Details auto-entry cycle",stateText(state)],
@@ -979,7 +979,7 @@ function renderBot(scheduler,performance){
     ["Lease status",scheduler.shared_lease_owner?"Worker lease held":"Free"]
   ];
   $("schedulerPanel").innerHTML=lines.map(([k,v])=>'<div class="validation-row"><span>'+safe(k)+'</span><b>'+safe(v)+'</b></div>').join("")+
-    (scheduler.last_auto_entry_error&&isEntryRunning?'<div class="decision-help">Details run recover Details Details; Details cycle Details।</div>':scheduler.last_auto_entry_error?'<div class="error">Details error: '+safe(scheduler.last_auto_entry_error)+'</div>':"")+
+    (scheduler.last_auto_entry_error&&isEntryRunning?'<div class="decision-help">Details run recover Unknown; Details cycle Details।</div>':scheduler.last_auto_entry_error?'<div class="error">Details error: '+safe(scheduler.last_auto_entry_error)+'</div>':"")+
     (scheduler.last_error?'<div class="error">Scheduler error: '+safe(scheduler.last_error)+'</div>':"");
 }
 function renderPerformance(perf,portfolio){
@@ -990,7 +990,7 @@ function renderPerformance(perf,portfolio){
     $("totalReturn").textContent="Performance API unavailable";
     setText("cash",yen(portfolio?.account?.cash_balance_jpy));
     setText("openCount",arr(portfolio?.open_positions).length);
-    setText("openNames",arr(portfolio?.open_positions).map(p=>p.pair).join(", ")||"Details Details open position Details");
+    setText("openNames",arr(portfolio?.open_positions).map(p=>p.pair).join(", ")||"No open positions");
     setText("fillCount",arr(portfolio?.recent_fills).length);
     setText("orderCount",arr(portfolio?.recent_orders).length+" orders");
     setText("heroPositions",arr(portfolio?.open_positions).length);
@@ -999,7 +999,7 @@ function renderPerformance(perf,portfolio){
   setText("equity",yen(perf.equity_jpy));
   setText("cash",yen(perf.cash_balance_jpy ?? portfolio?.account?.cash_balance_jpy));
   colorValue("totalPnl",yen(perf.total_pnl_jpy),perf.total_pnl_jpy);
-  setText("totalReturn",pct(perf.total_return_pct)+" · Details Details");
+  setText("totalReturn",pct(perf.total_return_pct)+" · Unknown");
   colorValue("dailyPnl",yen(perf.daily_pnl_jpy),perf.daily_pnl_jpy);
   setText("dailyReturn",pct(perf.daily_return_pct)+" · Details");
   colorValue("realizedPnl",yen(perf.realized_pnl_jpy),perf.realized_pnl_jpy);
@@ -1007,7 +1007,7 @@ function renderPerformance(perf,portfolio){
   setText("fees",yen(perf.total_fees_jpy));
   setText("profitFactor",perf.profit_factor==null?"—":fmt(perf.profit_factor));
   setText("openCount",perf.open_positions??portfolio?.open_positions?.length??0);
-  setText("openNames",arr(perf.active_positions).join(", ")||"Details Details open position Details");
+  setText("openNames",arr(perf.active_positions).join(", ")||"No open positions");
   setText("fillCount",perf.total_fills??0);
   setText("orderCount",(perf.total_orders??0)+" orders · BUY "+(perf.buy_orders??0)+" / SELL "+(perf.sell_orders??0));
   setText("winRate",pct(perf.win_rate_pct));
@@ -1025,13 +1025,13 @@ function renderStrategyAttribution(perf){
   const unknownPnl=Number(perf.unattributed_realized_pnl_jpy||0);
   const unknownOpen=arr(perf.unattributed_open_positions);
   if(!strategies.length&&!unknownExits&&!unknownOpen.length){
-    root.innerHTML='<div class="empty">Details Paper entries filled today Details। Strategy-wise P&amp;L No records yet paper trade Details।</div>';
+    root.innerHTML='<div class="empty">No paper entries have been filled yet. There are no completed paper trades for strategy-level P&amp;L.</div>';
     return;
   }
   const positionText=positions=>{
-    if(!positions.length)return '<span class="decision-caption">Details open lot Details</span>';
+    if(!positions.length)return '<span class="decision-caption">No open lots</span>';
     return positions.map(p=>{
-      const mark=p.marked_position_value_jpy==null?'Market mark Details':yen(p.marked_position_value_jpy);
+      const mark=p.marked_position_value_jpy==null?'Market mark unavailable':yen(p.marked_position_value_jpy);
       const unrealized=p.unrealized_pnl_jpy==null?'—':yen(p.unrealized_pnl_jpy);
       return '<div class="decision-caption"><b>'+safe(pairLabel(p.pair))+'</b> · qty '+safe(p.quantity)+
         ' · basis '+safe(yen(p.cost_basis_jpy))+' · value '+safe(mark)+' · unrealized '+safe(unrealized)+'</div>';
@@ -1053,7 +1053,7 @@ function renderStrategyAttribution(perf){
     (rows||'')+'</tbody></table></div>'+
     '<div class="decision-help">Unattributed realized exits: <b>'+unknownExits+'</b> · P&amp;L '+safe(yen(unknownPnl))+
     (unknownRows?'<div style="margin-top:6px">Unattributed open inventory:'+unknownRows+'</div>':'')+
-    '<br>Win rate Details profit factor Details originating strategy Details Details realized SELL allocations Details; Details sample Details edge No records yet।</div>';
+    '<br>Win rate and profit factor use realized SELL allocations with a known originating strategy. A small sample does not prove an edge.</div>';
 }
 function renderToday(analytics){
   const today=obj(analytics?.today);
@@ -1065,7 +1065,7 @@ function renderToday(analytics){
 }
 function renderPositions(portfolio){
   const positions=arr(portfolio?.open_positions);
-  if(!positions.length){$("positionsList").innerHTML='<div class="empty">Details Details coin open Details। Details valid entry No records yet Details।</div>';return}
+  if(!positions.length){$("positionsList").innerHTML='<div class="empty">No coins are currently open. Valid entries will appear here.</div>';return}
   $("positionsList").innerHTML=positions.map(p=>'<article class="position"><div class="position-top"><div class="pair">'+safe(p.pair)+'</div><span class="tag '+(p.controls_active?"good":"warn")+'">'+(p.controls_active?"Exit controls active":"Controls Details")+'</span></div><div class="position-grid">'+
   '<div class="pos-stat"><small>Quantity</small><b>'+safe(p.quantity)+'</b></div>'+
   '<div class="pos-stat"><small>Average entry</small><b>'+yen(p.average_entry_price)+'</b></div>'+
@@ -1076,7 +1076,7 @@ function renderPositions(portfolio){
 }
 function renderOrders(portfolio){
   const orders=arr(portfolio?.recent_orders);
-  if(!orders.length){$("ordersList").innerHTML='<div class="empty">Details Details paper order fill Details।</div>';return}
+  if(!orders.length){$("ordersList").innerHTML='<div class="empty">No paper orders have been filled yet.</div>';return}
   $("ordersList").innerHTML='<div class="table-wrap"><table><thead><tr><th>Details</th><th>Pair</th><th>Side</th><th>Filled qty</th><th>Avg price</th></tr></thead><tbody>'+
   orders.slice(0,8).map(o=>'<tr><td>'+safe(dateTime(o.created_at_ms))+'</td><td><b>'+safe(o.pair)+'</b></td><td><span class="tag '+(o.side==="buy"?"good":"blue")+'">'+safe(o.side?.toUpperCase())+'</span></td><td>'+safe(o.filled_quantity)+'</td><td>'+yen(o.average_fill_price)+'</td></tr>').join("")+
   '</tbody></table></div>';
@@ -1084,16 +1084,16 @@ function renderOrders(portfolio){
 
 function positionReasonText(reason){
   const labels={
-    no_exit_level_triggered:"Stop-loss Details take-profit level trigger Details; position HOLD Details Details",
-    stop_loss:"Details stop-loss level-Details Details",
-    trailing_stop:"Details trailing-stop level-Details Details",
-    take_profit:"Take-profit target touch Details",
-    take_profit_partial:"Take-profit target touch Details; Details Details partial SELL Details",
-    exit_already_processed:"Details exit Details process Details",
-    ticker_unavailable:"Position-Details current ticker Details Details",
-    ticker_stale_or_future_dated:"Ticker stale Details future-dated; Last Decision Details Details",
-    persisted_exit_controls_unavailable:"Position-Details persisted stop/target controls Details Details",
-    position_control_update_failed:"Position control update Details Details"
+    no_exit_level_triggered:"No stop-loss or take-profit level was triggered; the position remains on HOLD.",
+    stop_loss:"Price reached the stop-loss level.",
+    trailing_stop:"Price reached the trailing-stop level.",
+    take_profit:"Price reached the take-profit target.",
+    take_profit_partial:"The take-profit target was reached; a partial SELL was placed according to the rules.",
+    exit_already_processed:"This exit was already processed.",
+    ticker_unavailable:"No current ticker was available.",
+    ticker_stale_or_future_dated:"Ticker data was stale or future-dated; a safe decision could not be made.",
+    persisted_exit_controls_unavailable:"Saved stop/target controls were unavailable.",
+    position_control_update_failed:"Position control update failed"
   };
   return labels[String(reason||"")]||String(reason||"No records yet").replaceAll("_"," ");
 }
@@ -1145,10 +1145,10 @@ function renderPositionActivity(scheduler,portfolio){
   const latest=Number(last?.generated_at_ms)||0;
   setText("positionActivityCount",events.length+" events");
   setText("positionActivityNote",latest
-    ?"Open Positions-manager check: "+dateTime(latest)+" · "+(last.checked_positions??actions.length)+" positions checked · HOLD "+(last.holding_count??0)+" · exit "+(last.exited_count??0)+" · blocked "+(last.blocked_count??0)+". Details Details cycle-Details snapshot; Details historical HOLD log Details।"
-    :"Position-manager cycle-No records yet Details Details। Details BUY / SELL ledger fills No records yet Details।");
+    ?"Open Positions-manager check: "+dateTime(latest)+" · "+(last.checked_positions??actions.length)+" positions checked · HOLD "+(last.holding_count??0)+" · exit "+(last.exited_count??0)+" · blocked "+(last.blocked_count??0)+". Unknown cycle-Details snapshot; Details historical HOLD log Details।"
+    :"Position-manager cycle-No results available yet. Details BUY / SELL ledger fills No records yet Details।");
   if(!events.length){
-    root.innerHTML='<div class="empty">Details Open Positions-management Details paper fill event Details।</div>';
+    root.innerHTML='<div class="empty">No position-management or paper-fill events yet.</div>';
     return;
   }
   root.innerHTML=events.slice(0,20).map(event=>
@@ -1167,35 +1167,35 @@ function pairLabel(pair){
 function reasonCodeText(code){
   const s=String(code||"");
   const exact={
-    "1min_ema_alignment_not_bullish":"No records yet EMA trend bullish Details Details।",
-    "5min_ema_alignment_not_bullish":"No records yet EMA trend bullish Details Details।",
-    "15min_ema_alignment_not_bullish":"No records yet EMA trend bullish Details Details।",
-    "volume_below_confirmation":"Details signal No records yet trading volume Details Details।",
-    "rsi_outside_entry_range":"RSI Details entry range-No records yet Details।",
-    "scanner_universe_truncated_all_pairs_not_researched":"Exchange Details coin-No records yet Details Details। Details coin No records yet Details Details bot Details trade Details Details।",
-    "autonomous_paper_entry_disabled":"Auto paper entry Details Details।",
-    "gemini_primary_analyst_not_configured":"AI provider configure No records yet; Details Details coin Details Details।",
-    "no_pair_passed_gemini_and_python_analysis":"Details coin AI Details Python—No records yet Details।"
+    "1min_ema_alignment_not_bullish":"No records yet EMA trend bullish Unknown।",
+    "5min_ema_alignment_not_bullish":"No records yet EMA trend bullish Unknown।",
+    "15min_ema_alignment_not_bullish":"No records yet EMA trend bullish Unknown।",
+    "volume_below_confirmation":"Trading volume was insufficient to confirm the price signal.",
+    "rsi_outside_entry_range":"RSI was outside the configured entry range.",
+    "scanner_universe_truncated_all_pairs_not_researched":"Exchange Details coin-No results available yet. Details coin No records yet Unknown bot Details trade Unknown।",
+    "autonomous_paper_entry_disabled":"Automated paper entry is disabled.",
+    "gemini_primary_analyst_not_configured":"No AI provider is configured; coins cannot be analyzed.",
+    "no_pair_passed_gemini_and_python_analysis":"No coin passed both AI and Python analysis."
   };
   if(exact[s])return exact[s];
-  if(s.includes("ema")&&s.includes("not_bullish"))return "EMA trend-Details Details bullish Details Details ("+s.replaceAll("_"," ")+")।";
+  if(s.includes("ema")&&s.includes("not_bullish"))return "EMA trend-Unknown bullish Unknown ("+s.replaceAll("_"," ")+")।";
   if(s.includes("volume"))return "Trading volume strategy-Details confirmation No records yet।";
-  if(s.includes("rsi"))return "RSI indicator strategy-No records yet Details Details।";
+  if(s.includes("rsi"))return "RSI indicator strategy-No results available yet.";
   if(s.includes("bollinger"))return "Bollinger Band-Details price condition Details।";
   if(s.includes("news"))return "News safety filter clear signal Details।";
-  if(s.includes("candle")||s.includes("history")||s.includes("data"))return "Details market candle/data Details Details fresh Details Details।";
-  if(s.includes("volatility"))return "Price volatility strategy-No records yet Details Details।";
-  if(s.includes("liquidity")||s.includes("order_book")||s.includes("slippage"))return "Order-book liquidity Details Details slippage-No records yet Details।";
+  if(s.includes("candle")||s.includes("history")||s.includes("data"))return "Required market candle/data was insufficient or stale.";
+  if(s.includes("volatility"))return "Price volatility strategy-No results available yet.";
+  if(s.includes("liquidity")||s.includes("order_book")||s.includes("slippage"))return "Order-book liquidity or slippage conditions were not acceptable.";
   return s.replaceAll("_"," ");
 }
 function cycleReasonText(raw){
   const s=String(raw||"");
   const cap=s.match(/eligible_universe_exceeds_research_capacity:(\d+):(\d+)/);
-  if(cap)return "Details cycle-Details "+cap[1]+"Details coin scanner-Details eligible Details, No records yet research limit Details "+cap[2]+"Details। Bot Details coin Details Details trade Details Details cycle Details। No records yet cycle-Details Details; Details config No records yet।";
+  if(cap)return "Details cycle-Details "+cap[1]+"Details coin scanner-Details eligible Details, No records yet research limit Details "+cap[2]+"Details। Bot disabled coin Unknown trade Unknown cycle Details। No records yet cycle-Unknown; Details config No records yet।";
   if(s.includes("scanner_universe_truncated_all_pairs_not_researched"))return reasonCodeText(s);
-  if(s.includes("gemini_primary_analysis_failed"))return "AI provider Details valid response Details Details। Fallback-Details configured AI No records yet safety rule Details Python Details order execution Details Details।";
+  if(s.includes("gemini_primary_analysis_failed"))return "AI provider Details valid response Unknown। Fallback-Details configured AI No records yet safety rule Details Python Details order execution Unknown।";
   if(s.includes("gemini_primary_analyst_not_configured"))return reasonCodeText(s);
-  if(s.includes("python_strategy_analysis_failed"))return "Python strategy engine-Details error Details। Details technical log-Details Details error class Details Details; Details Details coin-Details trade Details Details।";
+  if(s.includes("python_strategy_analysis_failed"))return "Python strategy engine-Details error Details। Details technical log-Unknown error class Unknown; Unknown coin-Details trade Unknown।";
   if(s.includes("no_pair_passed_gemini_and_python_analysis"))return reasonCodeText(s);
   return reasonCodeText(s);
 }
@@ -1227,14 +1227,14 @@ function pairDecisionReason(reason,ai,py){
     if(ai?.volatility_risk)signals.push("volatility risk "+trendText(ai.volatility_risk));
     if(ai?.liquidity_risk&&ai.liquidity_risk!=="low")signals.push("liquidity risk "+trendText(ai.liquidity_risk));
     if(ai?.news_risk&&ai.news_risk!=="low")signals.push("news risk "+trendText(ai.news_risk));
-    const detail=signals.length?"AI market review-Details "+signals.join(", ")+" Details Details।":"AI market review / order-book safety gate pass Details।";
-    return detail+" Details bot long-only spot entry Details; Details BUY-No records yet Details signal Details Details Python stage-No records yet।";
+    const detail=signals.length?"AI market review: "+signals.join(", ")+" Unknown।":"AI market review / order-book safety gate pass Details।";
+    return detail+" Details bot long-only spot entry Details; Details BUY-No records yet Details signal Unknown Python stage-No records yet।";
   }
   if(s.includes("python_strategy_validation_failed")){
     const checks=arr(py?.rejection_reasons);
-    return checks.length?"AI review-Details Details Python Details indicator Details strategy rules No records yet coin-Details reject Details। Details: "+checks.map(reasonCodeText).join(" "):"AI reviewed Details Python-Details independent strategy check pass Details।";
+    return checks.length?"Python checked its indicators and strategy rules and rejected this coin. Reason: "+checks.map(reasonCodeText).join(" "):"AI reviewed Details Python-Details independent strategy check pass Details।";
   }
-  if(s.includes("python_strategy_analysis_failed"))return "AI review-Details Details Python strategy analysis Details error Details। Error class: "+(py?.error_type||"Details Details")+"।";
+  if(s.includes("python_strategy_analysis_failed"))return "AI review-Unknown Python strategy analysis encountered an error. Error class: "+(py?.error_type||"Unknown")+"।";
   return cycleReasonText(s);
 }
 function stageRow(number,title,status,description,kind="neutral"){
@@ -1242,14 +1242,14 @@ function stageRow(number,title,status,description,kind="neutral"){
 }
 function bulletItems(items){
   const list=arr(items).filter(x=>x!=null&&String(x).trim()).slice(0,5);
-  return list.length?'<ul class="evidence-list">'+list.map(x=>'<li>'+safe(x)+'</li>').join("")+'</ul>':'<p>Details Details audit-No records yet।</p>';
+  return list.length?'<ul class="evidence-list">'+list.map(x=>'<li>'+safe(x)+'</li>').join("")+'</ul>':'<p>Unknown audit-No records yet।</p>';
 }
 function auditCoverageNote(d){
   const eligible=Number(d.scanner_eligible_pairs)||0;
   const evaluated=Number(d.pairs_evaluated)||0;
   const missing=Math.max(0,eligible-evaluated);
   if(!missing)return "";
-  return '<div class="reason-detail">Details cycle-Details '+safe(eligible)+'Details eligible pair-Details Details '+safe(evaluated)+'Details pair-Details AI reviewed Details। Details '+safe(missing)+'Details pair AI Details Details। Details coin-wise Details Details data Details ticker blocker Details Details, No records yet Details Details।</div>';
+  return '<div class="reason-detail">Details cycle-Details '+safe(eligible)+'Details eligible pair-Unknown '+safe(evaluated)+'Details pair-Details AI reviewed Details। Details '+safe(missing)+'Details pair AI Unknown। Details coin-wise Unknown data Details ticker blocker Unknown, No results available yet.</div>';
 }
 function renderPairDecision(d,pair,ai,py,reasons,index){
   const aiBlock=reasons.some(r=>String(r).includes("gemini_market_context_not_suitable_for_long_spot"));
@@ -1265,7 +1265,7 @@ function renderPairDecision(d,pair,ai,py,reasons,index){
   else if(passedPython&&selected){headline="Python + Walk-forward selected";kind="good"}
   else if(passedPython){headline="Python pass · Details candidate Details";kind="blue"}
   else if(pythonFailed){headline="Python strategy reject";kind="warn"}
-  else if(aiBlock){headline="AI / market safety gate-Details Details";kind="warn"}
+  else if(aiBlock){headline="AI / market safety gate-Unknown";kind="warn"}
   else if(dataBlock){headline="Market data pending · AI reviewed";kind="warn"}
   else if(ai){headline="AI reviewed";kind="neutral"}
   else{headline="Details coin-level evidence Details";kind="neutral"}
@@ -1282,40 +1282,40 @@ function renderPairDecision(d,pair,ai,py,reasons,index){
       " · round-trip cost "+fmt(riskSummary.estimated_round_trip_cost_bps)+" bps.");
   }
   if(py?.state==="rejected")why.push(...arr(py.rejection_reasons).map(reasonCodeText));
-  if(py?.state==="error")why.push("Python error type: "+(py.error_type||"Details Details"));
+  if(py?.state==="error")why.push("Python error type: "+(py.error_type||"Unknown"));
   if(filled)why.unshift("Details coin-No records yet selection Details execution gate Details paper ledger-Details simulated BUY fill Details। Details real exchange order Details।");
-  else if(passedPython&&!selected&&d.selection_status)why.unshift("Details coin Python strategy check Details Details, Details walk-forward comparison-No records yet coin/strategy No records yet selector no-trade Details।");
-  else if(executionBlocked)why.unshift("AI Details strategy selection-Details Details execution stage-Details Details fresh-data, microstructure Details portfolio-risk gate trade Details Details। No records yet Details।");
-  if(!why.length&&ai&&!py)why.push("AI market review Details Details, Details Python validation record Details। Details Details Python stage-No records yet; exact stop condition audit-Details Details।");
-  if(!why.length)why.push("Details coin-No records yet rejection reason audit-No records yet। Details Details status-Details Details evidence।");
-  const scannerDesc="Details cycle-Details scanner-Details "+(d.scanner_eligible_pairs??0)+"Details eligible JPY pair Details; "+(d.pairs_evaluated??0)+"Details pair-Details AI analysis Details Details।";
+  else if(passedPython&&!selected&&d.selection_status)why.unshift("Details coin Python strategy check Unknown, Details walk-forward comparison-No records yet coin/strategy No records yet selector no-trade Details।");
+  else if(executionBlocked)why.unshift("AI Details strategy selection-Unknown execution stage-Unknown fresh-data, microstructure Details portfolio-risk gate trade Unknown। No records yet Details।");
+  if(!why.length&&ai&&!py)why.push("AI market review Unknown, Details Python validation record Details। Unknown Python stage-No records yet; exact stop condition audit-Unknown।");
+  if(!why.length)why.push("Details coin-No records yet rejection reason audit-No records yet। Unknown status-Unknown evidence।");
+  const scannerDesc="Details cycle-Details scanner-Details "+(d.scanner_eligible_pairs??0)+"Details eligible JPY pair Details; "+(d.pairs_evaluated??0)+"Details pair-Details AI analysis Unknown।";
   const aiDesc=aiBlock?pairDecisionReason(reasons.find(r=>String(r).includes("gemini_market_context_not_suitable_for_long_spot")),ai,py):
-    dataBlock?"Details closed-candle history Details fresh ticker Details Details। Details Details cycle-Details AI analysis Details Details।": 
-    ai?"AI market snapshot review Details। Bias, trend, momentum Details risk level No records yet.": "Details coin-Details AI assessment record Details Details।";
+    dataBlock?"Details closed-candle history Details fresh ticker Unknown। Unknown cycle-Details AI analysis Unknown।": 
+    ai?"AI market snapshot review Details। Bias, trend, momentum Details risk level No records yet.": "Details coin-Details AI assessment record Unknown।";
   const pyDesc=py?.state==="passed"?"Python rules pass Details। Passing strategies: "+arr(py.passing_strategies).join(", "):
     py?.state==="rejected"?"Python validation reject Details। "+arr(py.rejection_reasons).map(reasonCodeText).join(" "):
     py?.state==="error"?"Python analysis error: "+(py.error_type||"unknown"):
-    aiBlock?"AI / market gate pass Details Details Python validation Details Details.":
-    dataBlock?"Market-data readiness gate pass Details Details AI Details Python validation Details Details.":"Python validation-Details evidence Details।";
-  const wfDesc=passedPython?(selected?"Details coin walk-forward selector-Details chosen pair। Strategy: "+(d.selected_strategy||"Details Details"):
-    "Python pass Details Details cycle-Details final selection Details coin Details Details। Selector status: "+(d.selection_status||"Details Details")):
-    "Python-approved candidate No records yet coin-Details Details walk-forward selection Details।";
-  const exDesc=filled?"Paper ledger-Details simulated fill Details। Order ID: "+(obj(d.execution_summary_json).paper_order_id||"audit-Details Details"):
-    selected&&executionBlocked?"Coin selected Details, Details downstream execution gate trade Details Details।":
+    aiBlock?"AI / market gate pass Unknown Python validation Unknown.":
+    dataBlock?"Market-data readiness gate pass Unknown AI Details Python validation Unknown.":"Python validation-Details evidence Details।";
+  const wfDesc=passedPython?(selected?"Details coin walk-forward selector-Details chosen pair। Strategy: "+(d.selected_strategy||"Unknown"):
+    "Python pass Unknown cycle-Details final selection Details coin Unknown। Selector status: "+(d.selection_status||"Unknown")):
+    "Python-approved candidate No records yet coin-Unknown walk-forward selection Details।";
+  const exDesc=filled?"Paper ledger-Details simulated fill Details। Order ID: "+(obj(d.execution_summary_json).paper_order_id||"audit-Unknown"):
+    selected&&executionBlocked?"Coin selected Details, Details downstream execution gate trade Unknown।":
     "Details coin-No records yet paper BUY fill record Details।";
   const signals=ai?[["Bias",trendText(ai.market_bias)],["Trend",trendText(ai.trend_state)],["Momentum",trendText(ai.momentum_state)],["Volatility",trendText(ai.volatility_risk)],["Liquidity",trendText(ai.liquidity_risk)],["News risk",trendText(ai.news_risk)]]:[];
-  const aiEvidence=ai?'<div class="chips">'+signals.map(([k,v])=>'<span class="chip">'+safe(k)+': '+safe(v)+'</span>').join("")+'</div><p>'+safe(ai.thesis||"AI thesis Details Details.")+'</p><div class="subheading">AI No records yet Details?</div>'+bulletItems(ai.observations)+'<div class="subheading">Risk flags</div>'+bulletItems(ai.risk_flags)+'<div class="subheading">Data gaps</div>'+bulletItems(ai.data_gaps):'<p>Details coin-Details Details AI assessment Details Details।</p>';
-  const pyEvidence=py?'<div class="validation-row"><span>Python state</span><b>'+safe(py.state)+'</b></div><div class="validation-row"><span>News guard</span><b>'+safe(py.news_guard_state||"Details Details")+'</b></div><div class="validation-row"><span>Passing strategies</span><b>'+safe(arr(py.passing_strategies).join(", ")||"Details strategy pass Details")+'</b></div><div class="subheading">Python rejection checks</div>'+bulletItems(arr(py.rejection_reasons).map(reasonCodeText)):'<p>Python validation Details। AI Details market-data safety gate-No records yet Details।</p>';
+  const aiEvidence=ai?'<div class="chips">'+signals.map(([k,v])=>'<span class="chip">'+safe(k)+': '+safe(v)+'</span>').join("")+'</div><p>'+safe(ai.thesis||"No AI thesis available.")+'</p><div class="subheading">AI observations</div>'+bulletItems(ai.observations)+'<div class="subheading">Risk flags</div>'+bulletItems(ai.risk_flags)+'<div class="subheading">Data gaps</div>'+bulletItems(ai.data_gaps):'<p>Details coin-Unknown AI assessment Unknown।</p>';
+  const pyEvidence=py?'<div class="validation-row"><span>Python state</span><b>'+safe(py.state)+'</b></div><div class="validation-row"><span>News guard</span><b>'+safe(py.news_guard_state||"Unknown")+'</b></div><div class="validation-row"><span>Passing strategies</span><b>'+safe(arr(py.passing_strategies).join(", ")||"Details strategy pass Details")+'</b></div><div class="subheading">Python rejection checks</div>'+bulletItems(arr(py.rejection_reasons).map(reasonCodeText)):'<p>Python validation Details। AI Details market-data safety gate-No records yet Details।</p>';
   const technical={audit_id:d.audit_id,pair,cycle_state:d.state,selection_status:d.selection_status,selected_pair:d.selected_pair,selected_strategy:d.selected_strategy,ai_assessment:ai,python_validation:py,execution_summary:executionSummary,risk_summary:riskSummary,pair_rejection_codes:reasons,cycle_rejection_codes:arr(d.rejection_reasons_json)};
-  return '<details class="decision" data-kind="pair" data-pair="'+safe(pair)+'"><summary><span class="tag '+kind+'">'+safe(headline)+'</span><div class="decision-main"><div class="decision-title">'+safe(pairLabel(pair))+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(ai?.model_used?providerText(ai.model_used):"AI model info Details")+'</div></div><span class="decision-time tag blue">'+safe(d.selected_strategy||"No strategy")+'</span></summary><div class="decision-content"><div class="cycle-context">Cycle context: '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated · Audit '+safe(String(d.audit_id||"").slice(0,8))+'</div>'+auditCoverageNote(d)+'<div class="subheading">Details Last Decision?</div>'+why.map((r,i)=>'<div class="reason-detail '+(filled?"good":"")+'">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Market scanner","Eligible",scannerDesc,"good")+stageRow("2","AI market review",dataBlock?"Data gate":aiBlock?"No records yet":ai?"Reviewed":"Details Details",aiDesc,dataBlock||aiBlock?"warn":ai?"good":"neutral")+stageRow("3","Python strategy",py?.state==="passed"?"Passed":py?.state==="rejected"?"Rejected":py?.state==="error"?"Error":"Details Details",pyDesc,py?.state==="passed"?"good":pythonFailed?"warn":"neutral")+stageRow("4","Walk-forward selected",passedPython?(selected?"Selected":"Not selected"):"Details Details",wfDesc,selected?"good":"neutral")+stageRow("5","Paper execution",filled?"Simulated fill":executionBlocked?"Blocked":"Details order Details",exDesc,filled?"good":executionBlocked?"warn":"neutral")+'</div><div class="decision-evidence"><div class="evidence-box"><h4>AI analysis evidence</h4>'+aiEvidence+'</div><div class="evidence-box"><h4>Independent Python check</h4>'+pyEvidence+'</div></div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
+  return '<details class="decision" data-kind="pair" data-pair="'+safe(pair)+'"><summary><span class="tag '+kind+'">'+safe(headline)+'</span><div class="decision-main"><div class="decision-title">'+safe(pairLabel(pair))+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(ai?.model_used?providerText(ai.model_used):"AI model info Details")+'</div></div><span class="decision-time tag blue">'+safe(d.selected_strategy||"No strategy")+'</span></summary><div class="decision-content"><div class="cycle-context">Cycle context: '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated · Audit '+safe(String(d.audit_id||"").slice(0,8))+'</div>'+auditCoverageNote(d)+'<div class="subheading">Details Last Decision?</div>'+why.map((r,i)=>'<div class="reason-detail '+(filled?"good":"")+'">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Market scanner","Eligible",scannerDesc,"good")+stageRow("2","AI market review",dataBlock?"Data gate":aiBlock?"No records yet":ai?"Reviewed":"Unknown",aiDesc,dataBlock||aiBlock?"warn":ai?"good":"neutral")+stageRow("3","Python strategy",py?.state==="passed"?"Passed":py?.state==="rejected"?"Rejected":py?.state==="error"?"Error":"Unknown",pyDesc,py?.state==="passed"?"good":pythonFailed?"warn":"neutral")+stageRow("4","Walk-forward selected",passedPython?(selected?"Selected":"Not selected"):"Unknown",wfDesc,selected?"good":"neutral")+stageRow("5","Paper execution",filled?"Simulated fill":executionBlocked?"Blocked":"Details order Details",exDesc,filled?"good":executionBlocked?"warn":"neutral")+'</div><div class="decision-evidence"><div class="evidence-box"><h4>AI analysis evidence</h4>'+aiEvidence+'</div><div class="evidence-box"><h4>Independent Python check</h4>'+pyEvidence+'</div></div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
 }
 function renderCycleDecision(d,index){
   const reasons=arr(d.rejection_reasons_json);
   const isCapacity=reasons.some(r=>String(r).includes("eligible_universe_exceeds_research_capacity"));
-  const title=isCapacity?"Details cycle-Details coin comparison Details Details":d.pairs_evaluated===0?"Details coin evaluate Details":"Cycle-level decision";
+  const title=isCapacity?"Details cycle-Details coin comparison Unknown":d.pairs_evaluated===0?"Details coin evaluate Details":"Cycle-level decision";
   const reasonText=reasons.map(cycleReasonText);
   const technical={audit_id:d.audit_id,cycle_state:d.state,scanner_eligible_pairs:d.scanner_eligible_pairs,pairs_evaluated:d.pairs_evaluated,rejection_codes:reasons};
-  return '<details class="decision" data-kind="cycle"><summary><span class="tag warn">'+safe(stateText(d.state))+'</span><div class="decision-main"><div class="decision-title">'+safe(title)+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated</div></div><span class="decision-time tag blue">Cycle</span></summary><div class="decision-content"><div class="subheading">Details Details coin Details Details?</div>'+reasonText.map(r=>'<div class="reason-detail">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Scanner",d.scanner_eligible_pairs?"Eligible pairs found":"No eligible pair","Eligible pair: "+(d.scanner_eligible_pairs??0),"neutral")+stageRow("2","AI analysis",d.pairs_evaluated?"Details Details":"Details Details","AI review-Details Details pair: "+(d.pairs_evaluated??0),"neutral")+stageRow("3","Python / execution",d.state==="filled"?"No records yet":"Details Details","No records yet No records yet Python, selection Details paper order Details Details।","neutral")+'</div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
+  return '<details class="decision" data-kind="cycle"><summary><span class="tag warn">'+safe(stateText(d.state))+'</span><div class="decision-main"><div class="decision-title">'+safe(title)+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated</div></div><span class="decision-time tag blue">Cycle</span></summary><div class="decision-content"><div class="subheading">Unknown coin Unknown?</div>'+reasonText.map(r=>'<div class="reason-detail">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Scanner",d.scanner_eligible_pairs?"Eligible pairs found":"No eligible pair","Eligible pair: "+(d.scanner_eligible_pairs??0),"neutral")+stageRow("2","AI analysis",d.pairs_evaluated?"Unknown":"Unknown","AI review-Unknown pair: "+(d.pairs_evaluated??0),"neutral")+stageRow("3","Python / execution",d.state==="filled"?"No records yet":"Unknown","No records yet No records yet Python, selection Details paper order Unknown।","neutral")+'</div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
 }
 function buildDecisionRecords(rows){
   const records=[];
@@ -1357,9 +1357,9 @@ function renderDecisionExplorer(){
   });
   filtered.sort((a,b)=>sort==="oldest"?a.timestamp-b.timestamp:b.timestamp-a.timestamp);
   setText("decisionTotal",decisionAuditRows.length+" cycles · "+decisionRecords.filter(r=>r.type==="pair").length+" coin records");
-  setText("decisionMatchCount",filtered.length+" Details Details");
+  setText("decisionMatchCount",filtered.length+" Unknown");
   if(!filtered.length){
-    $("activityList").innerHTML='<div class="decision-empty">Details filter-Details Details decision Details Details। Search Details filter No records yet।</div>';
+    $("activityList").innerHTML='<div class="decision-empty">Details filter-Unknown decision Unknown। Search Details filter No records yet।</div>';
     return;
   }
   $("activityList").innerHTML=filtered.map((r,i)=>r.type==="pair"?renderPairDecision(r.d,r.pair,r.ai,r.py,r.reasons,i):renderCycleDecision(r.d,i)).join("");
@@ -1379,16 +1379,16 @@ function shadowHorizonSummary(stats){
   if(!resolved)return "No records yet Details";
   const win=row.win_rate_pct==null?"—":fmt(row.win_rate_pct)+"%";
   const avg=row.average_net_return_bps==null?"—":fmt(Number(row.average_net_return_bps)/100)+"%";
-  return resolved+"Details Details · Details Details "+win+" · Details Details "+avg;
+  return resolved+"Logged in · 7-day session "+win+" · Unknown "+avg;
 }
 function renderShadowAnalytics(analytics){
   const all=obj(analytics?.all_time);
   const stages=arr(all.by_stage);
   const reasons=obj(analytics?.reason_sample);
   if(!stages.length){
-    $("shadowStageSummary").innerHTML='<div class="empty">No records yet No records yet No records yet Details Details।</div>';
+    $("shadowStageSummary").innerHTML='<div class="empty">No records yet No records yet No results available yet.</div>';
   }else{
-    $("shadowStageSummary").innerHTML='<div class="table-wrap"><table><thead><tr><th>No records yet</th><th>Details Details</th><th>No records yet Details</th><th>No records yet Details</th><th>No records yet Details</th></tr></thead><tbody>'+
+    $("shadowStageSummary").innerHTML='<div class="table-wrap"><table><thead><tr><th>No records yet</th><th>Unknown</th><th>No records yet Details</th><th>No records yet Details</th><th>No records yet Details</th></tr></thead><tbody>'+
       stages.map(stage=>{
         const h1=obj(obj(stage.horizons)["1h"]);
         const h4=obj(obj(stage.horizons)["4h"]);
@@ -1401,21 +1401,21 @@ function renderShadowAnalytics(analytics){
   }
   const sampleSize=Number(reasons.sampled_candidates)||0;
   const total=Number(reasons.total_candidates)||0;
-  const coverage=reasons.complete?"No records yet Details":total+"Details Details "+sampleSize+"No records yet Details";
+  const coverage=reasons.complete?"No records yet Details":total+"Unknown "+sampleSize+"No records yet Details";
   const topReasons=arr(reasons.top_reasons).slice(0,5);
   const reasonHtml=topReasons.length
     ?'<div class="subheading">No records yet? ('+safe(coverage)+')</div>'+topReasons.map(r=>
       '<div class="validation-row"><span>'+safe(shadowStageText(r.blocked_stage))+'<div class="decision-caption">'+safe(shadowReasonText(r.reason))+'</div></span><b>'+safe(r.count)+'Details</b></div>'
     ).join("")
-    :'No records yet No records yet Details Details।';
-  $("shadowReasonSummary").innerHTML='Details Details '+safe(all.total_candidates??0)+'No records yet No records yet। Details Details '+safe(all.fully_resolved_candidates??0)+'Details Details, No records yet No records yet Details Details। No records yet Details Details: '+safe(obj(analytics?.last_7d).total_candidates??0)+'Details। '+reasonHtml;
+    :'No records yet No results available yet.';
+  $("shadowReasonSummary").innerHTML='Unknown '+safe(all.total_candidates??0)+'No records yet No records yet। Unknown '+safe(all.fully_resolved_candidates??0)+'Unknown, No records yet No results available yet. No records yet Unknown: '+safe(obj(analytics?.last_7d).total_candidates??0)+'Details। '+reasonHtml;
 }
 function shadowReasonText(raw){
   const code=String(raw||"");
   if(code.includes("market_snapshot_unavailable"))return "There is not enough historical price data for this coin.";
-  if(code.includes("market_snapshot_build_failed"))return "No records yet No records yet Details Details।";
+  if(code.includes("market_snapshot_build_failed"))return "No records yet No results available yet.";
   if(code.includes("gemini_market_context_not_suitable_for_long_spot"))return "The AI did not find favorable market conditions for a purchase.";
-  if(code.includes("gemini_primary_analysis_failed"))return "AI No records yet Details Details, Details Bot Details।";
+  if(code.includes("gemini_primary_analysis_failed"))return "AI No records yet Unknown, Details Bot disabled।";
   if(code.includes("scanner_returned_no_eligible"))return "Bot No records yet Details।";
   if(code.includes("ticker_missing"))return "No records yet No records yet Details।";
   if(code.includes("news")||code.includes("security_incident")||code.includes("regulatory"))return "No records yet No records yet Details।";
@@ -1437,22 +1437,22 @@ function renderShadowTrades(data){
   const analytics=obj(data?.analytics);
   const all=obj(analytics.all_time);
   const horizons=obj(all.horizons);
-  setText("shadowTotal",(all.total_candidates??summary.total??items.length)+"Details Details");
-  setText("shadowResolved",(summary.resolved_24h??0)+"Details Details");
+  setText("shadowTotal",(all.total_candidates??summary.total??items.length)+"Unknown");
+  setText("shadowResolved",(summary.resolved_24h??0)+"Unknown");
   setText("shadowPositive",(summary.profitable_24h??0)+"No records yet Details"+(summary.win_rate_24h_pct==null?"":" · No records yet "+fmt(summary.win_rate_24h_pct)+"%"));
-  setText("shadowTracking",(all.tracking_candidates??summary.tracking??0)+"Details Details");
+  setText("shadowTracking",(all.tracking_candidates??summary.tracking??0)+"Unknown");
   setText("shadow1hSummary",shadowHorizonSummary(horizons["1h"]));
   setText("shadow4hSummary",shadowHorizonSummary(horizons["4h"]));
   setText("shadow24hSummary",shadowHorizonSummary(horizons["24h"]));
   renderShadowAnalytics(analytics);
   if(!items.length){
-    $("shadowTrades").innerHTML='<div class="empty">No records yet No records yet Details Details। No records yet No records yet Details, No records yet No records yet No records yet। Details Bot cycle No records yet Details Details।</div>';
+    $("shadowTrades").innerHTML='<div class="empty">No records yet No results available yet. No records yet No records yet Details, No records yet No records yet No records yet। Details Bot cycle No results available yet.</div>';
     return;
   }
   $("shadowTrades").innerHTML='<div class="table-wrap"><table><thead><tr><th>Details</th><th>No records yet</th><th>No records yet</th><th>No records yet</th><th>No records yet</th><th>No records yet</th></tr></thead><tbody>'+
     items.map(item=>{
       const reasons=arr(item.rejection_reasons_json).slice(0,2).map(shadowReasonText).join(" ");
-      return '<tr><td><b>'+safe(item.pair)+'</b><div class="decision-caption">'+safe(item.strategy||"Details Details")+'</div></td>'+
+      return '<tr><td><b>'+safe(item.pair)+'</b><div class="decision-caption">'+safe(item.strategy||"Unknown")+'</div></td>'+
         '<td>'+safe(shadowStageText(item.blocked_stage))+'<div class="decision-caption">'+safe(reasons||"No records yet")+'</div></td>'+
         '<td>'+safe(yen(item.entry_price_jpy))+'<div class="decision-caption">Bot-Last DecisionNo records yet</div></td>'+
         '<td>'+safe(shadowHorizonText(item,"1h"))+'</td><td>'+safe(shadowHorizonText(item,"4h"))+'</td><td>'+safe(shadowHorizonText(item,"24h"))+'</td></tr>';
@@ -1483,17 +1483,17 @@ async function waitForManualAutoEntryCycle(previousStartedAt){
       throw new Error("Server request Details, No records yet scheduler job claim Details। Scheduler/System tab-Details lease Details error Details।");
     }
     setText("runNowNote",observedStartedAt
-      ? "Paper cycle Details · "+elapsed+" sec · coin-wise audit Details Details dashboard Details refresh Details।"
-      : "Server scheduler lease Details Details · "+elapsed+" sec");
+      ? "Paper cycle Details · "+elapsed+" sec · coin-wise audit Unknown dashboard Details refresh Details।"
+      : "Server scheduler lease Unknown · "+elapsed+" sec");
   }
-  throw new Error("Details Details cycle completion Details Details। Scheduler/System tab-Details job state Details error Details Details।");
+  throw new Error("Unknown cycle completion Unknown। Scheduler/System tab-Details job state Details error Unknown।");
 }
 async function runAutoEntryNow(){
   if(!connected)return;
   const button=$("runNowBtn");
   button.dataset.running="true";
   updateRunNowControl();
-  setText("runNowNote","Details Paper cycle Details Details। Risk Details strategy gate Details Details।");
+  setText("runNowNote","Details Paper cycle Unknown। Risk Details strategy gate Unknown।");
   try{
     const before=await request("scheduler");
     const previousStartedAt=Number(before.last_auto_entry_started_at_ms)||0;
@@ -1501,8 +1501,8 @@ async function runAutoEntryNow(){
     setText("runNowNote","Cycle request accepted · scheduler job claim Details completion-No records yet Details।");
     const completed=await waitForManualAutoEntryCycle(previousStartedAt);
     const state=completed.last_auto_entry_state||"unknown";
-    const label=state==="filled"?"Paper BUY fill Details":state==="no_trade"?"Cycle Details · Details trade Details":state==="blocked"?"Safety gate trade Details Details":state==="error"?"Cycle error Details":"Cycle Details";
-    setText("runNowNote",label+" · Details coin-wise AI/Python decision reload Details Details। Live trading Details।");
+    const label=state==="filled"?"Paper BUY fill Details":state==="no_trade"?"Cycle Details · Details trade Details":state==="blocked"?"Safety gate trade Unknown":state==="error"?"Cycle error Details":"Cycle Details";
+    setText("runNowNote",label+" · Details coin-wise AI/Python decision reload Unknown। Live trading Details।");
     setConnection(label,state==="error"?"warn":"good");
     await refreshDashboard();
     if(state==="error" && completed.last_auto_entry_error){
@@ -1522,7 +1522,7 @@ async function refreshDashboard(){
   if(refreshing){refreshPending=true;return}
   refreshing=true;
   $("refreshBtn").textContent="↻ Loading";
-  setConnection("Details Details","neutral");
+  setConnection("Unknown","neutral");
   const [activity,performance,portfolio,scheduler,shadows]=await Promise.allSettled([
     request("activity?limit=100"),request("performance"),request("portfolio?limit=20"),request("scheduler"),request("shadow-trades?limit=100")
   ]);
@@ -1562,8 +1562,8 @@ async function refreshDashboard(){
     $("schedulerPanel").innerHTML='<div class="error">Scheduler No records yet: '+safe(scheduler.reason.message)+'</div>';
   }
   const failed=[activity,performance,portfolio,scheduler,shadows].filter(x=>x.status==="rejected").length;
-  setConnection(failed===0?"Connected · No records yet Details":failed+"Details Details load Details",failed===0?"good":"warn");
-  setText("lastUpdated","Details Details: "+new Date().toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo"}));
+  setConnection(failed===0?"Connected · No records yet Details":failed+"Unknown load Details",failed===0?"good":"warn");
+  setText("lastUpdated","Unknown: "+new Date().toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo"}));
   $("refreshBtn").textContent="↻ Refresh";
   refreshing=false;
   if(refreshPending&&connected){
@@ -1573,22 +1573,22 @@ async function refreshDashboard(){
 }
 async function connect(){
   const password=$("dashboardPassword").value;
-  if(!password){setText("authState","Password Details Details");return}
-  if(passwordSetupRequired&&password.length<12){setText("authState","Details password No records yet Details Details");return}
-  $("connectBtn").disabled=true;$("connectBtn").textContent="Details Details…";
+  if(!password){setText("authState","Password Unknown");return}
+  if(passwordSetupRequired&&password.length<12){setText("authState","Details password No records yet Unknown");return}
+  $("connectBtn").disabled=true;$("connectBtn").textContent="Unknown…";
   try{
     await request(passwordSetupRequired?"auth/setup":"auth/login",{
       method:"POST",
       body:JSON.stringify({password})
     });
     $("dashboardPassword").value="";
-    connected=true;setAuthUI(true);setConnection(passwordSetupRequired?"Password Details Details":"Login Details","good");
+    connected=true;setAuthUI(true);setConnection(passwordSetupRequired?"Password Unknown":"Login required","good");
     await refreshDashboard();
     if(timer)clearInterval(timer);
     timer=setInterval(refreshDashboard,30000);
   }catch(error){
     connected=false;setText("authState",error.status===401?"Password Details":error.message);
-    setConnection("Login Details","bad");
+    setConnection("Login required","bad");
     $("activityList").innerHTML='<div class="error">'+safe(error.message)+'</div>';
   }finally{
     $("connectBtn").disabled=false;$("connectBtn").textContent=passwordSetupRequired?"🔐 Set password":"🔐 Login";
@@ -1610,11 +1610,11 @@ function setupDashboardCategories(){
   if(!root||!tabs||!viewsRoot||root.dataset.categoriesReady==="true")return;
 
   const definitions=[
-    {id:"overview",title:"Details Details",subtitle:"Bot-Details Details, Details cycle Details account-No records yet"},
-    {id:"trading",title:"Trading Details Details",subtitle:"Details coin, Paper BUY/SELL, Details-Details Details strategy"},
+    {id:"overview",title:"Unknown",subtitle:"Bot-Unknown, Details cycle Details account-No records yet"},
+    {id:"trading",title:"Trading Unknown",subtitle:"Details coin, Paper BUY/SELL, Details-Unknown strategy"},
     {id:"decisions",title:"Details trade No records yet Details",subtitle:"Details coin-Details AI review, Python check No records yet Details"},
-    {id:"research",title:"No records yet Details",subtitle:"No records yet Details Details—Details Details"},
-    {id:"system",title:"System Details Details",subtitle:"AI provider fallback Details dashboard-No records yet"}
+    {id:"research",title:"No records yet Details",subtitle:"No records yet Unknown—Unknown"},
+    {id:"system",title:"System Unknown",subtitle:"AI provider fallback Details dashboard-No records yet"}
   ];
   const views={};
   for(const item of definitions){
@@ -1813,13 +1813,13 @@ async function restoreSession(){
     passwordSetupRequired=!!authStatus.setup_required;
     setAuthUI(false);
     await request("activity?limit=1");
-    connected=true;setAuthUI(true);setConnection("Login Details","good");
+    connected=true;setAuthUI(true);setConnection("Login required","good");
     await refreshDashboard();
     if(timer)clearInterval(timer);
     timer=setInterval(refreshDashboard,30000);
   }catch(error){
     connected=false;setAuthUI(false);
-    setConnection(error.status===401?"Login Details":"Dashboard unavailable",error.status===401?"neutral":"warn");
+    setConnection(error.status===401?"Login required":"Dashboard unavailable",error.status===401?"neutral":"warn");
   }
 }
 $("connectBtn").addEventListener("click",connect);
