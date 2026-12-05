@@ -68,7 +68,12 @@ async def lifespan(application: FastAPI):
     settings = get_settings()
     client = BitbankPublicClient(settings=settings)
     bitbank_private_client = None
-    if settings.bitbank_api_key and settings.bitbank_api_secret:\n        api_key = settings.bitbank_api_key.get_secret_value()\n        api_secret = settings.bitbank_api_secret.get_secret_value()\n        if api_key and api_secret:\n            bitbank_private_client = BitbankReadOnlyClient(api_key, api_secret)\n    catalog_client = BitbankMarketCatalogClient(
+    if settings.bitbank_api_key and settings.bitbank_api_secret:
+        api_key = settings.bitbank_api_key.get_secret_value()
+        api_secret = settings.bitbank_api_secret.get_secret_value()
+        if api_key and api_secret:
+            bitbank_private_client = BitbankReadOnlyClient(api_key, api_secret)
+    catalog_client = BitbankMarketCatalogClient(
         base_url=settings.bitbank_catalog_base_url,
         timeout_seconds=settings.bitbank_request_timeout_seconds,
     )
@@ -418,7 +423,9 @@ async def lifespan(application: FastAPI):
             except asyncio.CancelledError:
                 pass
         await news_client.aclose()
-        if bitbank_private_client is not None:\n            await bitbank_private_client.aclose()\n        await catalog_client.aclose()
+        if bitbank_private_client is not None:
+            await bitbank_private_client.aclose()
+        await catalog_client.aclose()
         await client.aclose()
         await paper_repository.close()
         await news_repository.close()
