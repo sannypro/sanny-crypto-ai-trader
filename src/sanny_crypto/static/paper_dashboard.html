@@ -568,6 +568,7 @@ th{letter-spacing:.75px}
 
   <section class="auth rounded-2xl border-slate-700/80 shadow-xl shadow-black/20 backdrop-blur-xl" aria-label="Dashboard password setup and login">
     <input id="dashboardPassword" type="password" autocomplete="current-password" placeholder="Enter dashboard password" aria-label="Dashboard password">
+    <input id="dashboardSetupToken" type="password" autocomplete="off" placeholder="One-time setup token (32+ characters)" aria-label="One-time dashboard setup token" hidden>
     <button class="btn primary shadow-lg shadow-emerald-500/10 transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-emerald-300/60" id="connectBtn">🔐 Set password</button>
     <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="logoutBtn" hidden>Logout</button>
     <span class="auth-state" id="authState">Create your password to get started</span>
@@ -845,6 +846,7 @@ function updateRunNowControl(){
 function setAuthUI(loggedIn){
   updateRunNowControl();
   $("dashboardPassword").hidden=loggedIn;
+  $("dashboardSetupToken").hidden=loggedIn||!passwordSetupRequired;
   $("connectBtn").hidden=loggedIn;
   $("logoutBtn").hidden=!loggedIn;
   $("connectBtn").textContent=passwordSetupRequired?"🔐 Set password":"🔐 Login";
@@ -853,8 +855,8 @@ function setAuthUI(loggedIn){
   $("authNote").textContent=loggedIn
     ?"A secure login session is active in this browser. Logging out will end the session."
     :passwordSetupRequired
-      ?"No records yet password (No records yet) Unknown। No records yet password Details।"
-      :"No records yet password Details Login required। Secure browser session No records yet।";
+      ?"Enter the one-time setup token from the deployment environment, then create your dashboard password."
+      :"Enter your dashboard password to log in.";
 }
 function setConnection(label,kind){
   const el=$("connectionPill");
@@ -1573,16 +1575,20 @@ async function refreshDashboard(){
 }
 async function connect(){
   const password=$("dashboardPassword").value;
-  if(!password){setText("authState","Password Unknown");return}
-  if(passwordSetupRequired&&password.length<12){setText("authState","Details password No records yet Unknown");return}
+  const setupToken=$("dashboardSetupToken").value.trim();
+  if(!password){setText("authState","Enter your dashboard password.");return}
+  if(passwordSetupRequired&&password.length<12){setText("authState","Use a password with at least 12 characters.");return}
+  if(passwordSetupRequired&&setupToken.length<32){setText("authState","Enter the 32+ character setup token from your deployment environment.");return}
   $("connectBtn").disabled=true;$("connectBtn").textContent="Unknown…";
   try{
     await request(passwordSetupRequired?"auth/setup":"auth/login",{
       method:"POST",
+      headers:passwordSetupRequired?{"X-Dashboard-Setup-Token":setupToken}:{},
       body:JSON.stringify({password})
     });
     $("dashboardPassword").value="";
-    connected=true;setAuthUI(true);setConnection(passwordSetupRequired?"Password Unknown":"Login required","good");
+    if(passwordSetupRequired){passwordSetupRequired=false;$("dashboardSetupToken").value="";}
+    connected=true;setAuthUI(true);setConnection("Authenticated","good");
     await refreshDashboard();
     if(timer)clearInterval(timer);
     timer=setInterval(refreshDashboard,30000);

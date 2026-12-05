@@ -5,6 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import create_async_engine
+from pydantic import SecretStr
 
 from sanny_crypto.api.paper import _ensure_dashboard_credentials, router
 
@@ -20,25 +21,35 @@ class FakePaperRepository:
         return {"local_date": "2026-12-05", "today": {"total_decisions": 0}}
 
 
-def make_client():
+TEST_BOOTSTRAP_TOKEN = "test-bootstrap-token-that-is-at-least-32-characters"
+
+
+def make_client(*, setup_token=TEST_BOOTSTRAP_TOKEN):
     app = FastAPI()
     repository = FakePaperRepository()
-    app.state.settings = SimpleNamespace(default_timezone="Asia/Tokyo")
+    app.state.settings = SimpleNamespace(
+        default_timezone="Asia/Tokyo",
+        paper_dashboard_setup_token=SecretStr(setup_token) if setup_token else None,
+    )
     app.state.paper_ledger_repository = repository
     app.include_router(router, prefix="/api/v1")
     return TestClient(app, base_url="https://testserver")
 
 
-def create_password(client, password="a-long-test-dashboard-password"):
+def create_password(client, password="a-long-test-dashboard-password", *, setup_token=TEST_BOOTSTRAP_TOKEN):
+    headers = {"X-Dashboard-Setup-Token": setup_token} if setup_token else {}
     return client.post(
         "/api/v1/paper/auth/setup",
         json={"password": password},
+        headers=headers,
     )
 
 
-def test_first_time_setup_requires_only_a_password():
+def test_first_time_setup_requires_configured_bootstrap_token():
     client = make_client()
     assert client.get("/api/v1/paper/auth/status").json() == {"setup_required": True}
+    denied = create_password(client, setup_token="")
+    assert denied.status_code == 403
     setup = create_password(client)
     assert setup.status_code == 200
     assert setup.json() == {"authenticated": True, "password_created": True}
@@ -47,6 +58,21 @@ def test_first_time_setup_requires_only_a_password():
     assert "httponly" in cookie and "secure" in cookie and "samesite=strict" in cookie
     assert client.get("/api/v1/paper/auth/status").json() == {"setup_required": False}
     assert client.get("/api/v1/paper/activity?limit=1").status_code == 200
+
+
+def test_first_time_setup_rejects_wrong_bootstrap_token():
+    client = make_client()
+    denied = create_password(
+        client,
+        setup_token="wrong-bootstrap-token-that-is-long-enough",
+    )
+    assert denied.status_code == 403
+
+
+def test_first_time_setup_rejects_missing_server_configuration():
+    client = make_client(setup_token=None)
+    denied = create_password(client)
+    assert denied.status_code == 403
 
 
 def test_password_setup_is_one_time_and_password_must_be_long_enough():

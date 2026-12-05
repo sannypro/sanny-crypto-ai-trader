@@ -6,7 +6,7 @@ import hmac
 import secrets
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -185,8 +185,9 @@ async def setup_dashboard_password(
     request: Request,
     payload: DashboardLoginRequest,
     response: Response,
+    setup_token: str | None = Header(default=None, alias="X-Dashboard-Setup-Token"),
 ) -> dict[str, bool]:
-    """Create the dashboard password once; subsequent setup attempts are rejected."""
+    """Create the dashboard password once, only with the configured bootstrap token."""
     retry_after = await _dashboard_auth_is_limited(request)
     if retry_after:
         _raise_dashboard_auth_rate_limit(retry_after)
@@ -196,6 +197,17 @@ async def setup_dashboard_password(
         if retry_after:
             _raise_dashboard_auth_rate_limit(retry_after)
         raise HTTPException(status_code=409, detail="Dashboard password is already set.")
+    settings = request.app.state.settings
+    configured_token = getattr(settings, "paper_dashboard_setup_token", None)
+    expected_token = configured_token.get_secret_value() if configured_token is not None else ""
+    if len(expected_token) < 32 or not setup_token or not secrets.compare_digest(setup_token, expected_token):
+        retry_after = await _record_dashboard_auth_failure(request)
+        if retry_after:
+            _raise_dashboard_auth_rate_limit(retry_after)
+        raise HTTPException(
+            status_code=403,
+            detail="First-time setup requires a valid configured bootstrap token.",
+        )
     salt = secrets.token_bytes(24).hex()
     digest = _password_digest(payload.password, salt)
     engine = request.app.state.paper_ledger_repository.engine
