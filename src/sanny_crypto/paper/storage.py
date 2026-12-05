@@ -247,6 +247,7 @@ paper_shadow_trade_outcomes = Table(
     Column("spread_cost_bps", AMOUNT, nullable=False),
     Column("reference_notional_jpy", AMOUNT, nullable=False),
     Column("horizon_results_json", JSON, nullable=False),
+    Column("all_horizons_resolved", Boolean, nullable=False, default=False),
     Column("created_at_ms", BigInteger, nullable=False),
     Column("updated_at_ms", BigInteger, nullable=False),
 )
@@ -1086,6 +1087,7 @@ class SQLAlchemyPaperLedgerRepository:
                 "spread_cost_bps": spread_bps,
                 "reference_notional_jpy": reference_notional,
                 "horizon_results_json": horizon_results,
+                "all_horizons_resolved": False,
                 "created_at_ms": created_at_ms,
                 "updated_at_ms": created_at_ms,
             })
@@ -1107,22 +1109,14 @@ class SQLAlchemyPaperLedgerRepository:
         async with self.engine.connect() as connection:
             rows = (await connection.execute(
                 select(paper_shadow_trade_outcomes)
+                .where(paper_shadow_trade_outcomes.c.all_horizons_resolved.is_(False))
                 .order_by(
-                    paper_shadow_trade_outcomes.c.generated_at_ms.desc(),
-                    paper_shadow_trade_outcomes.c.shadow_id.desc(),
+                    paper_shadow_trade_outcomes.c.generated_at_ms.asc(),
+                    paper_shadow_trade_outcomes.c.shadow_id.asc(),
                 )
-                .limit(min(limit, 1000))
+                .limit(limit)
             )).mappings().all()
-        pending = []
-        for row in rows:
-            item = dict(row)
-            horizons = item.get("horizon_results_json") or {}
-            if any(
-                not isinstance(value, dict) or value.get("status") != "resolved"
-                for value in horizons.values()
-            ):
-                pending.append(item)
-        return pending
+        return [dict(row) for row in rows]
 
     async def update_shadow_trade_horizons(
         self,
@@ -1138,6 +1132,10 @@ class SQLAlchemyPaperLedgerRepository:
                 .where(paper_shadow_trade_outcomes.c.shadow_id == shadow_id)
                 .values(
                     horizon_results_json=horizon_results_json,
+                    all_horizons_resolved=all(
+                        isinstance(value, dict) and value.get("status") == "resolved"
+                        for value in horizon_results_json.values()
+                    ),
                     updated_at_ms=int(updated_at_ms),
                 )
             )
