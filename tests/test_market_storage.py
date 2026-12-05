@@ -234,5 +234,13 @@ async def test_sqlite_repository_counts_persisted_candles_by_pair_interval_and_u
             start_timestamp_ms=start,
             end_timestamp_ms=start + 86_400_000,
         ) == 1
+        batched = await repository.count_candle_events_by_utc_day(
+            pairs=["btc_jpy", "eth_jpy"],
+            start_timestamp_ms=start,
+            end_timestamp_ms=start + 2 * 86_400_000,
+        )
+        assert batched[("btc_jpy", "5min", start // 86_400_000)] == 2
+        assert batched[("btc_jpy", "1min", start // 86_400_000)] == 1
+        assert batched[("btc_jpy", "5min", start // 86_400_000 + 1)] == 1
     finally:
         await repository.close()
