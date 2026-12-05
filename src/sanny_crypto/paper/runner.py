@@ -30,7 +30,7 @@ def has_walk_forward_history(pair: str, frames: dict, *, now_ms: int) -> bool:
 
 
 def build_backfill_tasks(pairs: list[str], *, today, lookback_days: int = BACKFILL_LOOKBACK_DAYS):
-    """Build round-robin daily tasks for completed days, excluding today's refresh."""
+    """Prioritize scanner-ranked pairs and interleave all timeframes within each day."""
     if lookback_days < 1:
         raise ValueError("lookback_days must be at least one.")
     normalized_pairs = list(dict.fromkeys(pair.lower() for pair in pairs))
@@ -38,11 +38,15 @@ def build_backfill_tasks(pairs: list[str], *, today, lookback_days: int = BACKFI
         today - timedelta(days=offset)
         for offset in range(lookback_days, 0, -1)
     ]
+    # Complete multi-timeframe history for higher-ranked pairs progressively instead of
+    # spending many cycles filling every pair's 1m history before any 5m/15m history.
+    # Never-attempted tasks still outrank retries in run_resumable_backfill_tasks, so a
+    # repeatedly failing early pair cannot starve later eligible pairs.
     return [
         (pair, day, interval)
-        for interval in BACKFILL_INTERVALS
-        for day in days
         for pair in normalized_pairs
+        for day in days
+        for interval in BACKFILL_INTERVALS
     ]
 
 
