@@ -56,6 +56,7 @@ class PaperPositionScheduler:
         self._running = False  # Long-lived run_forever loop, not the current pass.
         self._pass_active = False
         self._shadow_task: asyncio.Task | None = None
+        self._manual_entry_task: asyncio.Task | None = None
 
     async def _renew_until_stopped(self, stop_event: asyncio.Event) -> bool:
         """Heartbeat the shared lease; return False if ownership was lost."""
@@ -227,13 +228,11 @@ class PaperPositionScheduler:
                 LOGGER.warning("Paper scheduler lease was no longer owned at release time")
 
     async def run_auto_entry_now(self) -> dict:
-        """Run one immediate paper auto-entry cycle, bypassing the hourly cadence.
-
-        The shared worker lease prevents overlap. Manual runs have a persistent
-        ten-minute cooldown, while the regular hourly cadence remains unchanged.
-        """
+        """Start an immediate paper cycle in the background and return without waiting for AI."""
         if not self.enabled or self.paper_auto_entry_service is None:
             raise RuntimeError("Autonomous paper entry is not enabled.")
+        if self._manual_entry_task is not None and not self._manual_entry_task.done():
+            raise RuntimeError("Another scheduler pass is already running; try again shortly.")
         now_ms = int(time.time() * 1000)
         job = await self.paper_ledger_repository.get_scheduler_job_status(
             job_name="autonomous-paper-entry",
@@ -246,13 +245,23 @@ class PaperPositionScheduler:
             and job.get("last_state") != "interrupted"
         ):
             raise RuntimeError("Manual run cooldown active; try again in ten minutes.")
-        started = await self.run_once(force_auto_entry=True)
-        if not started:
-            raise RuntimeError("Another scheduler pass is already running; try again shortly.")
+        self._manual_entry_task = asyncio.create_task(
+            self.run_once(force_auto_entry=True),
+            name="paper-manual-auto-entry-cycle",
+        )
+        await asyncio.sleep(0)
+        if self._manual_entry_task.done():
+            error = self._manual_entry_task.exception()
+            if error is not None:
+                self._manual_entry_task = None
+                raise RuntimeError(str(error)) from error
+            if not self._manual_entry_task.result():
+                self._manual_entry_task = None
+                raise RuntimeError("Another scheduler pass is already running; try again shortly.")
         return {
             "started": True,
-            "state": getattr(self.last_auto_entry_result, "state", "unknown"),
-            "result": self.last_auto_entry_result,
+            "state": "running",
+            "result": None,
             "scheduler": await self.status(),
         }
 
