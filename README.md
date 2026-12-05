@@ -158,7 +158,7 @@ See [Phase 6.11 — Private paper-entry decision audit](docs/PHASE_6_11_PAPER_DE
 
 ## Phase 6.12 — Paper decision and performance analytics
 
-Phase 6.12.1 verified the Supabase paper-account and private-audit baseline. Phase 6.12.2 added fee-aware ledger reconciliation tests; Phase 6.12.3 links private decisions to paper orders and fills; Phase 6.12.4 adds bounded daily JST and all-time decision aggregates, including NO TRADE rate, selected strategies, fill conversion and rejection reasons. Realized exits are reported at account level only because the current exit ledger has no originating decision ID. GitHub Actions CI run #247 passed Ruff and all 226 tests. See the [Phase 6.12 roadmap](docs/PHASE_6_12_PAPER_DECISION_PERFORMANCE_ANALYTICS.md), [Phase 6.12.2 verification](docs/PHASE_6_12_2_LEDGER_RECONCILIATION_TESTS.md), [Phase 6.12.3 attribution verification](docs/PHASE_6_12_3_DECISION_TO_FILL_ATTRIBUTION.md), and [Phase 6.12.4 analytics verification](docs/PHASE_6_12_4_PRIVATE_DECISION_ANALYTICS.md).
+Phase 6.12.1 verified the Supabase paper-account and private-audit baseline. Phase 6.12.2 added fee-aware ledger reconciliation tests; Phase 6.12.3 links private decisions to paper orders and fills; Phase 6.12.4 adds bounded daily JST and all-time decision aggregates, including NO TRADE rate, selected strategies, fill conversion and rejection reasons. At Phase 6.12, realized exits were reported at account level only. Phase 6.16 adds FIFO lot-level strategy attribution for new paper fills; legacy exits remain unattributed rather than being retroactively inferred. GitHub Actions CI run #247 passed Ruff and all 226 tests. See the [Phase 6.12 roadmap](docs/PHASE_6_12_PAPER_DECISION_PERFORMANCE_ANALYTICS.md), [Phase 6.12.2 verification](docs/PHASE_6_12_2_LEDGER_RECONCILIATION_TESTS.md), [Phase 6.12.3 attribution verification](docs/PHASE_6_12_3_DECISION_TO_FILL_ATTRIBUTION.md), and [Phase 6.12.4 analytics verification](docs/PHASE_6_12_4_PRIVATE_DECISION_ANALYTICS.md).
 
 The underlying audit rows remain private in Supabase; no public audit endpoint was added. For visibility, each GitHub Actions paper-run now writes a readable Markdown report to that run's **Summary** tab. Open **Actions → Crypto paper scheduler → latest run → Summary** to see account cash/equity (when fresh marks are available), paper orders/fills/positions, daily and all-time decisions, NO TRADE reasons, Gemini's bounded thesis, Python validation and market-data/backfill readiness. The report contains no credentials or raw prompts. These changes do not alter virtual cash, order execution, risk controls, the hourly auto-entry cadence or the live-trading-disabled configuration.
 
@@ -203,6 +203,10 @@ A successful fallback only supplies descriptive market context. The independent 
 
 OpenRouter Free is rate-limited (currently 20 requests/minute and 50/day for free-model variants on the basic free tier); failed attempts may count toward the daily limit. Groq model availability and quotas depend on the account and can change. This integration does not promise unlimited free inference or trading profitability.
 
+
+## Phase 6.16 — FIFO position lots and strategy-level realized P&L
+
+The paper ledger now has a dedicated FIFO lot per BUY. SELL fills allocate quantity, entry cost basis and sell fees across the lots they consume. Account-level exits are still counted per SELL order; strategy-level outcomes are grouped by strategy and SELL order. Existing positions are migrated as unattributed legacy lots because their historical entry-by-entry composition cannot be reconstructed safely. See [Phase 6.16 implementation and verification gates](docs/PHASE_6_16_FIFO_POSITION_LOTS.md). This accounting change is paper-only and does not demonstrate profitability or enable live trading.
 
 ## Current production status — 2026-12-05
 

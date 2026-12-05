@@ -11,6 +11,7 @@ from sqlalchemy import (
     Column,
     ForeignKey,
     Index,
+    inspect as sqlalchemy_inspect,
     JSON,
     MetaData,
     Numeric,
@@ -105,6 +106,24 @@ paper_positions = Table(
 )
 Index("ix_paper_positions_account_quantity", paper_positions.c.account_id, paper_positions.c.quantity)
 
+paper_position_lots = Table(
+    "paper_position_lots",
+    metadata,
+    Column("lot_id", String(64), primary_key=True),
+    Column("account_id", String(40), ForeignKey("paper_accounts.account_id"), nullable=False),
+    Column("pair", String(40), nullable=False),
+    Column("entry_order_id", String(64), ForeignKey("paper_orders.order_id"), nullable=True),
+    Column("quantity_remaining", AMOUNT, nullable=False),
+    Column("cost_basis_remaining_jpy", AMOUNT, nullable=False),
+    Column("opened_at_ms", BigInteger, nullable=False),
+)
+Index(
+    "ix_paper_position_lots_fifo",
+    paper_position_lots.c.account_id,
+    paper_position_lots.c.pair,
+    paper_position_lots.c.opened_at_ms,
+)
+
 
 paper_position_controls = Table(
     "paper_position_controls",
@@ -157,6 +176,7 @@ paper_realized_exits = Table(
     Column("realized_pnl_jpy", AMOUNT, nullable=False),
     Column("timestamp_ms", BigInteger, nullable=False),
     Column("entry_order_id", String(64), nullable=True),
+    Column("sell_order_id", String(64), ForeignKey("paper_orders.order_id"), nullable=True),
 )
 Index("ix_paper_realized_exits_account_timestamp", paper_realized_exits.c.account_id, paper_realized_exits.c.timestamp_ms)
 
@@ -213,6 +233,10 @@ class InsufficientPaperPositionError(ValueError):
     """A paper SELL would exceed the currently open virtual position."""
 
 
+class PaperPositionLotReconciliationError(ValueError):
+    """Persisted FIFO lots do not reconcile to the aggregate open position."""
+
+
 class PaperExitAlreadyTriggeredError(ValueError):
     """A partial target exit was already recorded by another management pass."""
 
@@ -238,8 +262,7 @@ class SQLAlchemyPaperLedgerRepository:
         async with self.engine.begin() as connection:
             await initialize_metadata(connection, metadata)
             if connection.dialect.name == "postgresql":
-                # Add nullable attribution references safely to existing ledgers. Existing rows
-                # remain valid and are explicitly reported as unattributed.
+                # Nullable migration columns preserve existing rows without inventing history.
                 await connection.execute(text(
                     "ALTER TABLE public.paper_positions "
                     "ADD COLUMN IF NOT EXISTS entry_order_id VARCHAR(64)"
@@ -248,11 +271,75 @@ class SQLAlchemyPaperLedgerRepository:
                     "ALTER TABLE public.paper_realized_exits "
                     "ADD COLUMN IF NOT EXISTS entry_order_id VARCHAR(64)"
                 ))
-                # Keep the private decision audit inaccessible through Supabase Data API roles.
                 await connection.execute(text(
-                    "REVOKE ALL PRIVILEGES ON TABLE public.paper_entry_decision_audits "
-                    "FROM anon, authenticated, PUBLIC"
+                    "ALTER TABLE public.paper_realized_exits "
+                    "ADD COLUMN IF NOT EXISTS sell_order_id VARCHAR(64)"
                 ))
+                # Paper ledger tables are server-side only. RLS with no policies already
+                # denies client rows; revoke direct Data API grants as defense in depth.
+                preparer = connection.dialect.identifier_preparer
+                for table in metadata.sorted_tables:
+                    if not table.name.startswith("paper_"):
+                        continue
+                    schema = table.schema or "public"
+                    qualified_name = (
+                        f"{preparer.quote_schema(schema)}.{preparer.quote(table.name)}"
+                    )
+                    await connection.execute(text(
+                        f"REVOKE ALL PRIVILEGES ON TABLE {qualified_name} "
+                        "FROM anon, authenticated, PUBLIC"
+                    ))
+            elif connection.dialect.name == "sqlite":
+                # SQLite CREATE TABLE IF NOT EXISTS does not add columns to an existing table.
+                migrations = (
+                    ("paper_positions", "entry_order_id", "VARCHAR(64)"),
+                    ("paper_realized_exits", "entry_order_id", "VARCHAR(64)"),
+                    ("paper_realized_exits", "sell_order_id", "VARCHAR(64)"),
+                )
+                for table_name, column_name, column_type in migrations:
+                    existing_columns = await connection.run_sync(
+                        lambda sync_connection, name=table_name: {
+                            item["name"]
+                            for item in sqlalchemy_inspect(sync_connection).get_columns(name)
+                        }
+                    )
+                    if column_name not in existing_columns:
+                        await connection.execute(text(
+                            f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}"
+                        ))
+            # Existing aggregate positions predate lot tracking. Preserve their remaining
+            # quantity/cost as one explicitly unattributed legacy lot; never infer a strategy.
+            active_positions = (await connection.execute(
+                select(paper_positions).where(paper_positions.c.quantity > 0)
+            )).mappings().all()
+            for position in active_positions:
+                existing_lots = (await connection.execute(
+                    select(paper_position_lots).where(
+                        paper_position_lots.c.account_id == position["account_id"],
+                        paper_position_lots.c.pair == position["pair"],
+                        paper_position_lots.c.quantity_remaining > 0,
+                    )
+                )).mappings().all()
+                lot_quantity = sum(
+                    (Decimal(item["quantity_remaining"]) for item in existing_lots),
+                    Decimal("0"),
+                )
+                if not existing_lots:
+                    await connection.execute(paper_position_lots.insert().values(
+                        lot_id=uuid4().hex,
+                        account_id=position["account_id"],
+                        pair=position["pair"],
+                        entry_order_id=None,
+                        quantity_remaining=Decimal(position["quantity"]),
+                        cost_basis_remaining_jpy=Decimal(position["cost_basis_jpy"]),
+                        opened_at_ms=int(position["opened_at_ms"]),
+                    ))
+                elif lot_quantity != Decimal(position["quantity"]):
+                    raise PaperPositionLotReconciliationError(
+                        f"Legacy position {position['pair']} has {position['quantity']} "
+                        f"units but its open lots contain {lot_quantity}."
+                    )
+
             values = {
                 "account_id": account_id,
                 "quote_currency": quote_currency.strip().upper(),
@@ -375,6 +462,7 @@ class SQLAlchemyPaperLedgerRepository:
             )).mappings().first()
             existing_position = dict(position_row) if position_row is not None else None
 
+            exit_allocations: list[dict] = []
             if normalized_side == "buy":
                 cash_delta = -(notional + fee)
                 if cash_before + cash_delta < 0:
@@ -392,30 +480,114 @@ class SQLAlchemyPaperLedgerRepository:
                     Decimal(existing_position["realized_pnl_jpy"])
                     if existing_position and old_quantity > 0 else Decimal("0")
                 )
+                entry_order_id = (
+                    existing_position.get("entry_order_id")
+                    if existing_position and old_quantity > 0
+                    else order_id
+                )
                 entry_type = "buy_fill"
             else:
                 if existing_position is None or Decimal(existing_position["quantity"]) < qty:
                     raise InsufficientPaperPositionError("Paper SELL quantity exceeds the open virtual position.")
                 old_quantity = Decimal(existing_position["quantity"])
-                old_average = Decimal(existing_position["average_entry_price"])
                 remaining_quantity = old_quantity - qty
                 cash_delta = notional - fee
-                new_quantity = remaining_quantity
-                new_cost = old_average * remaining_quantity
-                new_average = old_average if remaining_quantity > 0 else Decimal("0")
                 opened_at_ms = int(existing_position["opened_at_ms"])
-                realized_pnl = (
-                    Decimal(existing_position["realized_pnl_jpy"])
-                    + cash_delta - old_average * qty
-                )
                 entry_type = "sell_fill"
 
-            realized_exit_pnl = cash_delta - old_average * qty if normalized_side == "sell" else None
-            entry_order_id = (
-                existing_position.get("entry_order_id")
-                if existing_position and old_quantity > 0
-                else order_id if normalized_side == "buy" else None
-            )
+                # Reconcile the aggregate position before consuming its FIFO entry lots.
+                lot_rows = (await connection.execute(
+                    select(paper_position_lots)
+                    .where(
+                        paper_position_lots.c.account_id == account_id,
+                        paper_position_lots.c.pair == normalized_pair,
+                        paper_position_lots.c.quantity_remaining > 0,
+                    )
+                    .order_by(
+                        paper_position_lots.c.opened_at_ms.asc(),
+                        paper_position_lots.c.lot_id.asc(),
+                    )
+                    .with_for_update()
+                )).mappings().all()
+                lot_quantity_total = sum(
+                    (Decimal(lot["quantity_remaining"]) for lot in lot_rows),
+                    Decimal("0"),
+                )
+                if lot_quantity_total != old_quantity:
+                    raise PaperPositionLotReconciliationError(
+                        f"Open position {normalized_pair} has {old_quantity} units, "
+                        f"but FIFO lots contain {lot_quantity_total}."
+                    )
+
+                quantity_to_allocate = qty
+                fee_to_allocate = fee
+                realized_exit_pnl = Decimal("0")
+                remaining_lot_states: dict[str, tuple[Decimal, Decimal]] = {}
+                for lot in lot_rows:
+                    if quantity_to_allocate <= 0:
+                        break
+                    lot_quantity = Decimal(lot["quantity_remaining"])
+                    lot_cost_basis = Decimal(lot["cost_basis_remaining_jpy"])
+                    allocated_quantity = min(lot_quantity, quantity_to_allocate)
+                    allocated_basis = (
+                        lot_cost_basis
+                        if allocated_quantity == lot_quantity
+                        else lot_cost_basis * allocated_quantity / lot_quantity
+                    )
+                    is_final_allocation = allocated_quantity == quantity_to_allocate
+                    allocated_sell_fee = (
+                        fee_to_allocate
+                        if is_final_allocation
+                        else fee * allocated_quantity / qty
+                    )
+                    remaining_quantity_for_lot = lot_quantity - allocated_quantity
+                    remaining_basis_for_lot = lot_cost_basis - allocated_basis
+                    allocation_pnl = (
+                        allocated_quantity * fill_price
+                        - allocated_sell_fee
+                        - allocated_basis
+                    )
+                    remaining_lot_states[str(lot["lot_id"])] = (
+                        remaining_quantity_for_lot,
+                        remaining_basis_for_lot,
+                    )
+                    await connection.execute(update(paper_position_lots).where(
+                        paper_position_lots.c.lot_id == lot["lot_id"]
+                    ).values(
+                        quantity_remaining=remaining_quantity_for_lot,
+                        cost_basis_remaining_jpy=remaining_basis_for_lot,
+                    ))
+                    exit_allocations.append({
+                        "quantity": allocated_quantity,
+                        "realized_pnl_jpy": allocation_pnl,
+                        "entry_order_id": lot["entry_order_id"],
+                    })
+                    realized_exit_pnl += allocation_pnl
+                    fee_to_allocate -= allocated_sell_fee
+                    quantity_to_allocate -= allocated_quantity
+
+                if quantity_to_allocate != 0:
+                    raise PaperPositionLotReconciliationError(
+                        f"FIFO lots could not allocate the full {qty} unit SELL for {normalized_pair}."
+                    )
+
+                new_cost = Decimal("0")
+                entry_order_id = None
+                for lot in lot_rows:
+                    remaining_lot_quantity, remaining_lot_cost = remaining_lot_states.get(
+                        str(lot["lot_id"]),
+                        (
+                            Decimal(lot["quantity_remaining"]),
+                            Decimal(lot["cost_basis_remaining_jpy"]),
+                        ),
+                    )
+                    if remaining_lot_quantity > 0:
+                        new_cost += remaining_lot_cost
+                        if entry_order_id is None:
+                            entry_order_id = lot["entry_order_id"]
+                new_quantity = remaining_quantity
+                new_average = new_cost / new_quantity if new_quantity > 0 else Decimal("0")
+                realized_pnl = Decimal(existing_position["realized_pnl_jpy"]) + realized_exit_pnl
             cash_after = cash_before + cash_delta
             order_values = {
                 "order_id": order_id,
@@ -446,16 +618,28 @@ class SQLAlchemyPaperLedgerRepository:
                 fee_jpy=fee,
                 timestamp_ms=now_ms,
             ))
-            if realized_exit_pnl is not None:
-                await connection.execute(paper_realized_exits.insert().values(
-                    exit_id=uuid4().hex,
+            if normalized_side == "buy":
+                await connection.execute(paper_position_lots.insert().values(
+                    lot_id=uuid4().hex,
                     account_id=account_id,
                     pair=normalized_pair,
-                    quantity=qty,
-                    realized_pnl_jpy=realized_exit_pnl,
-                    timestamp_ms=now_ms,
-                    entry_order_id=entry_order_id,
+                    entry_order_id=order_id,
+                    quantity_remaining=qty,
+                    cost_basis_remaining_jpy=notional + fee,
+                    opened_at_ms=now_ms,
                 ))
+            else:
+                for allocation in exit_allocations:
+                    await connection.execute(paper_realized_exits.insert().values(
+                        exit_id=uuid4().hex,
+                        account_id=account_id,
+                        pair=normalized_pair,
+                        quantity=allocation["quantity"],
+                        realized_pnl_jpy=allocation["realized_pnl_jpy"],
+                        timestamp_ms=now_ms,
+                        entry_order_id=allocation["entry_order_id"],
+                        sell_order_id=order_id,
+                    ))
             await connection.execute(paper_ledger_entries.insert().values(
                 entry_id=uuid4().hex,
                 account_id=account_id,
@@ -1342,6 +1526,8 @@ class SQLAlchemyPaperLedgerRepository:
             )).all()
             exit_rows = (await connection.execute(
                 select(
+                    paper_realized_exits.c.exit_id,
+                    paper_realized_exits.c.sell_order_id,
                     paper_realized_exits.c.realized_pnl_jpy,
                     paper_realized_exits.c.entry_order_id,
                     paper_orders.c.metadata_json,
@@ -1366,18 +1552,40 @@ class SQLAlchemyPaperLedgerRepository:
             elif row.side == "sell":
                 sell_turnover += notional
 
-        exits = [Decimal(row.realized_pnl_jpy) for row in exit_rows]
-        strategy_outcomes: dict[str, list[Decimal]] = {}
-        unattributed_exit_count = 0
+        # A SELL that spans several FIFO lots creates several allocation rows. Re-aggregate
+        # by sell order so account-level exit counts remain counts of actual SELL fills.
+        account_exit_pnl_by_fill: dict[str, Decimal] = {}
+        strategy_exit_pnl_by_fill: dict[str, dict[str, Decimal]] = {}
+        unattributed_exit_fills: set[str] = set()
         for row in exit_rows:
+            realized_value = Decimal(row.realized_pnl_jpy)
+            fill_key = (
+                str(row.sell_order_id)
+                if row.sell_order_id
+                else f"legacy:{row.exit_id}"
+            )
+            account_exit_pnl_by_fill[fill_key] = (
+                account_exit_pnl_by_fill.get(fill_key, Decimal("0")) + realized_value
+            )
             metadata = row.metadata_json if isinstance(row.metadata_json, dict) else {}
             strategy = metadata.get("strategy")
-            if not row.entry_order_id or not isinstance(strategy, str) or not strategy:
-                unattributed_exit_count += 1
+            # Old single-row exits have no sell_order_id. They predate reliable lot-level
+            # attribution, so keep them unattributed even if they carry an old entry reference.
+            if (
+                not row.sell_order_id
+                or not row.entry_order_id
+                or not isinstance(strategy, str)
+                or not strategy
+            ):
+                unattributed_exit_fills.add(fill_key)
                 continue
-            strategy_outcomes.setdefault(strategy, []).append(Decimal(row.realized_pnl_jpy))
+            fills = strategy_exit_pnl_by_fill.setdefault(strategy, {})
+            fills[fill_key] = fills.get(fill_key, Decimal("0")) + realized_value
+
+        exits = list(account_exit_pnl_by_fill.values())
         strategy_realized_outcomes = []
-        for strategy, values in sorted(strategy_outcomes.items()):
+        for strategy, fill_values in sorted(strategy_exit_pnl_by_fill.items()):
+            values = list(fill_values.values())
             wins = [value for value in values if value > 0]
             losses = [value for value in values if value < 0]
             gross_profit_for_strategy = sum(wins, Decimal("0"))
@@ -1428,7 +1636,7 @@ class SQLAlchemyPaperLedgerRepository:
                 sum(losers, Decimal("0")) / Decimal(len(losers)) if losers else Decimal("0")
             ),
             "strategy_realized_outcomes": strategy_realized_outcomes,
-            "unattributed_exit_count": unattributed_exit_count,
+            "unattributed_exit_count": len(unattributed_exit_fills),
         }
 
     async def get_portfolio_snapshot(
