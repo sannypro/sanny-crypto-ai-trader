@@ -150,6 +150,12 @@ class MultiProviderMarketInterpreter:
             self.last_model_used = self.gemini_interpreter.last_model_used
             self.last_provider_used = "gemini"
             self.last_fallback_used = self.gemini_interpreter.last_fallback_used
+            # Preserve the primary-model failure details when Gemini's own Lite
+            # fallback succeeds; otherwise decision audits show fallback usage
+            # but hide why the configured primary model failed.
+            self.last_provider_errors = list(
+                getattr(self.gemini_interpreter, "last_provider_errors", []) or []
+            )
             LOGGER.info(
                 "Market-analysis provider success: provider=gemini model=%s fallback=%s latency_ms=%d",
                 self.last_model_used,
