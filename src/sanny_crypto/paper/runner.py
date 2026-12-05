@@ -30,7 +30,7 @@ def has_walk_forward_history(pair: str, frames: dict, *, now_ms: int) -> bool:
 
 
 def build_backfill_tasks(pairs: list[str], *, today, lookback_days: int = BACKFILL_LOOKBACK_DAYS):
-    """Build round-robin daily tasks for completed days, excluding today's refresh."""
+    """Build pair-priority multi-timeframe tasks for completed days, excluding today."""
     if lookback_days < 1:
         raise ValueError("lookback_days must be at least one.")
     normalized_pairs = list(dict.fromkeys(pair.lower() for pair in pairs))
