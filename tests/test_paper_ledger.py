@@ -748,3 +748,62 @@ async def test_scheduler_job_statuses_fetch_multiple_checkpoints_and_omit_unknow
         assert await repository.get_scheduler_job_statuses(job_names=[]) == {}
     finally:
         await repository.close()
+
+@pytest.mark.asyncio
+async def test_decision_audit_keeps_all_pair_evidence_beyond_three_rows():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        pairs = [f"coin{index}_jpy" for index in range(1, 13)]
+        response = SimpleNamespace(
+            generated_at_ms=NOW + 1,
+            state="no_trade",
+            scanner_eligible_pairs=len(pairs),
+            pairs_evaluated=len(pairs),
+            selected_pair=None,
+            selected_strategy=None,
+            selection_status=None,
+            gemini_assessments=[
+                {
+                    "pair": pair,
+                    "market_bias": "neutral",
+                    "trend_state": "range",
+                    "momentum_state": "mixed",
+                    "volatility_risk": "moderate",
+                    "liquidity_risk": "low",
+                    "news_risk": "low",
+                    "abstain": True,
+                    "model_used": "gemini-3.8-flash",
+                    "fallback_used": False,
+                }
+                for pair in pairs
+            ],
+            python_validations=[
+                {
+                    "pair": pair,
+                    "state": "rejected",
+                    "news_guard_state": "clear",
+                    "passing_strategies": [],
+                    "rejection_reasons": ["no_strategy_candidate"],
+                }
+                for pair in pairs[3:]
+            ],
+            rejection_reasons=[
+                f"python_strategy_validation_failed:{pair}" for pair in pairs[3:]
+            ],
+            paper_execution=None,
+        )
+
+        audit_id = await repository.record_auto_entry_decision(response)
+        rows = await repository.list_recent_auto_entry_decisions(limit=5)
+        stored = next(row for row in rows if row["audit_id"] == audit_id)
+
+        assert len(stored["gemini_assessments_json"]) == 12
+        assert len(stored["python_validations_json"]) == 9
+        assert len(stored["rejection_reasons_json"]) == 9
+        assert stored["gemini_assessments_json"][-1]["pair"] == "coin12_jpy"
+        assert stored["python_validations_json"][-1]["pair"] == "coin12_jpy"
+    finally:
+        await repository.close()
