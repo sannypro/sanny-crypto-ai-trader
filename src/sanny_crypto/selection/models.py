@@ -132,6 +132,3 @@ class MarketWideReadinessResponse(BaseModel):
         "Neither is a buy signal or a guarantee of profitability."
     )
 
-
-# Resolve the nested scanner model explicitly for Pydantic schema generation.
-from sanny_crypto.scanner.models import MarketCandidate
