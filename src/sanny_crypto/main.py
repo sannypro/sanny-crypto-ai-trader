@@ -69,7 +69,12 @@ async def lifespan(application: FastAPI):
         timeout_seconds=settings.bitbank_request_timeout_seconds,
     )
     repository = SQLAlchemyMarketEventRepository(settings.database_url)
-    news_repository = SQLAlchemyNewsRepository(settings.database_url)
+    # Share one SQLAlchemy engine/pool across all repositories using the same
+    # Supabase database. Separate pools multiply connections against the
+    # project-wide Supavisor session limit.
+    news_repository = SQLAlchemyNewsRepository(
+        settings.database_url, engine=repository.engine
+    )
     news_client = NewsFeedClient(
         timeout_seconds=settings.news_request_timeout_seconds,
         max_feed_bytes=settings.news_max_feed_bytes,
