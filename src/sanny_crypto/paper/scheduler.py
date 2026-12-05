@@ -119,8 +119,15 @@ class PaperPositionScheduler:
             # The shared worker lease prevents concurrent active scheduler passes.
             # Recover a crashed entry cycle well before its normal one-hour cadence.
             stale_timeout_ms=AUTO_ENTRY_STALE_TIMEOUT_MS,
+            # A forced run already owns the exclusive shared worker lease, so a
+            # running row with no live worker is an orphan and can be reclaimed.
+            allow_running_recovery=force_auto_entry,
         )
         if not due:
+            if force_auto_entry:
+                raise RuntimeError(
+                    "Manual paper-entry cycle could not claim its scheduler job."
+                )
             return result
         try:
             self.last_auto_entry_result = await self.paper_auto_entry_service.run_cycle(
