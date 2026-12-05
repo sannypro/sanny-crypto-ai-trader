@@ -107,3 +107,30 @@ class SelectionDataReadinessResponse(BaseModel):
         "Readiness checks historical data coverage, continuity and freshness only. "
         "A ready result does not indicate a profitable strategy or guarantee future performance."
     )
+
+
+
+class MarketWideReadinessCandidate(BaseModel):
+    scanner_candidate: "MarketCandidate"
+    data_readiness: SelectionDataReadinessResponse | None = None
+    readiness_error: str | None = None
+
+
+class MarketWideReadinessResponse(BaseModel):
+    generated_at_ms: int
+    quote_currency: str
+    universe_count: int
+    ticker_count: int
+    scanner_eligible_count: int
+    scanner_rejected_count: int
+    data_ready_count: int
+    candidates: list[MarketWideReadinessCandidate]
+    note: str = (
+        "Scanner eligibility measures exchange status, ticker freshness, turnover and spread. "
+        "Data readiness measures closed-candle coverage, continuity and freshness. "
+        "Neither is a buy signal or a guarantee of profitability."
+    )
+
+
+# Resolve the nested scanner model explicitly for Pydantic schema generation.
+from sanny_crypto.scanner.models import MarketCandidate
