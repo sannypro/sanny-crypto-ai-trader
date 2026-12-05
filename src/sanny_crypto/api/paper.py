@@ -408,7 +408,7 @@ async def run_paper_auto_entry_now(request: Request) -> dict:
         outcome = await scheduler.run_auto_entry_now()
     except RuntimeError as exc:
         message = str(exc)
-        status_code = 409 if "already running" in message else 503
+        status_code = 409 if "already running" in message else 429 if "cooldown" in message else 503
         raise HTTPException(status_code=status_code, detail=message) from exc
     return {
         "started": outcome["started"],
