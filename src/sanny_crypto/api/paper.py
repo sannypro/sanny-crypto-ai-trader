@@ -206,6 +206,55 @@ async def get_paper_activity(
     }
 
 
+@router.get("/shadow-trades")
+async def get_paper_shadow_trades(
+    request: Request,
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict:
+    """Return private hypothetical markouts; this endpoint never interacts with the paper ledger."""
+    await require_dashboard_auth(request)
+    repository = request.app.state.paper_ledger_repository
+    try:
+        items = await repository.list_recent_shadow_trades(limit=limit)
+    except LookupError as exc:
+        raise HTTPException(status_code=503, detail="Paper account is not initialized.") from exc
+
+    resolved_24h = [
+        (item.get("horizon_results_json") or {}).get("24h", {})
+        for item in items
+    ]
+    resolved_24h = [
+        item for item in resolved_24h
+        if isinstance(item, dict) and item.get("status") == "resolved"
+    ]
+    positive = sum(1 for item in resolved_24h if item.get("outcome") == "profitable")
+    negative = sum(1 for item in resolved_24h if item.get("outcome") == "loss")
+    tracking = sum(
+        1 for item in items
+        if any(
+            not isinstance(value, dict) or value.get("status") != "resolved"
+            for value in (item.get("horizon_results_json") or {}).values()
+        )
+    )
+    return {
+        "environment": "paper_shadow_only",
+        "live_trading_enabled": False,
+        "generated_at_ms": int(time.time() * 1000),
+        "summary": {
+            "total": len(items),
+            "tracking": tracking,
+            "resolved_24h": len(resolved_24h),
+            "profitable_24h": positive,
+            "loss_24h": negative,
+        },
+        "items": items,
+        "note": (
+            "Hypothetical long markouts only. No orders, paper cash, positions or risk settings "
+            "are changed. Unavailable future candles remain pending."
+        ),
+    }
+
+
 @router.get(
     "/portfolio",
     response_model=PaperPortfolioResponse,
