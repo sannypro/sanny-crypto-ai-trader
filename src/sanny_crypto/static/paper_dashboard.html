@@ -1579,6 +1579,7 @@ async function connect(){
   try{
     await request(passwordSetupRequired?"auth/setup":"auth/login",{
       method:"POST",
+      headers:passwordSetupRequired?{"X-Dashboard-Setup-Token":setupToken}:{},
       body:JSON.stringify({password})
     });
     $("dashboardPassword").value="";
