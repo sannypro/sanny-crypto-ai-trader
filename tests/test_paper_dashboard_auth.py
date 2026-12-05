@@ -5,6 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import create_async_engine
+from pydantic import SecretStr
 
 from sanny_crypto.api.paper import _ensure_dashboard_credentials, router
 
@@ -23,7 +24,10 @@ class FakePaperRepository:
 def make_client():
     app = FastAPI()
     repository = FakePaperRepository()
-    app.state.settings = SimpleNamespace(default_timezone="Asia/Tokyo")
+    app.state.settings = SimpleNamespace(
+        default_timezone="Asia/Tokyo",
+        paper_dashboard_setup_token=SecretStr("test-bootstrap-token-that-is-at-least-32-characters"),
+    )
     app.state.paper_ledger_repository = repository
     app.include_router(router, prefix="/api/v1")
     return TestClient(app, base_url="https://testserver")
@@ -33,12 +37,15 @@ def create_password(client, password="a-long-test-dashboard-password"):
     return client.post(
         "/api/v1/paper/auth/setup",
         json={"password": password},
+        headers={"X-Dashboard-Setup-Token": "test-bootstrap-token-that-is-at-least-32-characters"},
     )
 
 
-def test_first_time_setup_requires_only_a_password():
+def test_first_time_setup_requires_configured_bootstrap_token():
     client = make_client()
     assert client.get("/api/v1/paper/auth/status").json() == {"setup_required": True}
+    denied = client.post("/api/v1/paper/auth/setup", json={"password": "a-long-test-dashboard-password"})
+    assert denied.status_code == 403
     setup = create_password(client)
     assert setup.status_code == 200
     assert setup.json() == {"authenticated": True, "password_created": True}
@@ -47,6 +54,16 @@ def test_first_time_setup_requires_only_a_password():
     assert "httponly" in cookie and "secure" in cookie and "samesite=strict" in cookie
     assert client.get("/api/v1/paper/auth/status").json() == {"setup_required": False}
     assert client.get("/api/v1/paper/activity?limit=1").status_code == 200
+
+
+def test_first_time_setup_rejects_wrong_bootstrap_token():
+    client = make_client()
+    denied = client.post(
+        "/api/v1/paper/auth/setup",
+        json={"password": "a-long-test-dashboard-password"},
+        headers={"X-Dashboard-Setup-Token": "wrong-bootstrap-token-that-is-long-enough"},
+    )
+    assert denied.status_code == 403
 
 
 def test_password_setup_is_one_time_and_password_must_be_long_enough():
