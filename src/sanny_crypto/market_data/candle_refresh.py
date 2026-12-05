@@ -38,6 +38,8 @@ async def refresh_recent_candles(
     lookback_seconds: int = 14_400,
     request_spacing_seconds: float = 0.15,
     now_ms: int | None = None,
+    priority_pairs: Sequence[str] = (),
+    pair_concurrency: int = 4,
 ) -> dict[str, int]:
     """Fetch each configured pair/timeframe, ingesting only recent, fully closed bars.
 
@@ -49,12 +51,19 @@ async def refresh_recent_candles(
         raise ValueError("Candle refresh lookback must be at least one hour.")
     if request_spacing_seconds < 0:
         raise ValueError("Request spacing cannot be negative.")
+    if not 1 <= pair_concurrency <= 8:
+        raise ValueError("Candle refresh pair concurrency must be between one and eight.")
 
     current_ms = now_ms if now_ms is not None else int(time.time() * 1000)
     cutoff_ms = current_ms - lookback_seconds * 1000
-    normalized_pairs = sorted({pair.strip().lower() for pair in pairs if pair.strip()})
-    if not normalized_pairs:
+    pair_set = {pair.strip().lower() for pair in pairs if pair.strip()}
+    if not pair_set:
         raise ValueError("At least one market pair is required for candle refresh.")
+    prioritized = list(dict.fromkeys(
+        pair.strip().lower() for pair in priority_pairs
+        if pair.strip() and pair.strip().lower() in pair_set
+    ))
+    normalized_pairs = prioritized + sorted(pair_set.difference(prioritized))
 
     totals = {
         "requests": 0,
@@ -65,7 +74,7 @@ async def refresh_recent_candles(
         "failures": 0,
     }
 
-    for pair in normalized_pairs:
+    async def refresh_pair(pair: str) -> None:
         for interval in REFRESH_INTERVALS:
             totals["requests"] += 1
             try:
@@ -105,6 +114,15 @@ async def refresh_recent_candles(
             if request_spacing_seconds:
                 await asyncio.sleep(request_spacing_seconds)
 
+    pair_semaphore = asyncio.Semaphore(pair_concurrency)
+
+    async def bounded_refresh(pair: str) -> None:
+        async with pair_semaphore:
+            await refresh_pair(pair)
+
+    # The public client applies one shared request-start limiter across these
+    # tasks, so bounded parallelism does not create REST request bursts.
+    await asyncio.gather(*(bounded_refresh(pair) for pair in normalized_pairs))
     return totals
 
 
