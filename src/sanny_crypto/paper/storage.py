@@ -1204,6 +1204,26 @@ class SQLAlchemyPaperLedgerRepository:
             )).mappings().first()
         return dict(row) if row is not None else None
 
+    async def get_scheduler_job_statuses(
+        self,
+        *,
+        job_names: list[str],
+    ) -> dict[str, dict]:
+        """Fetch multiple persisted scheduler checkpoints with one database round-trip."""
+        normalized_names = list(dict.fromkeys(name for name in job_names if name))
+        if not normalized_names:
+            return {}
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(
+                select(paper_scheduler_jobs).where(
+                    paper_scheduler_jobs.c.job_name.in_(normalized_names),
+                )
+            )).mappings().all()
+        return {
+            str(row["job_name"]): dict(row)
+            for row in rows
+        }
+
     async def claim_worker_lease(
         self,
         *,

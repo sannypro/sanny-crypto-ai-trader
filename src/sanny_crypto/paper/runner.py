@@ -30,7 +30,7 @@ def has_walk_forward_history(pair: str, frames: dict, *, now_ms: int) -> bool:
 
 
 def build_backfill_tasks(pairs: list[str], *, today, lookback_days: int = BACKFILL_LOOKBACK_DAYS):
-    """Build round-robin daily tasks for completed days, excluding today's refresh."""
+    """Prioritize scanner-ranked pairs and interleave all timeframes within each day."""
     if lookback_days < 1:
         raise ValueError("lookback_days must be at least one.")
     normalized_pairs = list(dict.fromkeys(pair.lower() for pair in pairs))
@@ -38,11 +38,15 @@ def build_backfill_tasks(pairs: list[str], *, today, lookback_days: int = BACKFI
         today - timedelta(days=offset)
         for offset in range(lookback_days, 0, -1)
     ]
+    # Complete multi-timeframe history for higher-ranked pairs progressively instead of
+    # spending many cycles filling every pair's 1m history before any 5m/15m history.
+    # Never-attempted tasks still outrank retries in run_resumable_backfill_tasks, so a
+    # repeatedly failing early pair cannot starve later eligible pairs.
     return [
         (pair, day, interval)
-        for interval in BACKFILL_INTERVALS
-        for day in days
         for pair in normalized_pairs
+        for day in days
+        for interval in BACKFILL_INTERVALS
     ]
 
 
@@ -93,15 +97,25 @@ async def run_resumable_backfill_tasks(
             "tasks_skipped_completed": 0,
         })
 
+    # Inspect all checkpoints in one database round-trip. A full universe can
+    # create hundreds of pair/date/timeframe tasks; querying each key separately
+    # adds avoidable latency before the bounded 18-task execution budget begins.
+    task_specs = []
+    for index, (raw_pair, task_date, interval) in enumerate(tasks):
+        pair = raw_pair.lower()
+        job_name = backfill_task_job_name(pair, task_date, interval)
+        task_specs.append((index, pair, task_date, interval, job_name))
+    existing_by_name = await repository.get_scheduler_job_statuses(
+        job_names=[item[4] for item in task_specs]
+    )
+
     # Prioritize never-attempted tasks before retries. Otherwise a repeatedly
     # failing early task can consume every cycle's bounded budget and starve
     # later pairs/dates/timeframes indefinitely.
     pending_tasks = []
-    for index, (raw_pair, task_date, interval) in enumerate(tasks):
-        pair = raw_pair.lower()
+    for index, pair, task_date, interval, job_name in task_specs:
         stats = pair_stats(pair)
-        job_name = backfill_task_job_name(pair, task_date, interval)
-        existing = await repository.get_scheduler_job_status(job_name=job_name)
+        existing = existing_by_name.get(job_name)
         if existing and existing.get("last_state") == "completed":
             aggregate["tasks_skipped_completed"] += 1
             stats["tasks_skipped_completed"] += 1
