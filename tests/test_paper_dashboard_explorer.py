@@ -149,7 +149,10 @@ def test_manual_run_button_is_part_of_authenticated_overview():
     assert "function updateRunNowControl()" in dashboard
     assert "manualRunCooldownUntil" in dashboard
     assert "আবার চালানো যাবে" in dashboard
-    assert "lastEntryStarted+600000" in dashboard
+    assert "lastEntryStarted+120000" in dashboard
+    assert "function waitForManualAutoEntryCycle(previousStartedAt)" in dashboard
+    assert "await waitForManualAutoEntryCycle(previousStartedAt)" in dashboard
+    assert "১৫ মিনিটেও cycle completion পাওয়া যায়নি" in dashboard
 
 
 
