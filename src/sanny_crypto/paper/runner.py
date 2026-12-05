@@ -229,14 +229,11 @@ async def run_resumable_backfill_tasks(
                 task_state = "empty"
                 received = accepted = duplicates = rejected = 0
             else:
-                ingest = await market_data_processor.ingest_candles(
-                    candles, source="rest_historical",
-                )
-                accepted = ingest.accepted
-                duplicates = ingest.duplicates
-                rejected = ingest.stale + ingest.out_of_order + ingest.future_timestamp
                 received = len(candles)
+                accepted = duplicates = rejected = 0
 
+                # Validate the entire response before ingestion. A malformed response
+                # must not write candles outside this task's pair/timeframe/UTC day.
                 utc_day_start = datetime.combine(
                     task_date, datetime.min.time(), tzinfo=timezone.utc
                 )
@@ -261,25 +258,56 @@ async def run_resumable_backfill_tasks(
                     ):
                         date_scope_matches = False
 
-                unique_received = len(set(candle_timestamps))
-                if unique_received != len(candles):
+                unique_timestamps = set(candle_timestamps)
+                if len(unique_timestamps) != len(candles):
                     date_scope_matches = False
 
-                persisted_count = await persisted_count_for_task(
-                    pair, task_date, interval
-                )
-                persistence_matches = (
-                    persisted_count is None
-                    or persisted_count >= unique_received
-                )
-                if rejected:
+                if date_scope_matches:
+                    ingest = await market_data_processor.ingest_candles(
+                        candles, source="rest_historical",
+                    )
+                    accepted = ingest.accepted
+                    duplicates = ingest.duplicates
+                    rejected = (
+                        ingest.stale + ingest.out_of_order + ingest.future_timestamp
+                    )
+                    timestamp_reader = getattr(
+                        data_repository, "get_persisted_candle_timestamps", None
+                    )
+                    if callable(timestamp_reader):
+                        persisted_timestamps = await timestamp_reader(
+                            pair=pair,
+                            interval=interval,
+                            timestamps_ms=sorted(unique_timestamps),
+                        )
+                        persisted_count = len(persisted_timestamps)
+                        persistence_matches = unique_timestamps.issubset(
+                            persisted_timestamps
+                        )
+                    else:
+                        # Compatibility for test doubles and older repository adapters.
+                        persisted_count = await persisted_count_for_task(
+                            pair, task_date, interval
+                        )
+                        persistence_matches = (
+                            persisted_count is None
+                            or persisted_count >= len(unique_timestamps)
+                        )
+                else:
+                    # Reject the complete response instead of ingesting any out-of-scope
+                    # or duplicate timestamps from a malformed exchange response.
+                    rejected = received
+                    persisted_count = None
+                    persistence_matches = False
+
+                if not date_scope_matches:
+                    task_error = "Bitbank candle response did not match the requested UTC date/timeframe or contained duplicate timestamps."
+                elif rejected:
                     task_error = f"{rejected} candle quality rejections"
-                elif not date_scope_matches:
-                    task_error = "Bitbank candle response did not match the requested UTC date/timeframe."
                 elif not persistence_matches:
                     task_error = (
-                        f"Persisted candle coverage shortfall: "
-                        f"{persisted_count} of {unique_received} requested candles."
+                        "Persisted candle coverage shortfall (timestamp gap): "
+                        f"{persisted_count} of {len(unique_timestamps)} requested timestamps found."
                     )
                 else:
                     task_error = None

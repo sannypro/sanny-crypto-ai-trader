@@ -244,3 +244,37 @@ async def test_sqlite_repository_counts_persisted_candles_by_pair_interval_and_u
         assert batched[("btc_jpy", "5min", start // 86_400_000 + 1)] == 1
     finally:
         await repository.close()
+
+@pytest.mark.asyncio
+async def test_repository_verifies_exact_persisted_closed_candle_timestamps():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        start = 1_800_000_000_000
+        events = (
+            _candle_event("btc_jpy", "1min", start, start + 10),
+            _candle_event("btc_jpy", "1min", start + 60_000, start + 20),
+            _candle_event("btc_jpy", "5min", start + 120_000, start + 30),
+            _candle_event(
+                "btc_jpy", "1min", start + 180_000, start + 40,
+                source="aggregated_trade", is_closed=False,
+            ),
+            _candle_event("eth_jpy", "1min", start + 240_000, start + 50),
+        )
+        for event in events:
+            assert await repository.append_event(event)
+
+        persisted = await repository.get_persisted_candle_timestamps(
+            pair="BTC_JPY",
+            interval="1min",
+            timestamps_ms=[
+                start,
+                start + 60_000,
+                start + 120_000,
+                start + 180_000,
+                start + 240_000,
+            ],
+        )
+        assert persisted == {start, start + 60_000}
+    finally:
+        await repository.close()

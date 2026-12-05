@@ -1,0 +1,25 @@
+# Phase 6.25 — Historical backfill integrity
+
+## Scope
+
+Harden the existing resumable historical-candle worker in `src/sanny_crypto/paper/runner.py`. The paper scheduler's `paper_scheduler_jobs` table remains the single source of truth for task claims, retries and completion. No second checkpoint table or parallel backfill scheduler is introduced.
+
+## Correctness changes
+
+- Validate every returned candle against the requested pair, interval and UTC calendar day before ingestion.
+- Reject the entire response when it contains a wrong pair, wrong interval, out-of-day timestamp, invalid timestamp or duplicate timestamp. Rejected responses are not written to market history.
+- Verify the exact returned timestamps exist in persistent market storage before marking the task completed. A same-day aggregate count is not sufficient evidence because other timestamps could make that count look complete.
+- Treat missing exact timestamps as a retryable partial task. The next scheduler cycle can retry it under the existing retry interval and task budget.
+- Preserve the bounded task budget, never-attempted-task priority, retry fairness, Bitbank public GET-only access, selector readiness thresholds and paper-only trading mode.
+
+## Verification
+
+Regression coverage verifies:
+- Exact persisted timestamp lookup filters by pair, interval and closed-candle semantics.
+- A daily count that matches the response size cannot hide missing requested timestamps.
+- Out-of-scope responses are not ingested.
+- Existing resumable-backfill and readiness behavior remains unchanged.
+
+The walk-forward selector remains the final authority for market readiness. A completed daily task does not automatically make a pair eligible; the selector still checks required closed-candle counts, continuity, OHLC validity, freshness and timeframe overlap.
+
+No live orders, forced paper trades, leverage or risk-gate bypasses are added.

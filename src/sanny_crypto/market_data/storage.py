@@ -233,6 +233,48 @@ class SQLAlchemyMarketEventRepository:
             rows = (await connection.execute(statement)).mappings().all()
         return [NormalizedMarketEvent.model_validate(dict(row)) for row in rows]
 
+    async def get_persisted_candle_timestamps(
+        self,
+        *,
+        pair: str,
+        interval: str,
+        timestamps_ms: list[int],
+    ) -> set[int]:
+        """Return exact persisted closed-candle timestamps for a pair/timeframe."""
+        normalized_pair = pair.strip().lower()
+        if not normalized_pair:
+            raise ValueError("A market pair is required.")
+        if interval not in {"1min", "5min", "15min"}:
+            raise ValueError("Unsupported candle interval.")
+        requested = sorted({int(value) for value in timestamps_ms})
+        if not requested:
+            return set()
+
+        statement = select(
+            market_events.c.event_timestamp_ms,
+            market_events.c.source,
+            market_events.c.payload,
+        ).where(
+            market_events.c.pair == normalized_pair,
+            market_events.c.event_type == "candle",
+            market_events.c.event_timestamp_ms.in_(requested),
+        )
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(statement)).mappings().all()
+
+        persisted: set[int] = set()
+        for row in rows:
+            payload = row["payload"]
+            if payload.get("interval") != interval:
+                continue
+            if (
+                row["source"] != "rest_historical"
+                and payload.get("is_closed") is not True
+            ):
+                continue
+            persisted.add(int(row["event_timestamp_ms"]))
+        return persisted
+
     async def close(self) -> None:
         if self._owns_engine:
             await self.engine.dispose()
