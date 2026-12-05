@@ -735,7 +735,7 @@ function renderBot(scheduler,performance){
   setText("cycleInterval",scheduler.auto_entry_enabled?Math.round((scheduler.auto_entry_interval_seconds||3600)/60)+" মিনিটে একবার":"বন্ধ");
   setText("lastCycle",dateTime(scheduler.last_auto_entry_completed_at_ms));
   const lastEntryStarted=Number(scheduler.last_auto_entry_started_at_ms)||0;
-  if(lastEntryStarted)manualRunCooldownUntil=Math.max(manualRunCooldownUntil,lastEntryStarted+600000);
+  if(lastEntryStarted)manualRunCooldownUntil=Math.max(manualRunCooldownUntil,lastEntryStarted+120000);
   updateRunNowControl();
   setText("heroPositions",performance?performance.open_positions:"—");
   const model=scheduler.last_auto_entry_result?.gemini_assessments?.[0]?.model_used;
@@ -1221,6 +1221,21 @@ function renderDecisions(rows){
   decisionRecords=buildDecisionRecords(decisionAuditRows);
   renderDecisionExplorer();
 }
+async function waitForManualAutoEntryCycle(previousStartedAt){
+  const pollStartedAt=Date.now();
+  while(connected && Date.now()-pollStartedAt<15*60*1000){
+    await new Promise(resolve=>setTimeout(resolve,3000));
+    const scheduler=await request("scheduler");
+    const startedAt=Number(scheduler.last_auto_entry_started_at_ms)||0;
+    const completedAt=Number(scheduler.last_auto_entry_completed_at_ms)||0;
+    if(startedAt>previousStartedAt && scheduler.last_auto_entry_state!=="running" && completedAt>=startedAt){
+      return scheduler;
+    }
+    const elapsed=Math.floor((Date.now()-pollStartedAt)/1000);
+    setText("runNowNote","Paper cycle চলছে · "+elapsed+" sec · coin-wise audit তৈরি হলে dashboard নিজে refresh হবে।");
+  }
+  throw new Error("১৫ মিনিটেও cycle completion পাওয়া যায়নি। Scheduler/System tab-এর job state ও error পরীক্ষা করো।");
+}
 async function runAutoEntryNow(){
   if(!connected)return;
   const button=$("runNowBtn");
@@ -1228,16 +1243,22 @@ async function runAutoEntryNow(){
   updateRunNowControl();
   setText("runNowNote","তাৎক্ষণিক Paper cycle শুরু হচ্ছে। Risk ও strategy gate অপরিবর্তিত থাকবে।");
   try{
-    const outcome=await request("scheduler/run-now",{method:"POST",body:JSON.stringify({})});
-    const startedAt=Number(outcome.scheduler?.last_auto_entry_started_at_ms)||Date.now();
-    manualRunCooldownUntil=Math.max(manualRunCooldownUntil,startedAt+600000);
-    const state=outcome.state||"unknown";
-    const label=state==="running"?"Cycle চলছে · বিস্তারিত ফলাফল Decision Explorer-এ আসবে":state==="filled"?"Paper BUY fill হয়েছে":state==="no_trade"?"Cycle শেষ · কোনো trade হয়নি":state==="blocked"?"Safety gate trade আটকে দিয়েছে":"Cycle সম্পন্ন";
-    setText("runNowNote",label+" · শেষ হলে coin-wise AI/Python decision ও rejection reason Decision Explorer-এ দেখাবে। Live trading বন্ধ।");
-    setConnection(label,"good");
+    const before=await request("scheduler");
+    const previousStartedAt=Number(before.last_auto_entry_started_at_ms)||0;
+    await request("scheduler/run-now",{method:"POST",body:JSON.stringify({})});
+    manualRunCooldownUntil=Math.max(manualRunCooldownUntil,Date.now()+120000);
+    setText("runNowNote","Cycle accepted · এখন backend completion ও নতুন decision audit-এর জন্য অপেক্ষা করছি।");
+    const completed=await waitForManualAutoEntryCycle(previousStartedAt);
+    const state=completed.last_auto_entry_state||"unknown";
+    const label=state==="filled"?"Paper BUY fill হয়েছে":state==="no_trade"?"Cycle শেষ · কোনো trade হয়নি":state==="blocked"?"Safety gate trade আটকে দিয়েছে":state==="error"?"Cycle error হয়েছে":"Cycle সম্পন্ন";
+    setText("runNowNote",label+" · নতুন coin-wise AI/Python decision reload করা হচ্ছে। Live trading বন্ধ।");
+    setConnection(label,state==="error"?"warn":"good");
     await refreshDashboard();
+    if(state==="error" && completed.last_auto_entry_error){
+      setText("runNowNote",label+" · "+completed.last_auto_entry_error);
+    }
   }catch(error){
-    if(error.status===429)manualRunCooldownUntil=Math.max(manualRunCooldownUntil,Date.now()+600000);
+    if(error.status===429)manualRunCooldownUntil=Math.max(manualRunCooldownUntil,Date.now()+120000);
     setText("runNowNote",error.message);
     setConnection("Manual run হয়নি",error.status===409||error.status===429?"warn":"bad");
   }finally{
