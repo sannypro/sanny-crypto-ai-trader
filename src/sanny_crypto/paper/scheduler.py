@@ -54,6 +54,7 @@ class PaperPositionScheduler:
         self._lease_held = False
         self._running = False  # Long-lived run_forever loop, not the current pass.
         self._pass_active = False
+        self._shadow_task: asyncio.Task | None = None
 
     async def _renew_until_stopped(self, stop_event: asyncio.Event) -> bool:
         """Heartbeat the shared lease; return False if ownership was lost."""
@@ -74,20 +75,35 @@ class PaperPositionScheduler:
                     return False
         return True
 
+    async def _run_shadow_tracking(self, *, now_ms: int) -> None:
+        """Run observational markouts outside the position and entry scheduler path."""
+        try:
+            await self.paper_shadow_trade_tracker.process_pending(now_ms=now_ms)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Shadow bookkeeping must never interrupt position or entry scheduling.
+            LOGGER.warning(
+                "Paper shadow outcome update failed (%s)",
+                type(exc).__name__,
+            )
+
+    def _start_shadow_tracking(self, *, now_ms: int) -> None:
+        """Start one non-blocking shadow pass; never overlap a previous pass."""
+        if self.paper_shadow_trade_tracker is None:
+            return
+        if self._shadow_task is not None and not self._shadow_task.done():
+            return
+        self._shadow_task = asyncio.create_task(
+            self._run_shadow_tracking(now_ms=now_ms),
+            name="paper-shadow-outcome-tracker",
+        )
+
     async def _run_scheduled_work(self, *, now_ms: int):
         """Manage exits each tick and run autonomous selection only when its DB cadence is due."""
         result = await self.paper_position_manager.manage_positions(now_ms=now_ms)
         self.last_result = result
-        if self.paper_shadow_trade_tracker is not None:
-            try:
-                await self.paper_shadow_trade_tracker.process_pending(now_ms=now_ms)
-            except Exception as exc:
-                # Shadow bookkeeping is strictly observational and must never interrupt
-                # stop/target management or the autonomous paper-entry cadence.
-                LOGGER.warning(
-                    "Paper shadow outcome update failed (%s)",
-                    type(exc).__name__,
-                )
+        self._start_shadow_tracking(now_ms=now_ms)
         if self.paper_auto_entry_service is None:
             return result
         due = await self.paper_ledger_repository.claim_scheduler_job(
@@ -231,6 +247,9 @@ class PaperPositionScheduler:
                 except TimeoutError:
                     continue
         finally:
+            if self._shadow_task is not None and not self._shadow_task.done():
+                self._shadow_task.cancel()
+                await asyncio.gather(self._shadow_task, return_exceptions=True)
             if self._lease_held:
                 self._lease_held = False
                 await self.paper_ledger_repository.release_worker_lease(
