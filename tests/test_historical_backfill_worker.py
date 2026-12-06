@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 import sanny_crypto.market_data.backfill_worker as backfill_worker
 from sanny_crypto.market_data.backfill_worker import HistoricalBackfillWorker
@@ -219,3 +220,97 @@ def test_readiness_batch_is_stable_across_restarts_and_handles_small_universes()
             cycle_index=0,
             batch_size=0,
         )
+
+
+@pytest.mark.asyncio
+async def test_backfill_readiness_timeout_defers_only_affected_pair(monkeypatch):
+    now_ms = 1_800_000_000_000
+    candidates = [
+        SimpleNamespace(
+            pair=pair, state="eligible", enabled=True,
+            exchange_status="NORMAL", rejection_reasons=[],
+        )
+        for pair in ("btc_jpy", "eth_jpy", "xrp_jpy")
+    ]
+
+    class Catalog:
+        async def get_pairs(self):
+            return [item.pair for item in candidates]
+
+        async def get_statuses(self):
+            return []
+
+    class Market:
+        async def get_tickers(self, *, quote_currency):
+            return []
+
+    class Scanner:
+        def scan(self, *args, **kwargs):
+            return SimpleNamespace(
+                candidates=candidates, eligible_count=3, universe_count=3
+            )
+
+    class Backtest:
+        async def load_frames(self, pair, **kwargs):
+            if pair == "eth_jpy":
+                raise OperationalError("SELECT", {}, Exception("statement timeout"))
+            return {}
+
+    async def empty_unfinished():
+        return []
+
+    captured = {}
+
+    async def fake_runner(repository, client, processor, tasks, **kwargs):
+        captured["tasks"] = tasks
+        return {
+            "tasks_attempted": 0, "tasks_completed": 0, "tasks_partial": 0,
+            "tasks_failed": 0, "tasks_deferred": 0,
+            "tasks_skipped_completed": 0, "budget_exhausted": False,
+        }
+
+    monkeypatch.setattr(
+        backfill_worker, "requires_historical_backfill",
+        lambda readiness: readiness.pair == "btc_jpy",
+    )
+    monkeypatch.setattr(
+        backfill_worker.SelectionDataReadiness, "evaluate",
+        lambda self, pair, frames, *, now_ms: SelectionDataReadinessResponse(
+            pair=pair, generated_at_ms=now_ms,
+            status="insufficient_data" if pair == "btc_jpy" else "ready",
+            readiness_code="PENDING_DATA" if pair == "btc_jpy" else "READY",
+            eligible_for_walk_forward=pair != "btc_jpy",
+            observed_1m_candles=0, observed_5m_candles=0,
+            observed_15m_candles=0,
+            blocking_reasons=["insufficient_15min_candles:0_of_640"]
+            if pair == "btc_jpy" else [],
+        ),
+    )
+    monkeypatch.setattr(
+        backfill_worker, "run_resumable_backfill_tasks", fake_runner
+    )
+
+    application = SimpleNamespace(
+        state=SimpleNamespace(
+            settings=SimpleNamespace(
+                quote_currency="JPY", paper_auto_entry_candle_limit=12000
+            ),
+            bitbank_catalog_client=Catalog(),
+            bitbank_public_client=Market(),
+            market_scanner_engine=Scanner(),
+            backtest_service=Backtest(),
+            paper_ledger_repository=SimpleNamespace(
+                list_unfinished_backfill_tasks=empty_unfinished
+            ),
+            market_data_processor=object(),
+        )
+    )
+    worker = HistoricalBackfillWorker(
+        application=application, interval_seconds=300,
+        initial_delay_seconds=0, readiness_candidates_per_cycle=3,
+    )
+
+    summary = await worker.run_cycle(now_ms=now_ms)
+
+    assert summary["readiness_scan_failures"] == 1
+    assert {task[0] for task in captured["tasks"]} == {"btc_jpy"}
