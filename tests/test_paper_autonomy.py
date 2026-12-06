@@ -81,7 +81,11 @@ class FakeMarket:
 
 
 class FakeBacktest:
+    def __init__(self):
+        self.load_limits = []
+
     async def load_frames(self, pair, *, limit, now_ms):
+        self.load_limits.append((pair, limit))
         return {
             interval: [
                 FakeCandle(pair, interval, NOW - 60_000 * (60-index))
@@ -276,6 +280,7 @@ async def test_auto_entry_runs_gemini_then_python_then_walkforward_then_paper_ex
     assert calls == ["gemini", "python", "walkforward", "execution"]
     assert len(gemini.calls) == 1
     assert gemini.calls[0]["pair"] == "btc_jpy"
+    assert service.backtest_service.load_limits == [("btc_jpy", 300)]
     assert gemini.calls[0]["closed_candles"]["1min"]
     assert market.depth_calls == 1
     request, used_now = execution.requests[0]
