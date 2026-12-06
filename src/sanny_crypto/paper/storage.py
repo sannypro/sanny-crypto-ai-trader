@@ -317,20 +317,10 @@ class SQLAlchemyPaperLedgerRepository:
                     "ALTER TABLE public.paper_realized_exits "
                     "ADD COLUMN IF NOT EXISTS sell_order_id VARCHAR(64)"
                 ))
-                # Paper ledger tables are server-side only. RLS with no policies already
-                # denies client rows; revoke direct Data API grants as defense in depth.
-                preparer = connection.dialect.identifier_preparer
-                for table in metadata.sorted_tables:
-                    if not table.name.startswith("paper_"):
-                        continue
-                    schema = table.schema or "public"
-                    qualified_name = (
-                        f"{preparer.quote_schema(schema)}.{preparer.quote(table.name)}"
-                    )
-                    await connection.execute(text(
-                        f"REVOKE ALL PRIVILEGES ON TABLE {qualified_name} "
-                        "FROM anon, authenticated, PUBLIC"
-                    ))
+                # initialize_metadata() already enables RLS and conditionally revokes
+                # public/anon/authenticated grants for every table in this metadata.
+                # Repeating unconditional REVOKE statements here causes redundant
+                # PostgREST schema reload notifications on every application startup.
             elif connection.dialect.name == "sqlite":
                 # SQLite CREATE TABLE IF NOT EXISTS does not add columns to an existing table.
                 migrations = (
