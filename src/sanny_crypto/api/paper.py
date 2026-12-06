@@ -258,6 +258,60 @@ async def login_dashboard(
     return {"authenticated": True}
 
 
+@router.post("/auth/recover")
+async def recover_dashboard_password(
+    request: Request,
+    payload: DashboardLoginRequest,
+    response: Response,
+    recovery_token: str | None = Header(default=None, alias="X-Dashboard-Recovery-Token"),
+) -> dict[str, bool]:
+    """Rotate the dashboard password using the separately configured recovery secret."""
+    retry_after = await _dashboard_auth_is_limited(request)
+    if retry_after:
+        _raise_dashboard_auth_rate_limit(retry_after)
+
+    settings = request.app.state.settings
+    configured_token = getattr(settings, "paper_dashboard_token", None)
+    expected_token = configured_token.get_secret_value() if configured_token is not None else ""
+    if (
+        len(expected_token) < 32
+        or not recovery_token
+        or not secrets.compare_digest(recovery_token, expected_token)
+    ):
+        retry_after = await _record_dashboard_auth_failure(request)
+        if retry_after:
+            _raise_dashboard_auth_rate_limit(retry_after)
+        raise HTTPException(status_code=403, detail="Invalid dashboard recovery token.")
+
+    credential = await _get_dashboard_credential(request)
+    if credential is None:
+        raise HTTPException(status_code=409, detail="No dashboard password exists; use first-time setup.")
+
+    salt = secrets.token_bytes(24).hex()
+    digest = _password_digest(payload.password, salt)
+    engine = request.app.state.paper_ledger_repository.engine
+    async with engine.begin() as connection:
+        result = await connection.execute(text("""
+            UPDATE paper_dashboard_credentials
+            SET password_salt = :salt,
+                password_hash = :digest,
+                updated_at_ms = :updated
+            WHERE credential_id = 'primary'
+        """), {"salt": salt, "digest": digest, "updated": int(time.time() * 1000)})
+        if result.rowcount != 1:
+            raise HTTPException(status_code=409, detail="Dashboard credentials changed; reload and try again.")
+
+    await _clear_dashboard_auth_failures(request)
+    expires_at = int(time.time()) + DASHBOARD_SESSION_SECONDS
+    signature = _dashboard_session_signature(digest, expires_at)
+    response.set_cookie(
+        key=DASHBOARD_SESSION_COOKIE, value=f"{expires_at}.{signature}",
+        max_age=DASHBOARD_SESSION_SECONDS, path="/",
+        secure=request.url.scheme == "https", httponly=True, samesite="strict",
+    )
+    return {"authenticated": True, "password_reset": True}
+
+
 @router.post("/auth/logout")
 async def logout_dashboard(request: Request, response: Response) -> dict[str, bool]:
     response.delete_cookie(
