@@ -94,6 +94,13 @@
 - Add an integration test proving a scheduled (not manual) auto-entry is persisted as `interrupted`, releases the lease, and exits cleanly.
 - Do not merge/deploy until CI passes; verify the next restart leaves no orphaned `running` row and that the next scheduled tick can reclaim `interrupted` immediately.
 
+### Stage 10.2 provider diagnostics — implementation pending CI
+
+- The live scheduled paper run at 2026-12-05 21:37 UTC showed Gemini primary HTTP 429 followed by same-provider Lite fallback; the cycle completed without a paper fill. Render preflight confirms Gemini and OpenRouter credentials configured, while Groq is not configured there.
+- Existing main already has multi-provider order Gemini -> optional Groq -> OpenRouter and pair-level failure handling. The new change adds safe structured Gemini quota category/ID/metric/value/model/location and retry-delay metadata without persisting provider messages, response bodies, prompts or credentials.
+- OpenAI-compatible fallback parsing accepts both string content and text-part arrays, and records bounded shape/finish-reason/validation codes when a provider returns malformed structured output.
+- Provider order, configured models, risk gates, trade cadence, cash, paper-only mode and live-order permissions are unchanged. CI must pass before merge/deploy.
+
 ### Important interpretation
 The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
 
