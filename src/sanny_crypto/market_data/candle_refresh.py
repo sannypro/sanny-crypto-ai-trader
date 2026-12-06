@@ -20,7 +20,8 @@ REFRESH_INTERVALS: tuple[CandleInterval, ...] = ("1min", "5min", "15min")
 
 class CandleClient(Protocol):
     async def get_candlesticks(
-        self, pair: str, interval: CandleInterval, date: str | None = None
+        self, pair: str, interval: CandleInterval, date: str | None = None,
+        *, lookback_seconds: int = 14_400,
     ) -> list[Candle]: ...
 
 
@@ -78,7 +79,9 @@ async def refresh_recent_candles(
         for interval in REFRESH_INTERVALS:
             totals["requests"] += 1
             try:
-                candles = await client.get_candlesticks(pair, interval)
+                candles = await client.get_candlesticks(
+                    pair, interval, lookback_seconds=lookback_seconds
+                )
                 totals["candles_received"] += len(candles)
                 duration_ms = INTERVAL_MS[interval]
                 recent_closed = [
