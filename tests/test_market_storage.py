@@ -432,3 +432,73 @@ async def test_batched_candle_coverage_rejects_invalid_statement_timeout():
             end_timestamp_ms=1_800_000_864_000,
             statement_timeout_ms=0,
         )
+
+
+@pytest.mark.asyncio
+async def test_sqlite_candle_history_pages_do_not_overlap_and_keep_latest_revisions():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        start = 1_800_000_000_000
+        events = []
+        for offset in range(5):
+            timestamp = start + offset * 60_000
+            events.append(_candle_event("btc_jpy", "1min", timestamp, timestamp + 10))
+            if offset in {1, 3}:
+                events.append(
+                    _candle_event(
+                        "btc_jpy", "1min", timestamp, timestamp + 20,
+                        source="aggregated_trade",
+                    )
+                )
+        for event in events:
+            assert await repository.append_event(event)
+
+        first = await repository.list_candle_events_page(
+            pair="btc_jpy", interval="1min", limit=2,
+            start_timestamp_ms=start,
+        )
+        assert [row.event_timestamp_ms for row in first] == [
+            start + 4 * 60_000, start + 3 * 60_000,
+        ]
+        assert first[1].received_at_ms == start + 3 * 60_000 + 20
+
+        second = await repository.list_candle_events_page(
+            pair="btc_jpy", interval="1min", limit=2,
+            start_timestamp_ms=start,
+            end_timestamp_ms=first[-1].event_timestamp_ms,
+        )
+        assert [row.event_timestamp_ms for row in second] == [
+            start + 2 * 60_000, start + 1 * 60_000,
+        ]
+        assert second[-1].received_at_ms == start + 60_000 + 20
+
+        third = await repository.list_candle_events_page(
+            pair="btc_jpy", interval="1min", limit=2,
+            start_timestamp_ms=start,
+            end_timestamp_ms=second[-1].event_timestamp_ms,
+        )
+        assert [row.event_timestamp_ms for row in third] == [start]
+        assert not (
+            {row.event_timestamp_ms for row in first}
+            & {row.event_timestamp_ms for row in second}
+        )
+        assert not (
+            {row.event_timestamp_ms for row in second}
+            & {row.event_timestamp_ms for row in third}
+        )
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_candle_history_page_rejects_end_before_start():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    with pytest.raises(ValueError, match="end timestamp"):
+        await repository.list_candle_events_page(
+            pair="btc_jpy",
+            interval="1min",
+            limit=100,
+            start_timestamp_ms=2_000,
+            end_timestamp_ms=2_000,
+        )
