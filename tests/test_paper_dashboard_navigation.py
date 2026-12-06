@@ -62,7 +62,7 @@ def test_sidebar_navigation_targets_existing_dashboard_sections():
 
     for behavior in (
         "const setActiveMenu=(category,targetId)=>",
-        "const closeMobileMenu=()=>{",
+        "const closeMobileMenu=(restoreFocus=false)=>{",
         'event.key==="Escape"',
         'mobileToggle.setAttribute("aria-expanded"',
         'target.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"})',
