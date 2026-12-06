@@ -427,6 +427,62 @@ th{letter-spacing:.75px}
  .menu-link:active,.btn:active,.dashboard-mobile-toggle:active,.category-tab:active{transform:none}
 }
 
+
+/* Refined navigation system */
+.dashboard-layout{grid-template-columns:264px minmax(0,1fr);align-items:start;gap:20px}
+.dashboard-sidebar{
+  position:sticky;top:14px;max-height:calc(100dvh - 28px);overflow:auto;
+  padding:16px 13px 13px;scrollbar-width:thin;scrollbar-color:#344a66 transparent;
+}
+.dashboard-sidebar::-webkit-scrollbar{width:5px}
+.dashboard-sidebar::-webkit-scrollbar-thumb{background:#344a66;border-radius:9px}
+.sidebar-brand{padding:4px 5px 14px}
+.sidebar-mode{margin:12px 1px 15px}
+.menu-search-wrap{padding:0 2px 15px;margin-bottom:14px;border-bottom:1px solid var(--line2)}
+.menu-search-label{display:block;margin:0 0 7px 2px;color:#8194ae;font-size:9px;font-weight:900;letter-spacing:1.1px}
+.menu-search-box{display:flex;align-items:center;gap:8px;padding:0 9px;border:1px solid #30445f;border-radius:11px;background:#0a1423;transition:border-color .18s,box-shadow .18s}
+.menu-search-box:focus-within{border-color:#4e9d8b;box-shadow:0 0 0 3px rgba(86,224,176,.09)}
+.menu-search-box>span{font-size:17px;color:#8ea6c5}
+.menu-search-box input{width:100%;min-width:0;padding:10px 0;border:0;outline:0;background:transparent;color:var(--text);font-size:11px}
+.menu-search-box input::placeholder{color:#71839d}
+.menu-search-box kbd{flex:0 0 auto;padding:3px 5px;border:1px solid #34465e;border-radius:5px;color:#8fa2bd;font-size:8px}
+.menu-search-foot{display:flex;justify-content:space-between;gap:8px;margin:6px 2px 0;color:#71839d;font-size:9px}
+.menu-search-foot span:last-child{color:#9bb0ca;font-weight:800}
+.menu-group{margin:0 0 12px}
+.menu-group-title{
+  display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;
+  margin:0 0 5px;padding:7px 8px;border:0;border-radius:8px;background:transparent;
+  color:#8194ae;text-align:left;cursor:pointer;transition:background .16s,color .16s
+}
+.menu-group-title:hover{background:#142238;color:#c9d8ec}
+.menu-group-name{font-size:9px;font-weight:900;letter-spacing:1.2px}
+.menu-group-meta{display:flex;align-items:center;gap:7px}
+.menu-group-count{display:grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border:1px solid #2b3d55;border-radius:6px;background:#111e30;color:#8fa3be;font-size:9px;font-weight:800}
+.menu-group-chevron{font-size:14px;transition:transform .2s ease}
+.menu-group.is-collapsed .menu-group-chevron{transform:rotate(-90deg)}
+.menu-group-items{display:grid;gap:3px;overflow:hidden}
+.menu-group.is-collapsed .menu-group-items{display:none}
+.menu-link{position:relative;min-height:45px;margin:0;padding:7px 9px;gap:10px;border:1px solid transparent}
+.menu-link[hidden],.menu-group[hidden]{display:none!important}
+.menu-icon{width:30px;height:30px;border-radius:10px;font-size:14px}
+.menu-copy b{font-size:11px;letter-spacing:.01em}
+.menu-copy small{font-size:9px;line-height:1.35}
+.menu-item-arrow{margin-left:auto;color:#6f849f;font-size:11px;opacity:0;transform:translateX(-3px);transition:opacity .16s,transform .16s}
+.menu-link:hover .menu-item-arrow,.menu-link.active .menu-item-arrow{opacity:1;transform:translateX(0)}
+.menu-link.active{border-color:#2d6658;background:linear-gradient(105deg,rgba(28,82,68,.62),rgba(20,43,50,.48))}
+.menu-link:focus-visible,.menu-group-title:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.sidebar-footer{margin-top:14px;padding:12px 9px 3px}
+@media(max-width:1050px){.dashboard-layout{grid-template-columns:238px minmax(0,1fr);gap:14px}}
+@media(max-width:760px){
+ .dashboard-sidebar{position:fixed;top:66px;left:10px;right:10px;bottom:12px;max-height:none;padding:15px 13px 18px}
+ .menu-search-box input{font-size:13px}
+ .menu-group{margin-bottom:10px}
+ .menu-link{min-height:48px}
+}
+@media(prefers-reduced-motion:reduce){
+ .menu-group-chevron,.menu-item-arrow,.menu-search-box{transition:none}
+}
+
 </style>
 <script>
   window.tailwind = window.tailwind || {};
@@ -2019,7 +2075,8 @@ function setupDashboardCategories(){
       '<div class="sidebar-brand-mark">S</div>'+
       '<div><strong>SANNY <span>AI TRADER</span></strong><small>Trading workspace</small></div>'+
     '</div>'+
-    '<div class="sidebar-mode"><i class="dot"></i> PAPER ENVIRONMENT · LIVE OFF</div>';
+    '<div class="sidebar-mode"><i class="dot"></i> PAPER ENVIRONMENT · LIVE OFF</div>'+
+    '<div class="menu-search-wrap"><label class="menu-search-label" for="menuSearch">QUICK NAVIGATION</label><div class="menu-search-box"><span aria-hidden="true">⌕</span><input id="menuSearch" type="search" placeholder="Find a page..." autocomplete="off" aria-label="Search dashboard pages"><kbd>⌘ K</kbd></div><div class="menu-search-foot"><span>Jump to any workspace</span><span id="menuSearchCount">13 pages</span></div></div>';
 
   const menuGroups=[
     {title:"WORKSPACE",items:[
@@ -2048,26 +2105,73 @@ function setupDashboardCategories(){
     ]}
   ];
   const menuButtons=[];
+  const menuGroupsByKey=new Map();
   for(const groupData of menuGroups){
     const group=document.createElement("section");
     group.className="menu-group";
-    const heading=document.createElement("h3");
+    group.dataset.group=groupData.title.toLowerCase().replace(/[^a-z0-9]+/g,"-");
+    const heading=document.createElement("button");
+    heading.type="button";
     heading.className="menu-group-title";
-    heading.textContent=groupData.title;
-    group.appendChild(heading);
+    heading.setAttribute("aria-expanded","true");
+    heading.innerHTML='<span class="menu-group-name">'+groupData.title+'</span><span class="menu-group-meta"><span class="menu-group-count">'+groupData.items.length+'</span><span class="menu-group-chevron" aria-hidden="true">⌄</span></span>';
+    const list=document.createElement("div");
+    list.className="menu-group-items";
+    heading.addEventListener("click",()=>{
+      const collapsed=group.classList.toggle("is-collapsed");
+      heading.setAttribute("aria-expanded",collapsed?"false":"true");
+    });
+    group.append(heading,list);
     for(const item of groupData.items){
       const button=document.createElement("button");
       button.type="button";
       button.className="menu-link";
       button.dataset.page=item.page;
+      button.dataset.search=(item.label+" "+item.detail+" "+groupData.title).toLowerCase();
       button.innerHTML=
         '<span class="menu-icon" aria-hidden="true">'+item.icon+'</span>'+
-        '<span class="menu-copy"><b>'+item.label+'</b><small>'+item.detail+'</small></span>';
-      group.appendChild(button);
+        '<span class="menu-copy"><b>'+item.label+'</b><small>'+item.detail+'</small></span>'+
+        '<span class="menu-item-arrow" aria-hidden="true">↗</span>';
+      list.appendChild(button);
       menuButtons.push(button);
     }
     sidebar.appendChild(group);
+    menuGroupsByKey.set(groupData.title,group);
   }
+  const menuSearch=sidebar.querySelector("#menuSearch");
+  const menuSearchCount=sidebar.querySelector("#menuSearchCount");
+  const applyMenuSearch=()=>{
+    const query=(menuSearch.value||"").trim().toLowerCase();
+    let visible=0;
+    for(const [title,group] of menuGroupsByKey){
+      const buttons=[...group.querySelectorAll(".menu-link")];
+      let groupVisible=0;
+      for(const button of buttons){
+        const match=!query||button.dataset.search.includes(query);
+        button.hidden=!match;
+        if(match){visible++;groupVisible++;}
+      }
+      group.hidden=groupVisible===0;
+      if(query&&groupVisible){group.classList.remove("is-collapsed");group.querySelector(".menu-group-title").setAttribute("aria-expanded","true");}
+    }
+    menuSearchCount.textContent=query?visible+" found":"13 pages";
+  };
+  menuSearch.addEventListener("input",applyMenuSearch);
+  menuSearch.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&menuSearch.value){menuSearch.value="";applyMenuSearch();menuSearch.blur();}
+    if(event.key==="Enter"){
+      const first=menuButtons.find(button=>!button.hidden);
+      if(first)first.click();
+    }
+  });
+  document.addEventListener("keydown",event=>{
+    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="k"){
+      event.preventDefault();menuSearch.focus();menuSearch.select();
+    }
+    if(event.key==="/"&&!/input|textarea/i.test(document.activeElement?.tagName||"")){
+      event.preventDefault();menuSearch.focus();
+    }
+  });
   const sidebarFooter=document.createElement("div");
   sidebarFooter.className="sidebar-footer";
   sidebarFooter.innerHTML='<strong>Paper trading only</strong><span>Simulated execution · Exchange live orders are disabled</span>';
@@ -2132,6 +2236,11 @@ function setupDashboardCategories(){
     }
     const selected=menuButtons.find(button=>button.dataset.page===page);
     const currentLabel=selected?.querySelector("b")?.textContent||"Overview";
+    const activeGroup=selected?.closest(".menu-group");
+    if(activeGroup){
+      activeGroup.classList.remove("is-collapsed");
+      activeGroup.querySelector(".menu-group-title")?.setAttribute("aria-expanded","true");
+    }
     $("mobileCurrentSection").textContent=currentLabel;
     mobileToggle.setAttribute("aria-label","Open menu. Current page: "+currentLabel);
   };
