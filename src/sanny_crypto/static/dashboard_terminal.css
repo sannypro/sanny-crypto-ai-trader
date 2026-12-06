@@ -223,7 +223,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
  .workspace-tab.active:after{bottom:-4px}
  .header-right{grid-column:2;grid-row:1}
 }
-@media(max-width:760px){
+@media(max-width:760px), (max-device-width:760px){
  .shell{padding:0 9px calc(88px + env(safe-area-inset-bottom))}
  .header{
   position:relative;grid-template-columns:minmax(0,1fr) auto;gap:7px;min-height:61px;padding:8px 0;
@@ -334,7 +334,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .workspace-tab-label-mobile{display:none!important}
 
 /* iPhone / small-screen app experience: deliberate mobile layout, not a scaled desktop. */
-@media(max-width:760px){
+@media(max-width:760px), (max-device-width:760px){
   html,body{width:100%;min-width:0;overflow-x:hidden}
   body{font-size:14px;-webkit-text-size-adjust:100%;text-size-adjust:100%}
   .shell{width:100%;max-width:none;margin:0;padding:0 12px calc(104px + env(safe-area-inset-bottom))}
@@ -456,7 +456,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   button,.workspace-tab,.btn{touch-action:manipulation}
   :is(button,a,input,select,textarea,[role="button"],[role="tab"]){scroll-margin-block:90px}
 }
-@media(max-width:420px){
+@media(max-width:420px), (max-device-width:420px){
   .shell{padding-left:10px;padding-right:10px}
   .dashboard-workspace-nav{left:6px;right:6px;gap:2px;padding:5px 4px}
   .workspace-tab{min-height:54px;padding:4px 1px}

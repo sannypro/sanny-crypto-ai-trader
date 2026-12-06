@@ -488,7 +488,7 @@ def paper_dashboard():
     """Serve the paper trading dashboard with the terminal workspace theme."""
     static_dir = Path(__file__).parent / "static"
     dashboard_file = static_dir / "paper_dashboard.html"
-    stylesheet = '<link rel="stylesheet" href="/dashboard-terminal.css?v=6">'
+    stylesheet = '<link rel="stylesheet" href="/dashboard-terminal.css?v=7">'
     html = dashboard_file.read_text(encoding="utf-8").replace("</head>", f"{stylesheet}</head>", 1)
     return HTMLResponse(content=html)
 
