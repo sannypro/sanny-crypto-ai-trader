@@ -1,11 +1,9 @@
 """Read-only endpoints for stored, normalized market-data events."""
 
 import asyncio
-import hashlib
-import hmac
-import json
 import time
 
+import httpx
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 
 from sanny_crypto.exchange.bitbank.catalog import BitbankCatalogError
@@ -20,9 +18,43 @@ from sanny_crypto.selection.models import (
 
 router = APIRouter(prefix="/market-data", tags=["normalized-market-data"])
 
-BACKFILL_SIGNATURE_MAX_AGE_SECONDS = 300
-BACKFILL_SIGNATURE_BODY = {"source": "supabase-cron"}
-BACKFILL_SIGNATURE_MAX_BODY_BYTES = 128
+GITHUB_BACKFILL_REPOSITORY = "sannypro/sanny-crypto-ai-trader"
+GITHUB_BACKFILL_WORKFLOW_PATH = ".github/workflows/market-data-backfill.yml"
+
+
+async def verify_github_actions_backfill_run(run_id: str, token: str) -> bool:
+    """Verify the short-lived repository-scoped GitHub Actions token and run."""
+    if not run_id.isascii() or not run_id.isdecimal() or len(run_id) > 20:
+        return False
+    if not token or len(token) < 20:
+        return False
+
+    url = (
+        "https://api.github.com/repos/"
+        f"{GITHUB_BACKFILL_REPOSITORY}/actions/runs/{run_id}"
+    )
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            response = await client.get(url, headers=headers)
+            response.raise_for_status()
+            run = response.json()
+    except (httpx.HTTPError, ValueError):
+        return False
+
+    repository = run.get("repository") or {}
+    return (
+        run.get("id") == int(run_id)
+        and repository.get("full_name") == GITHUB_BACKFILL_REPOSITORY
+        and run.get("path") == GITHUB_BACKFILL_WORKFLOW_PATH
+        and run.get("event") in {"schedule", "workflow_dispatch", "push"}
+        and run.get("status") == "in_progress"
+        and run.get("head_branch") == "main"
+    )
 
 
 def get_processor(request: Request) -> MarketDataProcessor:
@@ -66,71 +98,20 @@ async def market_data_status(request: Request):
 @router.post("/backfill/cycle")
 async def run_historical_backfill_cycle(
     request: Request,
-    x_backfill_timestamp: str | None = Header(
-        default=None, alias="X-Backfill-Timestamp"
-    ),
-    x_backfill_signature: str | None = Header(
-        default=None, alias="X-Backfill-Signature"
-    ),
+    x_github_run_id: str | None = Header(default=None, alias="X-GitHub-Run-ID"),
+    x_github_token: str | None = Header(default=None, alias="X-GitHub-Token"),
 ):
-    """Run one bounded historical batch authenticated by a short-lived HMAC signature."""
+    """Run one bounded batch only from the approved repository workflow."""
     settings = request.app.state.settings
-    configured_token = settings.backfill_admin_token
-    if configured_token is None or not configured_token.get_secret_value():
+    if not settings.backfill_github_actions_mode:
         raise HTTPException(
             status_code=503,
-            detail="Scheduled historical backfill is not configured.",
+            detail="GitHub Actions backfill trigger is not enabled.",
         )
-
-    # Keep the externally-triggered endpoint narrow: one tiny, fixed JSON body,
-    # a short timestamp window, and an HMAC signature. The shared secret itself
-    # never travels through pg_net's queued HTTP headers.
-    content_length = request.headers.get("content-length")
-    if content_length is not None:
-        try:
-            if int(content_length) > BACKFILL_SIGNATURE_MAX_BODY_BYTES:
-                raise HTTPException(status_code=413, detail="Backfill request body is too large.")
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Invalid Content-Length.") from exc
-    raw_body = await request.body()
-    if len(raw_body) > BACKFILL_SIGNATURE_MAX_BODY_BYTES:
-        raise HTTPException(status_code=413, detail="Backfill request body is too large.")
-
-    try:
-        payload = json.loads(raw_body)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise HTTPException(status_code=403, detail="Invalid backfill schedule signature.") from exc
-    if payload != BACKFILL_SIGNATURE_BODY:
-        raise HTTPException(status_code=403, detail="Invalid backfill schedule signature.")
-
-    if (
-        not x_backfill_timestamp
-        or not x_backfill_timestamp.isascii()
-        or not x_backfill_timestamp.isdecimal()
-        or len(x_backfill_timestamp) > 12
-        or not x_backfill_signature
-        or len(x_backfill_signature) != 64
-    ):
-        raise HTTPException(status_code=403, detail="Invalid backfill schedule signature.")
-
-    timestamp_seconds = int(x_backfill_timestamp)
-    now_seconds = int(time.time())
-    if abs(now_seconds - timestamp_seconds) > BACKFILL_SIGNATURE_MAX_AGE_SECONDS:
-        raise HTTPException(status_code=403, detail="Expired backfill schedule signature.")
-
-    # PostgreSQL jsonb::text uses the same stable key ordering and whitespace as
-    # this canonical representation for the fixed ASCII payload above.
-    canonical_body = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
-    if raw_body != canonical_body:
-        raise HTTPException(status_code=403, detail="Invalid backfill schedule signature.")
-    signed_message = x_backfill_timestamp.encode("ascii") + b"." + canonical_body
-    expected_signature = hmac.new(
-        configured_token.get_secret_value().encode("utf-8"),
-        signed_message,
-        hashlib.sha256,
-    ).hexdigest()
-    if not hmac.compare_digest(x_backfill_signature.lower(), expected_signature):
-        raise HTTPException(status_code=403, detail="Invalid backfill schedule signature.")
+    if not x_github_run_id or not x_github_token:
+        raise HTTPException(status_code=403, detail="Missing GitHub Actions run credentials.")
+    if not await verify_github_actions_backfill_run(x_github_run_id, x_github_token):
+        raise HTTPException(status_code=403, detail="Unverified GitHub Actions run.")
 
     worker = getattr(request.app.state, "market_data_backfill_worker", None)
     if worker is None:

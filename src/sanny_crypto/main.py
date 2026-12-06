@@ -391,13 +391,9 @@ async def lifespan(application: FastAPI):
             readiness_concurrency=settings.market_data_backfill_readiness_concurrency,
         )
         application.state.market_data_backfill_worker = historical_backfill_worker
-        backfill_admin_token_configured = bool(
-            settings.backfill_admin_token
-            and settings.backfill_admin_token.get_secret_value()
-        )
-        if backfill_admin_token_configured:
+        if settings.backfill_github_actions_mode:
             LOGGER.info(
-                "Historical candle backfill configured for authenticated external cron; "
+                "Historical candle backfill configured for verified GitHub Actions triggers; "
                 "local background loop disabled"
             )
         else:
