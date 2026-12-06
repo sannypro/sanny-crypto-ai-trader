@@ -3,7 +3,7 @@
 from typing import Any
 
 from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, func, or_, select
-from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.postgresql import distinct_on, insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -48,7 +48,7 @@ def _build_postgresql_candle_history_statement(*, pair: str, interval: str, limi
                 market_events.c.payload["is_closed"].as_boolean().is_(True),
             ),
         )
-        .distinct(market_events.c.event_timestamp_ms)
+        .ext(distinct_on(market_events.c.event_timestamp_ms))
         .order_by(
             market_events.c.event_timestamp_ms.desc(),
             market_events.c.received_at_ms.desc(),
