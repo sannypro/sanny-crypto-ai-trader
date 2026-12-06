@@ -73,7 +73,7 @@ async def test_backtest_service_loads_candles_per_interval_and_latest_revision()
 
     assert repository.requested_limits == [("1min", 60), ("5min", 60), ("15min", 60)]
     assert repository.max_active_reads == 1
-    assert repository.requested_timeouts == [None, None, None]
+    assert repository.requested_timeouts == [15_000, 15_000, 15_000]
     assert len(frames["1min"]) == 60
     assert len(frames["5min"]) == 60
     assert len(frames["15min"]) == 60
@@ -110,6 +110,7 @@ async def test_backtest_service_accepts_full_validation_history_window():
         ("1min", 12000), ("5min", 12000), ("15min", 12000)
     ]
     assert repository.max_active_reads == 1
+    assert repository.requested_timeouts == [15_000, 15_000, 15_000]
     assert all(not rows for rows in frames.values())
 
 
