@@ -42,12 +42,14 @@ def create_database_engine(database_url: str):
     if connect_args:
         options["connect_args"] = connect_args
     if is_supavisor:
-        # Keep a small bounded client pool. Supavisor transaction mode only holds
-        # a Postgres backend while a transaction is executing, not while idle.
+        # A small bounded pool lets independent dashboard API requests run in
+        # parallel instead of queueing behind one client connection. Supavisor
+        # transaction mode only reserves a Postgres backend while a transaction
+        # is executing, so four clients remain bounded without session pinning.
         options.update({
-            "pool_size": 1,
+            "pool_size": 4,
             "max_overflow": 0,
-            "pool_timeout": 90,
+            "pool_timeout": 30,
             "pool_use_lifo": True,
         })
     return create_async_engine(url, **options)
