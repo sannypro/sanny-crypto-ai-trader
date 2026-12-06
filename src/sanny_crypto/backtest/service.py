@@ -19,6 +19,7 @@ class CandleEventRepository(Protocol):
         self, *, pair: str, interval: str | None = None,
         limit: int = 12_000,
         statement_timeout_ms: int | None = None,
+        start_timestamp_ms: int | None = None,
     ) -> list[NormalizedMarketEvent]: ...
     async def list_events(
         self, *, limit: int = 100, pair: str | None = None,
@@ -61,6 +62,7 @@ class BacktestService:
         now_ms: int | None = None,
         interval_limits: dict[str, int] | None = None,
         log_progress: bool = False,
+        history_window_multiplier: int | None = None,
     ) -> dict[str, list[AnalysisCandle]]:
         """Load deduplicated closed candles; limit applies separately to each timeframe."""
         if not 60 <= limit <= 12000:
@@ -68,6 +70,8 @@ class BacktestService:
                 "Backtest lookback must be between 60 and 12000 candles per timeframe."
             )
         selected_limits = interval_limits or {}
+        if history_window_multiplier is not None and not 1 <= history_window_multiplier <= 10:
+            raise ValueError("History window multiplier must be between 1 and 10.")
         if any(
             interval not in {"1min", "5min", "15min"}
             or not 60 <= int(count) <= 12000
@@ -91,6 +95,10 @@ class BacktestService:
                     interval=interval,
                     limit=query_limit,
                     statement_timeout_ms=CANDLE_HISTORY_QUERY_TIMEOUT_MS,
+                    start_timestamp_ms=(
+                        now - INTERVAL_MS[interval] * query_limit * history_window_multiplier
+                        if history_window_multiplier is not None else None
+                    ),
                 )
                 if log_progress:
                     LOGGER.info(
@@ -122,7 +130,8 @@ class BacktestService:
         frames: dict[str, list[AnalysisCandle]] = {}
         for interval in ("1min", "5min", "15min"):
             rows = [value[1] for key, value in revisions.items() if key[0] == interval]
-            frames[interval] = sorted(rows, key=lambda item: item.timestamp)[-limit:]
+            frame_limit = int(selected_limits.get(interval, limit))
+            frames[interval] = sorted(rows, key=lambda item: item.timestamp)[-frame_limit:]
         return frames
 
     async def run(
