@@ -11,56 +11,55 @@ def _dashboard_text():
     ).read_text(encoding="utf-8")
 
 
-def test_dashboard_has_professional_categorized_sidebar_navigation():
+def _dashboard_css():
+    return (
+        Path(__file__).parents[1]
+        / "src"
+        / "sanny_crypto"
+        / "static"
+        / "dashboard_terminal.css"
+    ).read_text(encoding="utf-8")
+
+
+def test_dashboard_uses_five_exchange_style_workspaces_instead_of_sidebar():
     dashboard = _dashboard_text()
 
     for marker in (
-        'sidebar.id="dashboardSidebar"',
-        'mobileToggle.id="dashboardMenuToggle"',
-        'backdrop.id="dashboardSidebarBackdrop"',
-        'layout.className="dashboard-layout"',
-        'mobileBar.className="dashboard-mobile-bar"',
-        'Main dashboard menu',
-        'WORKSPACE',
-        'TRADING',
-        'AI INTELLIGENCE',
-        'RESEARCH',
-        'SYSTEM',
-        'Account Summary',
-        'Trading Activity',
-        'Portfolio',
-        'Strategy Performance',
-        'Paper Orders',
-        'Scheduler Health',
-        'Position Timeline',
-        'Coin-wise Decisions',
-        'Skipped Coin Outcomes',
-        'AI Providers',
-        'User Guide',
+        'workspaceNav.className="dashboard-workspace-nav"',
+        'workspaceNav.id="dashboardWorkspaceNavigation"',
+        'workspaceNav.setAttribute("aria-label","Main workspaces")',
+        'workspaceNav.setAttribute("role","tablist")',
+        'button.className="workspace-tab"',
+        'button.setAttribute("role","tab")',
+        'title:"Command Center"',
+        'title:"Trading & Portfolio"',
+        'title:"AI Intelligence"',
+        'title:"Research Lab"',
+        'title:"System Control"',
     ):
         assert marker in dashboard
 
+    for feature in (
+        '"dataReadiness":"overview"',
+        '"account":"overview"',
+        '"bitbankAccount":"trading"',
+        '"activity":"trading"',
+        '"strategy":"trading"',
+        '"portfolio":"trading"',
+        '"orders":"trading"',
+        '"schedulerPanel":"trading"',
+        '"bot-logs":"intelligence"',
+        '"decisions":"intelligence"',
+        '"research":"research"',
+        '"guide":"system"',
+    ):
+        assert feature in dashboard
 
-def test_sidebar_uses_distinct_page_routes_instead_of_section_scrolling():
+
+def test_workspace_navigation_uses_distinct_routes_and_browser_history():
     dashboard = _dashboard_text()
 
-    for page in (
-        "overview",
-        "market-data",
-        "account",
-        "bitbank-account",
-        "activity",
-        "portfolio",
-        "strategy",
-        "orders",
-        "scheduler",
-        "timeline",
-        "decisions",
-        "research",
-        "providers",
-        "guide",
-    ):
-        assert f'page:"{page}"' in dashboard
+    for page in ("overview", "trading", "intelligence", "research", "system"):
         assert f'id:"{page}"' in dashboard
 
     for behavior in (
@@ -71,27 +70,35 @@ def test_sidebar_uses_distinct_page_routes_instead_of_section_scrolling():
         'const pageFromLocation=()=>',
         'view.hidden=id!==page;',
         'button.setAttribute("aria-current","page")',
+        'button.setAttribute("aria-selected",active?"true":"false")',
     ):
         assert behavior in dashboard
 
     assert "scrollIntoView(" not in dashboard
-    assert 'tabs.hidden=true;' in dashboard
+    assert "sidebar.id=" not in dashboard
+    assert "mobileToggle.id=" not in dashboard
 
 
-def test_dashboard_pages_keep_mobile_menu_accessible():
+def test_workspace_navigation_is_accessible_on_mobile_and_desktop():
     dashboard = _dashboard_text()
+    css = _dashboard_css()
 
     for behavior in (
-        'const closeMobileMenu=(restoreFocus=false)=>{',
-        'event.key==="Escape"',
-        'mobileToggle.setAttribute("aria-expanded"',
-        'if(restoreFocus)mobileToggle.focus();',
-        'mobileToggle.setAttribute("aria-controls","dashboardSidebar")',
+        'workspaceNav.setAttribute("aria-label","Main workspaces")',
+        'button.setAttribute("role","tab")',
+        'button.setAttribute("aria-selected"',
+        'view.setAttribute("role","region")',
+        'view.setAttribute("aria-label",item.title)',
     ):
         assert behavior in dashboard
 
+    assert ".dashboard-workspace-nav" in css
+    assert "position:fixed" in css
+    assert "grid-template-columns:repeat(5,minmax(0,1fr))" in css
+    assert "@media(max-width:760px)" in css
 
-def test_categorized_menu_does_not_change_paper_trading_api_behavior():
+
+def test_new_navigation_does_not_change_paper_trading_api_behavior():
     dashboard = _dashboard_text()
 
     for feature in (
@@ -99,7 +106,7 @@ def test_categorized_menu_does_not_change_paper_trading_api_behavior():
         'request("scheduler/run-now"',
         'request("activity?limit=100")',
         'request("portfolio?limit=20")',
-        'setInterval(refreshDashboard,30000)',
+        "setInterval(refreshDashboard,30000)",
         "LIVE ORDERS OFF",
         "This dashboard is read-only",
     ):
