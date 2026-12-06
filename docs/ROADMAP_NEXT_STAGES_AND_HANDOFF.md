@@ -460,3 +460,39 @@ This update supersedes the earlier Stage 8.2/8.3 operational snapshots above whe
 - The 10:25 cycle's interrupted task remains `running` pending stale-timeout reclaim; the 10:30 cycle has one task currently running. Latest task summary: 733 completed, 2 running, 0 failed. No manual task/lease edits were made.
 - The first 1m refresh at pair concurrency 2 completed in 121.5 seconds versus 253.5 seconds at concurrency 1, with zero REST failures. The subsequent 5m/15m phase was still progressing at the latest observation; its final duration remains to be measured.
 - Since the 10:26 deployment, the inspected Render warning/error log window remains empty.
+
+
+## Live execution update — 2026-12-06 12:35 UTC
+
+This is the latest production handoff and supersedes older operational snapshots above where they conflict.
+
+### Stage 8.10 — bound historical candle coverage query: MERGED AND DEPLOYED
+- PR #99 added a transaction-local PostgreSQL statement timeout (15 seconds by default) to the batched candle-coverage query used by resumable backfill.
+- Added PostgreSQL query-contract and timeout-validation tests.
+- GitHub CI, Ruff/pytest and GitGuardian checks passed. PR #99 merged to main.
+- Render deploy dep-dcal8mm8bjmc739d4c60 reached Live; startup and /api/v1/health returned HTTP 200.
+- Production evidence after deployment showed the existing 1m history query for sky_jpy was canceled by its 15-second statement timeout. This protects the connection from an unbounded query but exposes the need to isolate per-pair readiness failures and optimize the underlying 1m read.
+
+### Stage 8.11 — isolate per-pair readiness query failures: MERGED AND DEPLOYED
+- PR #102 catches SQLAlchemy errors returned by each readiness task in the rotating batch, logs the affected pair, and defers only that pair to a later cycle.
+- Other candidates can continue through the same cycle; failed evidence is never interpreted as READY or used to create new backfill work.
+- Added readiness_scan_failures to the cycle summary and a regression test proving a timeout on one pair does not abort valid candidates.
+- GitHub CI, Ruff/pytest and GitGuardian checks passed. PR #102 merged to main at c51fcef12dd4f5030168b6ad3916df44bb395162.
+- Render deploy dep-dcalb7oic9ks73fl71ag reached Live at 12:34:05 UTC. New instance completed startup; /api/v1/health returned HTTP 200; inspected post-deploy warning/error window was empty.
+- A duplicate manual deploy attempt during this period failed once with Supavisor ECHECKOUTTIMEOUT (session-mode pool checkout after 15 seconds); the service recovered on the subsequent successful auto-deploy. Treat rolling-deploy connection pressure as an open reliability item.
+
+### Production findings and current settings (12:35 UTC)
+- Live trading remains disabled: TRADING_MODE=paper, LIVE_TRADING_ENABLED=false.
+- Latest startup preflight reports MARKET_DATA_STREAM_ENABLED=true, but MARKET_DATA_CANDLE_REFRESH_ENABLED=false.
+- Latest startup preflight reports PAPER_POSITION_SCHEDULER_ENABLED=true, but PAPER_POSITION_SCHEDULER_AUTOSTART=false. Do not silently change these Render environment settings; they may be intentional operator controls.
+- Because both candle refresh and scheduler autostart are off, the historical backfill worker is not initialized. The authenticated /api/v1/market-data/backfill/cycle request returned HTTP 503 (worker unavailable) on the latest deploy. This is configuration-gated, not an authentication failure.
+- Paper ledger snapshot: 0 orders, 0 fills, 0 positions. No live orders or synthetic fills were created.
+- A 1m readiness query for sky_jpy hit the 15-second statement timeout. A prior database log sample showed 1m DISTINCT ON queries taking roughly 12–15 seconds despite using ix_market_events_pair_interval_closed_ts_v2. Underlying query latency remains unresolved.
+- The API remains healthy, but do not claim full market-data/backfill readiness while the two operator-controlled background settings remain disabled.
+
+### Next work — Stage 8.12
+1. Diagnose why the 1m readiness query is slow despite the partial index; inspect actual row counts, duplicate revision volume, and query I/O without running heavy production scans.
+2. Reduce row transfer/Python hydration cost for readiness inspection where possible, while preserving latest-revision selection, closed-candle filtering, exact 9,600/1,920/640 thresholds, gap/overlap/OHLC checks and fail-closed behavior.
+3. Add bounded per-cycle database work and recovery tests so repeated query timeouts cannot starve the app pool or abort all candidates.
+4. Keep production settings MARKET_DATA_CANDLE_REFRESH_ENABLED=false and PAPER_POSITION_SCHEDULER_AUTOSTART=false unchanged unless the operator explicitly asks to re-enable them.
+5. After any code deployment, verify health, database pool behavior, scheduler/backfill availability, and paper ledger invariants. Keep live trading disabled.
