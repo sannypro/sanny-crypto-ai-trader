@@ -45,7 +45,7 @@ class HistoricalBackfillWorker:
         self.readiness_concurrency = readiness_concurrency
 
     async def run_cycle(self, *, now_ms: int | None = None) -> dict:
-        """Inspect scanner-eligible pairs and process one bounded persistent task batch."""
+        """Inspect active JPY pairs and process one bounded persistent task batch."""
         application = self.application
         settings = application.state.settings
         checked_at_ms = now_ms if now_ms is not None else int(time.time() * 1000)
@@ -72,6 +72,21 @@ class HistoricalBackfillWorker:
             candidate for candidate in scan.candidates
             if candidate.state == "eligible"
         ]
+        # Historical research readiness is a separate concern from trade eligibility.
+        # Backfill every enabled, normally trading pair with orders not suspended,
+        # including low-turnover/wide-spread pairs. The scanner sorts eligible pairs
+        # first, so the bounded task budget still prioritizes trade candidates.
+        history_candidates = [
+            candidate for candidate in scan.candidates
+            if candidate.enabled
+            and candidate.exchange_status == "NORMAL"
+            and not any(reason in {
+                "pair_disabled",
+                "orders_suspended",
+                "buy_orders_suspended",
+                "sell_orders_suspended",
+            } for reason in candidate.rejection_reasons)
+        ]
         semaphore = asyncio.Semaphore(self.readiness_concurrency)
 
         async def needs_backfill(candidate) -> str | None:
@@ -89,7 +104,7 @@ class HistoricalBackfillWorker:
                 return candidate.pair.lower()
 
         inspected = await asyncio.gather(
-            *(needs_backfill(candidate) for candidate in eligible)
+            *(needs_backfill(candidate) for candidate in history_candidates)
         )
         backfill_pairs = [pair for pair in inspected if pair is not None]
         tasks = build_backfill_tasks(
@@ -114,10 +129,12 @@ class HistoricalBackfillWorker:
             max_tasks=self.max_tasks_per_cycle,
         )
         LOGGER.info(
-            "Historical backfill cycle: scanner_eligible=%d pairs_needing_history=%d "
-            "unfinished_recovered=%d tasks_attempted=%d completed=%d partial=%d failed=%d deferred=%d "
-            "skipped_completed=%d budget_exhausted=%s",
+            "Historical backfill cycle: scanner_eligible=%d history_universe=%d "
+            "pairs_needing_history=%d unfinished_recovered=%d tasks_attempted=%d "
+            "completed=%d partial=%d failed=%d deferred=%d skipped_completed=%d "
+            "budget_exhausted=%s",
             len(eligible),
+            len(history_candidates),
             len(backfill_pairs),
             len(recovered_tasks),
             summary["tasks_attempted"],
