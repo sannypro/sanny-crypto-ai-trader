@@ -55,22 +55,23 @@ def test_tailwind_configuration_is_initialized_without_reference_error():
     assert guard < config < cdn
 
 
-def test_initial_dashboard_view_does_not_force_scroll_and_tabs_support_keyboard():
+def test_initial_dashboard_page_does_not_force_section_scrolling():
     dashboard = _dashboard_text()
 
-    assert 'activate("overview",false,null);' in dashboard
-    assert 'activate("overview",false,"bot-overview")' not in dashboard
-    assert 'tabs.addEventListener("keydown"' in dashboard
-    for key in ("ArrowRight", "ArrowLeft", "Home", "End"):
-        assert f'event.key==="{key}"' in dashboard
+    assert 'const initialPage=pageFromLocation();' in dashboard
+    assert 'activate(initialPage,false);' in dashboard
+    assert 'window.history.replaceState({dashboardPage:initialPage},"",routeFor(initialPage));' in dashboard
+    assert 'target.scrollIntoView(' not in dashboard
+    assert 'window.addEventListener("popstate"' in dashboard
+    assert 'window.addEventListener("hashchange"' in dashboard
 
 
-def test_category_tabs_have_accessible_panel_relationships():
+def test_page_views_and_mobile_navigation_are_accessible():
     dashboard = _dashboard_text()
 
-    assert 'view.setAttribute("role","tabpanel")' in dashboard
-    assert 'view.setAttribute("aria-labelledby","dashboard-tab-"+item.id)' in dashboard
-    assert 'tab.setAttribute("aria-controls",view.id)' in dashboard
+    assert 'view.setAttribute("role","region")' in dashboard
+    assert 'view.setAttribute("aria-label",item.title)' in dashboard
+    assert 'tabs.hidden=true;' in dashboard
     assert 'mobileToggle.setAttribute("aria-controls","dashboardSidebar")' in dashboard
     assert 'if(restoreFocus)mobileToggle.focus();' in dashboard
 
