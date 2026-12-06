@@ -12,6 +12,7 @@ from sanny_crypto.strategy.models import StrategyName
 
 LOGGER = logging.getLogger("uvicorn.error")
 CANDLE_HISTORY_QUERY_TIMEOUT_MS = 15_000
+CANDLE_HISTORY_PAGE_SIZE = 1_000
 
 
 class CandleEventRepository(Protocol):
@@ -82,35 +83,85 @@ class BacktestService:
         normalized_pair = pair.strip().lower()
 
         if hasattr(self.repository, "list_candle_events"):
-            # Query timeframes sequentially: the app shares a small Supavisor pool,
-            # and concurrent 1m/5m/15m reads can monopolize every connection.
-            # list_candle_events applies its SQL revision-deduplication before LIMIT,
-            # so fetching 3x the requested bars only wastes DB/network/Python memory.
+            # Keep timeframe reads sequential and split large lookbacks into pages.
+            # A single 9,600-row 1m DISTINCT ON query can hold the only app DB client
+            # for most of its 15-second timeout. Each page releases its connection
+            # before the next one, allowing stream writes and health requests to run.
             events = []
             for interval in ("1min", "5min", "15min"):
                 query_limit = int(selected_limits.get(interval, limit))
-                query_started = time.monotonic()
-                rows = await self.repository.list_candle_events(
-                    pair=normalized_pair,
-                    interval=interval,
-                    limit=query_limit,
-                    statement_timeout_ms=CANDLE_HISTORY_QUERY_TIMEOUT_MS,
-                    start_timestamp_ms=(
-                        now - INTERVAL_MS[interval] * query_limit * history_window_multiplier
-                        if history_window_multiplier is not None else None
-                    ),
+                history_start = (
+                    now - INTERVAL_MS[interval] * query_limit * history_window_multiplier
+                    if history_window_multiplier is not None else None
                 )
+                query_started = time.monotonic()
+                rows_for_interval = 0
+                if hasattr(self.repository, "list_candle_events_page"):
+                    remaining = query_limit
+                    end_timestamp_ms = None
+                    page_number = 0
+                    while remaining > 0:
+                        page_limit = min(CANDLE_HISTORY_PAGE_SIZE, remaining)
+                        page_started = time.monotonic()
+                        page = await self.repository.list_candle_events_page(
+                            pair=normalized_pair,
+                            interval=interval,
+                            limit=page_limit,
+                            statement_timeout_ms=CANDLE_HISTORY_QUERY_TIMEOUT_MS,
+                            start_timestamp_ms=history_start,
+                            end_timestamp_ms=end_timestamp_ms,
+                        )
+                        page_number += 1
+                        events.extend(page)
+                        rows_for_interval += len(page)
+                        remaining -= len(page)
+                        if log_progress:
+                            LOGGER.info(
+                                "Backfill readiness history page loaded: pair=%s "
+                                "interval=%s page=%d page_rows=%d total_rows=%d "
+                                "limit=%d query_seconds=%.1f",
+                                normalized_pair,
+                                interval,
+                                page_number,
+                                len(page),
+                                rows_for_interval,
+                                query_limit,
+                                time.monotonic() - page_started,
+                            )
+                        if len(page) < page_limit:
+                            break
+                        next_end_timestamp_ms = min(
+                            event.event_timestamp_ms for event in page
+                        )
+                        if (
+                            end_timestamp_ms is not None
+                            and next_end_timestamp_ms >= end_timestamp_ms
+                        ):
+                            raise RuntimeError(
+                                "Candle history pagination did not advance its timestamp cursor."
+                            )
+                        end_timestamp_ms = next_end_timestamp_ms
+                else:
+                    rows = await self.repository.list_candle_events(
+                        pair=normalized_pair,
+                        interval=interval,
+                        limit=query_limit,
+                        statement_timeout_ms=CANDLE_HISTORY_QUERY_TIMEOUT_MS,
+                        start_timestamp_ms=history_start,
+                    )
+                    events.extend(rows)
+                    rows_for_interval = len(rows)
                 if log_progress:
                     LOGGER.info(
                         "Backfill readiness history loaded: pair=%s interval=%s "
-                        "rows=%d limit=%d query_seconds=%.1f",
+                        "rows=%d limit=%d pages=%d query_seconds=%.1f",
                         normalized_pair,
                         interval,
-                        len(rows),
+                        rows_for_interval,
                         query_limit,
+                        page_number if hasattr(self.repository, "list_candle_events_page") else 1,
                         time.monotonic() - query_started,
                     )
-                events.extend(rows)
         else:
             # Backward-compatible fallback for lightweight repositories and tests.
             events = await self.repository.list_events(
