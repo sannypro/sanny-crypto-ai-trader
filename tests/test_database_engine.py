@@ -20,6 +20,6 @@ def test_supavisor_engine_uses_bounded_transaction_pool_without_prepared_stateme
     assert url.query["prepared_statement_cache_size"] == "0"
     assert options["connect_args"]["ssl"] == "require"
     assert options["connect_args"]["statement_cache_size"] == 0
-    assert options["pool_size"] == 1
+    assert options["pool_size"] == 4
     assert options["max_overflow"] == 0
-    assert options["pool_timeout"] == 90
+    assert options["pool_timeout"] == 30
