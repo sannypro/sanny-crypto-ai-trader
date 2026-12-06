@@ -495,7 +495,7 @@ async def test_backfill_coverage_batch_timeout_falls_back_to_exact_timestamp_ver
         )
 
         result = await run_resumable_backfill_tasks(
-            repository, client, processor, [task], now_ms=NOW + 2, max_tasks=1
+            repository, client, processor, [task], now_ms=NOW + 15 * 60 * 1000 + 2, max_tasks=1
         )
 
         assert result["tasks_attempted"] == 1
