@@ -243,14 +243,18 @@ def test_verified_backfill_webhook_acknowledges_immediately_and_deduplicates_act
         first = client.post(url, headers=headers, json=payload)
         assert first.status_code == 202
         assert first.json()["status"] == "accepted"
+        assert first.json()["run_id"] == "123456"
+        assert first.json()["cycle_id"]
 
         second = client.post(url, headers=headers, json=payload)
         assert second.status_code == 202
         assert second.json()["status"] == "already_running"
         assert second.json()["run_id"] == first.json()["run_id"]
+        assert second.json()["cycle_id"] == first.json()["cycle_id"]
 
         time.sleep(0.2)
         assert worker.calls == 1
         status = client.app.state.market_data_backfill_cycle_status
         assert status["status"] == "completed"
-        assert status["run_id"] == first.json()["run_id"]
+        assert status["run_id"] == "123456"
+        assert status["cycle_id"] == first.json()["cycle_id"]
