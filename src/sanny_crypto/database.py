@@ -72,9 +72,36 @@ async def initialize_metadata(connection: AsyncConnection, metadata: MetaData) -
             )
         # All public-schema tables are backend-only. RLS without policies is
         # fail-closed, and revoking grants provides a second least-privilege layer.
-        await connection.execute(
+        # Avoid issuing REVOKE on every restart: even a no-op REVOKE notifies
+        # PostgREST to reload its schema cache, which is expensive on this project.
+        has_public_grants = await connection.scalar(
             text(
-                f"REVOKE ALL PRIVILEGES ON TABLE {qualified_name} "
-                "FROM anon, authenticated, PUBLIC"
-            )
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM pg_class AS c
+                    JOIN pg_namespace AS n ON n.oid = c.relnamespace
+                    CROSS JOIN LATERAL aclexplode(
+                        COALESCE(c.relacl, acldefault('r', c.relowner))
+                    ) AS acl
+                    WHERE n.nspname = :schema_name
+                      AND c.relname = :table_name
+                      AND (
+                          acl.grantee = 0
+                          OR acl.grantee IN (
+                              SELECT oid FROM pg_roles
+                              WHERE rolname IN ('anon', 'authenticated')
+                          )
+                      )
+                )
+                """
+            ),
+            {"schema_name": schema, "table_name": table.name},
         )
+        if has_public_grants:
+            await connection.execute(
+                text(
+                    f"REVOKE ALL PRIVILEGES ON TABLE {qualified_name} "
+                    "FROM anon, authenticated, PUBLIC"
+                )
+            )
