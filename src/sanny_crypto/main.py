@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 
 from fastapi import FastAPI
 
@@ -460,9 +460,19 @@ app = FastAPI(title=settings.app_name, version="0.6.0", lifespan=lifespan)
 
 @app.get("/dashboard", include_in_schema=False)
 def paper_dashboard():
-    """Serve the responsive paper trading activity dashboard."""
-    dashboard_file = Path(__file__).parent / "static" / "paper_dashboard.html"
-    return FileResponse(dashboard_file, media_type="text/html")
+    """Serve the paper trading dashboard with the terminal workspace theme."""
+    static_dir = Path(__file__).parent / "static"
+    dashboard_file = static_dir / "paper_dashboard.html"
+    stylesheet = '<link rel="stylesheet" href="/dashboard-terminal.css?v=1">'
+    html = dashboard_file.read_text(encoding="utf-8").replace("</head>", f"{stylesheet}</head>", 1)
+    return HTMLResponse(content=html)
+
+
+@app.get("/dashboard-terminal.css", include_in_schema=False)
+def dashboard_terminal_stylesheet():
+    """Serve the independently cached terminal dashboard stylesheet."""
+    stylesheet = Path(__file__).parent / "static" / "dashboard_terminal.css"
+    return FileResponse(stylesheet, media_type="text/css", headers={"Cache-Control": "public, max-age=3600"})
 app.include_router(health_router, prefix=settings.api_prefix)
 app.include_router(bitbank_account_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
