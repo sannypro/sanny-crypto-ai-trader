@@ -805,11 +805,11 @@ th{letter-spacing:.75px}
       <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="collapseDecisionsBtn" type="button">Collapse all</button>
       <span class="mini-pill" id="decisionMatchCount">0 shown</span>
     </div>
-    <div class="decision-help">Decision stages: <b>Scanner → AI market review → Python strategy → Walk-forward test → Paper execution</b>। The bot only advances when each stage has the required evidence. Not evaluated means the coin was never analyzed; it is not an AI rejection.</div>
+    <div class="decision-help">Decision stages: <b>Scanner → AI market review → Python strategy → Walk-forward test → Paper execution</b>. The bot only advances when each stage has the required evidence. Not evaluated means the coin was never analyzed; it is not an AI rejection.</div>
     <div id="activityList" class="activity-list"><div class="empty">Log in with your dashboard password to view the private decision log.</div></div>
   </section>
 
-  <div class="section-head" id="research"><div><h2>What Happened to Coins the Bot Didn't Buy?</h2><p>Hypothetical price tracking for coins the bot skipped — see whether buying would have gained or lost.</p></div><span class="mini-pill" id="shadowTotal">No records yet</span></div>
+  <div class="section-head" id="research"><div><h2>What Happened to Coins the Bot Didn't Buy?</h2><p>Hypothetical price tracking for coins the bot skipped — see whether buying would have gained or lost.</p></div><span class="mini-pill" id="shadowTotal">No outcomes yet</span></div>
   <section class="panel rounded-2xl border-slate-700/70 shadow-terminal">
     <div class="decision-help">
       <b>What does this section show?</b><br>
@@ -1461,7 +1461,7 @@ function renderPairDecision(d,pair,ai,py,reasons,index){
   const aiEvidence=ai?'<div class="chips">'+signals.map(([k,v])=>'<span class="chip">'+safe(k)+': '+safe(v)+'</span>').join("")+'</div><p>'+safe(ai.thesis||"No AI thesis available.")+'</p><div class="subheading">AI observations</div>'+bulletItems(ai.observations)+'<div class="subheading">Risk flags</div>'+bulletItems(ai.risk_flags)+'<div class="subheading">Data gaps</div>'+bulletItems(ai.data_gaps):'<p>No AI assessment is recorded.</p>';
   const pyEvidence=py?'<div class="validation-row"><span>Python state</span><b>'+safe(py.state)+'</b></div><div class="validation-row"><span>News guard</span><b>'+safe(py.news_guard_state||"unknown")+'</b></div><div class="validation-row"><span>Passing strategies</span><b>'+safe(arr(py.passing_strategies).join(", ")||"None")+'</b></div><div class="subheading">Python rejection checks</div>'+bulletItems(arr(py.rejection_reasons).map(reasonCodeText)):'<p>No Python validation is recorded.</p>';
   const technical={audit_id:d.audit_id,pair,cycle_state:d.state,selection_status:d.selection_status,selected_pair:d.selected_pair,selected_strategy:d.selected_strategy,ai_assessment:ai,python_validation:py,execution_summary:executionSummary,risk_summary:riskSummary,pair_rejection_codes:reasons,cycle_rejection_codes:arr(d.rejection_reasons_json)};
-  return '<details class="decision" data-kind="pair" data-pair="'+safe(pair)+'"><summary><span class="tag '+kind+'">'+safe(headline)+'</span><div class="decision-main"><div class="decision-title">'+safe(pairLabel(pair))+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(ai?.model_used?providerText(ai.model_used):"AI model information unavailable")+'</div></div><span class="decision-time tag blue">'+safe(d.selected_strategy||"No strategy selected")+'</span></summary><div class="decision-content"><div class="cycle-context">Cycle context: '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated · Audit '+safe(String(d.audit_id||"").slice(0,8))+'</div>'+auditCoverageNote(d)+'<div class="subheading">Decision summary</div>'+why.map(r=>'<div class="reason-detail '+(filled?"good":"")+'">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Market scanner","Eligible",scannerDesc,"good")+stageRow("2","AI market review",dataBlock?"Blocked by data":aiBlock?"Not approved":ai?"Reviewed":"Unknown",aiDesc,dataBlock||aiBlock?"warn":ai?"good":"neutral")+stageRow("3","Python strategy",py?"Reached Python": "Not reached",pyDesc,py?.state==="passed"?"good":pythonFailed?"warn":"neutral")+stageRow("4","Walk-forward selection",passedPython?(selected?"Selected":"Not selected"):"Not run",wfDesc,selected?"good":"neutral")+stageRow("5","Paper execution",filled?"Simulated fill":executionBlocked?"Blocked":"No fill",exDesc,filled?"good":executionBlocked?"warn":"neutral")+'</div><div class="decision-evidence"><div class="evidence-box"><h4>AI analysis evidence</h4>'+aiEvidence+'</div><div class="evidence-box"><h4>Independent Python check</h4>'+pyEvidence+'</div></div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
+  return '<details class="decision" data-kind="pair" data-pair="'+safe(pair)+'"><summary><span class="tag '+kind+'">'+safe(headline)+'</span><div class="decision-main"><div class="decision-title">'+safe(pairLabel(pair))+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(ai?.model_used?providerText(ai.model_used):"AI model information unavailable")+'</div></div><span class="decision-time tag blue">'+safe(d.selected_strategy||"No strategy selected")+'</span></summary><div class="decision-content"><div class="cycle-context">Cycle context: '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated · Audit '+safe(String(d.audit_id||"").slice(0,8))+'</div>'+auditCoverageNote(d)+'<div class="subheading">Decision summary</div>'+why.map(r=>'<div class="reason-detail '+(filled?"good":"")+'">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Market scanner","Eligible",scannerDesc,"good")+stageRow("2","AI market review",dataBlock?"Blocked by data":aiBlock?"Not approved":ai?"Reviewed":"Not evaluated",aiDesc,dataBlock||aiBlock?"warn":ai?"good":"neutral")+stageRow("3","Python strategy",py?"Reached Python": "Not reached",pyDesc,py?.state==="passed"?"good":pythonFailed?"warn":"neutral")+stageRow("4","Walk-forward selection",passedPython?(selected?"Selected":"Not selected"):"Not run",wfDesc,selected?"good":"neutral")+stageRow("5","Paper execution",filled?"Simulated fill":executionBlocked?"Blocked":"No fill",exDesc,filled?"good":executionBlocked?"warn":"neutral")+'</div><div class="decision-evidence"><div class="evidence-box"><h4>AI analysis evidence</h4>'+aiEvidence+'</div><div class="evidence-box"><h4>Independent Python check</h4>'+pyEvidence+'</div></div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
 }
 function renderCycleDecision(d,index){
   const reasons=arr(d.rejection_reasons_json);
@@ -1607,7 +1607,7 @@ function renderShadowTrades(data){
   $("shadowTrades").innerHTML='<div class="table-wrap"><table><thead><tr><th>Coin</th><th>Why skipped</th><th>Decision price</th><th>After 1h</th><th>After 4h</th><th>After 24h</th></tr></thead><tbody>'+
     items.map(item=>{
       const reasons=arr(item.rejection_reasons_json).slice(0,2).map(shadowReasonText).join(" ");
-      return '<tr><td><b>'+safe(item.pair)+'</b><div class="decision-caption">'+safe(item.strategy||"Unknown")+'</div></td>'+
+      return '<tr><td><b>'+safe(item.pair)+'</b><div class="decision-caption">'+safe(item.strategy||"Unattributed")+'</div></td>'+
         '<td>'+safe(shadowStageText(item.blocked_stage))+'<div class="decision-caption">'+safe(reasons||"Not available")+'</div></td>'+
         '<td>'+safe(yen(item.entry_price_jpy))+'<div class="decision-caption">Price at decision time</div></td>'+
         '<td>'+safe(shadowHorizonText(item,"1h"))+'</td><td>'+safe(shadowHorizonText(item,"4h"))+'</td><td>'+safe(shadowHorizonText(item,"24h"))+'</td></tr>';
@@ -1724,7 +1724,7 @@ function renderDataReadiness(data){
     return;
   }
   const rows=candidates.map(item=>{
-    const pair=String(item?.scanner_candidate?.pair||"Unknown");
+    const pair=String(item?.scanner_candidate?.pair||"Unknown pair");
     const r=item?.data_readiness;
     const code=r?.readiness_code||(item?.readiness_error?"ERROR":"PENDING_DATA");
     const kind=code==="READY"?"good":code==="ERROR"?"bad":code==="PENDING_DATA"?"neutral":"warn";
@@ -1882,7 +1882,15 @@ function setupDashboardCategories(){
     view.className="dashboard-view";
     view.id="dashboard-view-"+item.id;
     view.dataset.categoryView=item.id;
+    view.setAttribute("role","tabpanel");
+    view.setAttribute("aria-labelledby","dashboard-tab-"+item.id);
     view.hidden=item.id!=="overview";
+    const tab=tabs.querySelector('[data-category="'+item.id+'"]');
+    if(tab){
+      tab.id="dashboard-tab-"+item.id;
+      tab.setAttribute("aria-controls",view.id);
+      tab.tabIndex=item.id==="overview"?0:-1;
+    }
     const intro=document.createElement("div");
     intro.className="category-intro";
     const copy=document.createElement("div");
@@ -2112,7 +2120,7 @@ async function restoreSession(){
     passwordSetupRequired=!!authStatus.setup_required;
     setAuthUI(false);
     await request("activity?limit=1");
-    connected=true;setAuthUI(true);setConnection("Login required","good");
+    connected=true;setAuthUI(true);setConnection("Authenticated","good");
     await refreshDashboard();
     if(timer)clearInterval(timer);
     timer=setInterval(refreshDashboard,30000);
