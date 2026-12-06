@@ -91,6 +91,7 @@ paper_fills = Table(
     Column("timestamp_ms", BigInteger, nullable=False),
 )
 Index("ix_paper_fills_account_timestamp", paper_fills.c.account_id, paper_fills.c.timestamp_ms)
+Index("ix_paper_fills_order_id", paper_fills.c.order_id)
 
 paper_positions = Table(
     "paper_positions",
@@ -124,6 +125,7 @@ Index(
     paper_position_lots.c.pair,
     paper_position_lots.c.opened_at_ms,
 )
+Index("ix_paper_position_lots_entry_order_id", paper_position_lots.c.entry_order_id)
 
 
 paper_position_controls = Table(
@@ -156,6 +158,8 @@ paper_ledger_entries = Table(
     Column("metadata_json", JSON, nullable=False),
 )
 Index("ix_paper_ledger_account_timestamp", paper_ledger_entries.c.account_id, paper_ledger_entries.c.timestamp_ms)
+Index("ix_paper_ledger_entries_order_id", paper_ledger_entries.c.order_id)
+Index("ix_paper_ledger_entries_fill_id", paper_ledger_entries.c.fill_id)
 
 
 paper_daily_risk_sessions = Table(
@@ -261,6 +265,7 @@ Index(
     paper_shadow_trade_outcomes.c.pair,
     paper_shadow_trade_outcomes.c.created_at_ms,
 )
+Index("ix_paper_shadow_trades_audit_id", paper_shadow_trade_outcomes.c.audit_id)
 
 class InsufficientPaperCashError(ValueError):
     """A paper BUY would make the virtual cash balance negative."""
