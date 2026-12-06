@@ -1,3 +1,5 @@
+> **Superseded:** This HMAC/pg_net scheduler is a historical implementation. Production now selects the verified GitHub Actions trigger documented in `PHASE_6_34_GITHUB_ACTIONS_BACKFILL.md`. The Supabase Cron job remains a cleanup item until GitHub Actions delivery and bounded cycle completion are proven.
+
 # Phase 6.32 — Supabase Cron-triggered historical backfill
 
 ## Why

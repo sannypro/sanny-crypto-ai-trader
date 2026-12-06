@@ -1,3 +1,6 @@
+import asyncio
+import time
+
 import pytest
 from pydantic import SecretStr
 from fastapi.testclient import TestClient
@@ -67,6 +70,8 @@ def test_backfill_route_accepts_authorized_bounded_request():
 
 
 class FakeHistoricalBackfillWorker:
+    max_tasks_per_cycle = 12
+
     def __init__(self):
         self.calls = 0
 
@@ -106,16 +111,19 @@ def test_scheduled_backfill_cycle_requires_verified_github_actions_run(monkeypat
         assert worker.calls == 0
 
         response = client.post(url, headers=headers, json={"source": "github-actions"})
-        assert response.status_code == 200
-        assert response.json() == {
-            "status": "completed",
-            "summary": {
-                "tasks_attempted": 12,
-                "tasks_completed": 12,
-                "tasks_failed": 0,
-            },
-        }
+        assert response.status_code == 202
+        assert response.json()["status"] == "accepted"
+        assert response.json()["max_tasks_per_cycle"] == 12
+
+        time.sleep(0.05)
         assert worker.calls == 1
+        status = client.app.state.market_data_backfill_cycle_status
+        assert status["status"] == "completed"
+        assert status["summary"] == {
+            "tasks_attempted": 12,
+            "tasks_completed": 12,
+            "tasks_failed": 0,
+        }
 
 
 def test_github_actions_run_validation_rejects_wrong_repository_or_workflow():
@@ -193,3 +201,56 @@ async def test_github_run_verifier_checks_repository_workflow_and_event(monkeypa
     assert not await market_data.verify_github_actions_backfill_run(
         "123456", "ephemeral-github-token"
     )
+
+
+
+class SlowHistoricalBackfillWorker:
+    max_tasks_per_cycle = 12
+
+    def __init__(self):
+        self.calls = 0
+
+    async def run_cycle(self):
+        self.calls += 1
+        await asyncio.sleep(0.15)
+        return {
+            "tasks_attempted": 12,
+            "tasks_completed": 12,
+            "tasks_failed": 0,
+            "tasks_deferred": 0,
+        }
+
+
+def test_verified_backfill_webhook_acknowledges_immediately_and_deduplicates_active_cycle(monkeypatch):
+    from sanny_crypto.api import market_data
+
+    async def verify_run(run_id, token):
+        return run_id == "123456" and token == "ephemeral-github-token"
+
+    monkeypatch.setattr(market_data, "verify_github_actions_backfill_run", verify_run)
+
+    with TestClient(app) as client:
+        worker = SlowHistoricalBackfillWorker()
+        client.app.state.market_data_backfill_worker = worker
+        client.app.state.settings = Settings(backfill_github_actions_mode=True)
+        url = "/api/v1/market-data/backfill/cycle"
+        headers = {
+            "X-GitHub-Run-ID": "123456",
+            "X-GitHub-Token": "ephemeral-github-token",
+        }
+        payload = {"source": "github-actions"}
+
+        first = client.post(url, headers=headers, json=payload)
+        assert first.status_code == 202
+        assert first.json()["status"] == "accepted"
+
+        second = client.post(url, headers=headers, json=payload)
+        assert second.status_code == 202
+        assert second.json()["status"] == "already_running"
+        assert second.json()["run_id"] == first.json()["run_id"]
+
+        time.sleep(0.2)
+        assert worker.calls == 1
+        status = client.app.state.market_data_backfill_cycle_status
+        assert status["status"] == "completed"
+        assert status["run_id"] == first.json()["run_id"]
