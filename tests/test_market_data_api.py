@@ -178,7 +178,11 @@ def test_signed_supabase_cron_can_trigger_bounded_backfill_cycle():
                 "X-Backfill-Signature": signature,
             },
         )
+        status_response = client.get("/api/v1/market-data/backfill/cycle/status")
 
+    assert status_response.status_code == 200
+    assert status_response.json()["trigger_source"] == "supabase-cron"
+    assert status_response.json()["cycle_id"] == response.json()["cycle_id"]
     assert response.status_code == 202
     assert response.json()["status"] == "accepted"
     assert response.json()["trigger_source"] == "supabase-cron"
