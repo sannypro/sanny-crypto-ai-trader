@@ -28,7 +28,7 @@ GITHUB_BACKFILL_WORKFLOW_PATH = ".github/workflows/market-data-backfill.yml"
 LOGGER = logging.getLogger("uvicorn.error")
 
 
-async def _run_backfill_cycle_background(app_state, worker, run_id: str, cycle_id: str, started_at_ms: int) -> None:
+async def _run_backfill_cycle_background(app_state, worker, run_id: str, cycle_id: str, trigger_source: str, started_at_ms: int) -> None:
     """Run the bounded history batch after the signed workflow run has been acknowledged."""
     try:
         summary = await worker.run_cycle()
@@ -37,6 +37,7 @@ async def _run_backfill_cycle_background(app_state, worker, run_id: str, cycle_i
             "status": "interrupted",
             "run_id": run_id,
             "cycle_id": cycle_id,
+            "trigger_source": trigger_source,
             "started_at_ms": started_at_ms,
             "finished_at_ms": int(time.time() * 1000),
         }
@@ -47,6 +48,7 @@ async def _run_backfill_cycle_background(app_state, worker, run_id: str, cycle_i
             "status": "failed",
             "run_id": run_id,
             "cycle_id": cycle_id,
+            "trigger_source": trigger_source,
             "started_at_ms": started_at_ms,
             "finished_at_ms": int(time.time() * 1000),
             "error_type": type(exc).__name__,
@@ -60,6 +62,7 @@ async def _run_backfill_cycle_background(app_state, worker, run_id: str, cycle_i
             "status": state,
             "run_id": run_id,
             "cycle_id": cycle_id,
+            "trigger_source": trigger_source,
             "started_at_ms": started_at_ms,
             "finished_at_ms": int(time.time() * 1000),
             "summary": summary,
@@ -258,7 +261,7 @@ async def run_historical_backfill_cycle(
     }
     task = asyncio.create_task(
         _run_backfill_cycle_background(
-            request.app.state, worker, run_id, cycle_id, started_at_ms
+            request.app.state, worker, run_id, cycle_id, trigger_source, started_at_ms
         ),
         name="verified-github-actions-backfill-cycle",
     )
