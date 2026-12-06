@@ -5,6 +5,8 @@ import logging
 import time
 from datetime import datetime, timezone
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from sanny_crypto.paper.runner import (
     BACKFILL_LOOKBACK_DAYS,
     build_backfill_tasks,
@@ -81,6 +83,7 @@ class HistoricalBackfillWorker:
                 "tasks_failed": 0,
                 "tasks_deferred": 0,
                 "tasks_skipped_completed": 0,
+                "readiness_scan_failures": 0,
                 "budget_exhausted": False,
             }
         async with self._cycle_lock:
@@ -196,9 +199,27 @@ class HistoricalBackfillWorker:
                     )
                 return candidate.pair.lower() if needs_history else None
 
-        inspected = await asyncio.gather(
-            *(needs_backfill(candidate) for candidate in readiness_candidates)
+        inspection_results = await asyncio.gather(
+            *(needs_backfill(candidate) for candidate in readiness_candidates),
+            return_exceptions=True,
         )
+        inspected = []
+        readiness_scan_failures = 0
+        for candidate, result in zip(readiness_candidates, inspection_results):
+            if isinstance(result, asyncio.CancelledError):
+                raise result
+            if isinstance(result, SQLAlchemyError):
+                readiness_scan_failures += 1
+                LOGGER.warning(
+                    "Historical backfill readiness query failed: pair=%s "
+                    "error_type=%s; pair deferred to a later readiness cycle",
+                    candidate.pair.lower(),
+                    type(result).__name__,
+                )
+                continue
+            if isinstance(result, BaseException):
+                raise result
+            inspected.append(result)
         # Preserve scanner priority among the pairs selected for this readiness
         # window while keeping the readiness rotation itself independent of rank.
         backfill_pairs = sorted(
@@ -226,14 +247,17 @@ class HistoricalBackfillWorker:
             now_ms=checked_at_ms,
             max_tasks=self.max_tasks_per_cycle,
         )
+        summary["readiness_scan_failures"] = readiness_scan_failures
         LOGGER.info(
             "Historical backfill cycle: scanner_eligible=%d history_universe=%d "
-            "pairs_needing_history=%d unfinished_recovered=%d tasks_attempted=%d "
+            "pairs_needing_history=%d readiness_query_failures=%d "
+            "unfinished_recovered=%d tasks_attempted=%d "
             "completed=%d partial=%d failed=%d deferred=%d skipped_completed=%d "
             "budget_exhausted=%s",
             len(eligible),
             len(history_candidates),
             len(backfill_pairs),
+            readiness_scan_failures,
             len(recovered_tasks),
             summary["tasks_attempted"],
             summary["tasks_completed"],
