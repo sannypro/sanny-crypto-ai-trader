@@ -50,6 +50,7 @@ button{cursor:pointer}
 .btn.ghost{background:rgba(11,20,34,.68)}
 .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
 /* Main app navigation: exchange-style top-level workspaces, no sidebar. */
+#dashboardCategoryTabs{display:none!important}
 .dashboard-workspace-nav{
  display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;
 }
