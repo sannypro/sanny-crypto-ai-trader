@@ -2,7 +2,7 @@
 
 ## Current trigger
 
-The production backfill trigger is the dedicated public-repository GitHub Actions workflow:
+The production backfill trigger is the dedicated public-repository GitHub Actions workflow. Its schedule is offset to minutes 2, 7, 12, 17, 22, 27, 32, 37, 42, 47, 52 and 57 UTC (every five minutes, avoiding the busiest top-of-hour minute):
 `.github/workflows/market-data-backfill.yml`
 
 It runs on a five-minute schedule and can also be run manually. The Render setting
