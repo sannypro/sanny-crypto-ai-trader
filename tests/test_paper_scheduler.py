@@ -580,6 +580,61 @@ async def test_shutdown_cancels_manual_entry_and_persists_interrupted_state(tmp_
 
 
 @pytest.mark.asyncio
+async def test_run_now_does_not_spawn_task_if_shutdown_starts_during_status_read(
+    tmp_path, monkeypatch
+):
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'paper-manual-shutdown-race.db'}"
+    )
+    manager = FakePositionManager()
+    manager.release.set()
+
+    class AutoEntry:
+        async def run_cycle(self, *, now_ms):
+            raise AssertionError("manual entry must not start after shutdown")
+
+    scheduler = None
+    try:
+        await repository.initialize(now_ms=NOW)
+        scheduler = PaperPositionScheduler(
+            paper_ledger_repository=repository,
+            paper_position_manager=manager,
+            paper_auto_entry_service=AutoEntry(),
+            interval_seconds=15,
+            lease_seconds=180,
+            owner_id="manual-shutdown-race-worker",
+        )
+        original_get_status = repository.get_scheduler_job_status
+        status_read_started = asyncio.Event()
+        release_status_read = asyncio.Event()
+
+        async def delayed_status_read(*args, **kwargs):
+            status_read_started.set()
+            await release_status_read.wait()
+            return await original_get_status(*args, **kwargs)
+
+        monkeypatch.setattr(
+            repository, "get_scheduler_job_status", delayed_status_read
+        )
+        request = asyncio.create_task(scheduler.run_auto_entry_now())
+        await asyncio.wait_for(status_read_started.wait(), timeout=2)
+
+        await scheduler.shutdown()
+        release_status_read.set()
+        with pytest.raises(RuntimeError, match="shutting down"):
+            await asyncio.wait_for(request, timeout=2)
+
+        assert scheduler._manual_entry_task is None
+        assert manager.calls == 0
+        lease = await repository.get_worker_lease(lease_name=LEASE_NAME)
+        assert lease is None or lease["owner_id"] is None
+    finally:
+        if scheduler is not None:
+            await scheduler.shutdown()
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_shutdown_unblocks_run_forever_waiting_behind_manual_run(tmp_path):
     repository = SQLAlchemyPaperLedgerRepository(
         f"sqlite+aiosqlite:///{tmp_path / 'paper-manual-shutdown-loop.db'}"

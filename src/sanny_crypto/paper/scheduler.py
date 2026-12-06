@@ -288,6 +288,10 @@ class PaperPositionScheduler:
         job = await self.paper_ledger_repository.get_scheduler_job_status(
             job_name="autonomous-paper-entry",
         )
+        # Shutdown can begin while the database status read is in flight.
+        # Re-check before creating the detached task to close that race.
+        if self._shutting_down:
+            raise RuntimeError("Paper scheduler is shutting down; manual entry is unavailable.")
         last_started = int(job.get("last_started_at_ms") or 0) if job else 0
         if (
             last_started
