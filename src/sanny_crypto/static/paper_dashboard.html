@@ -2053,11 +2053,11 @@ function setupDashboardCategories(){
   if(!root||!tabs||!viewsRoot||!header||root.dataset.categoriesReady==="true")return;
 
   const definitions=[
-    {id:"overview",title:"Command Center",subtitle:"Your bot's operating state, latest decision, market-data readiness and paper-account snapshot.",icon:"◫"},
-    {id:"trading",title:"Trading & Portfolio",subtitle:"Paper ledger, positions, fills, performance and exchange balances in one workspace.",icon:"⇄"},
-    {id:"intelligence",title:"AI Intelligence",subtitle:"Inspect the bot's decision trail, position management and independent validation.",icon:"◈"},
-    {id:"research",title:"Research Lab",subtitle:"Track hypothetical outcomes for coins the bot chose not to trade.",icon:"⌁"},
-    {id:"system",title:"System Control",subtitle:"AI providers, operating configuration and dashboard guidance.",icon:"⚙"}
+    {id:"overview",title:"Command Center",mobileTitle:"Home",subtitle:"Your bot's operating state, latest decision, market-data readiness and paper-account snapshot.",icon:"◫"},
+    {id:"trading",title:"Trading & Portfolio",mobileTitle:"Trading",subtitle:"Paper ledger, positions, fills, performance and exchange balances in one workspace.",icon:"⇄"},
+    {id:"intelligence",title:"AI Intelligence",mobileTitle:"AI",subtitle:"Inspect the bot's decision trail, position management and independent validation.",icon:"◈"},
+    {id:"research",title:"Research Lab",mobileTitle:"Research",subtitle:"Track hypothetical outcomes for coins the bot chose not to trade.",icon:"⌁"},
+    {id:"system",title:"System Control",mobileTitle:"System",subtitle:"AI providers, operating configuration and dashboard guidance.",icon:"⚙"}
   ];
   const views={};
   for(const item of definitions){
@@ -2097,7 +2097,7 @@ function setupDashboardCategories(){
     button.dataset.page=item.id;
     button.setAttribute("role","tab");
     button.setAttribute("aria-selected",item.id==="overview"?"true":"false");
-    button.innerHTML='<span class="workspace-tab-icon" aria-hidden="true">'+item.icon+'</span><span class="workspace-tab-label">'+item.title+'</span>';
+    button.innerHTML='<span class="workspace-tab-icon" aria-hidden="true">'+item.icon+'</span><span class="workspace-tab-label workspace-tab-label-full">'+item.title+'</span><span class="workspace-tab-label workspace-tab-label-mobile">'+item.mobileTitle+'</span>';
     workspaceNav.appendChild(button);
   }
   if(headerRight)header.insertBefore(workspaceNav,headerRight);
