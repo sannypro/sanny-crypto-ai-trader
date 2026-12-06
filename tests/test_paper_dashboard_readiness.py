@@ -1,4 +1,9 @@
+import shutil
+import subprocess
+from html.parser import HTMLParser
 from pathlib import Path
+
+import pytest
 
 
 def _dashboard_text():
@@ -67,3 +72,45 @@ def test_market_data_health_remains_read_only_and_does_not_change_trade_controls
     assert "LIVE ORDERS OFF" in dashboard
     assert 'request("execute"' not in dashboard
     assert 'request("manage"' not in dashboard
+
+
+class _InlineScriptCollector(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.scripts = []
+        self._inside_script = False
+        self._current = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "script":
+            self._inside_script = True
+            self._current = []
+
+    def handle_data(self, data):
+        if self._inside_script:
+            self._current.append(data)
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "script" and self._inside_script:
+            script = "".join(self._current).strip()
+            if script:
+                self.scripts.append(script)
+            self._inside_script = False
+            self._current = []
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_dashboard_inline_javascript_has_valid_syntax():
+    parser = _InlineScriptCollector()
+    parser.feed(_dashboard_text())
+
+    assert parser.scripts
+    for script in parser.scripts:
+        result = subprocess.run(
+            [shutil.which("node"), "--check", "-"],
+            input=script,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
