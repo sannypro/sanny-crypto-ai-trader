@@ -55,8 +55,10 @@ class WalkForwardSelectionService:
                             fee_source = "bitbank_pair_metadata"
                         if metadata.unit_amount > 0:
                             quantity_step = metadata.unit_amount
-                    candidate = self.selection_engine.evaluate_pair(
-                        pair, frames,
+                    candidate = await asyncio.to_thread(
+                        self.selection_engine.evaluate_pair,
+                        pair,
+                        frames,
                         initial_capital_jpy=self.initial_capital_jpy,
                         taker_fee_bps_per_side=fee,
                         slippage_bps_per_side=self.slippage_bps_per_side,

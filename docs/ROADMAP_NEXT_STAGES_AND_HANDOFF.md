@@ -101,12 +101,25 @@
 - OpenAI-compatible fallback parsing accepts both string content and text-part arrays, and records bounded shape/finish-reason/validation codes when a provider returns malformed structured output.
 - Provider order, configured models, risk gates, trade cadence, cash, paper-only mode and live-order permissions are unchanged. CI must pass before merge/deploy.
 
-### Stage 7.1 non-destructive secret-history audit — first scan clean, remaining controls open
+### Stage 7.1 non-destructive secret-history audit — PR checks clean, scheduled full-history scan pending
 
-- The new Gitleaks workflow checks out full Git history (`fetch-depth: 0`) and scans all commits reachable from the PR branch. The first full-history scan on PR #48 passed with **zero findings** under Gitleaks' default rules.
-- This is a useful independent scan, not proof that no credential was ever exposed and not confirmation that GitHub's native secret scanning is enabled. Repository metadata/branch-protection endpoints did not expose definitive branch-protection or native secret-scanning state to the available integration.
-- If any future scan finds a credential, review only redacted rule/file/commit metadata first, determine whether the credential is live, and rotate/revoke it before considering history cleanup.
+- Gitleaks PR checks passed with **zero findings** on the PR diff under the default rules. The merged workflow checks out full history (`fetch-depth: 0`) and schedules an hourly/manual full-history scan over fetched reachable refs; the first scheduled full-history run has not yet been observed.
+- A clean PR-diff scan is not proof that no credential was ever exposed and is not confirmation that GitHub's native secret scanning is enabled. Repository metadata/branch-protection endpoints did not expose definitive branch-protection or native secret-scanning state to the available integration.
+- If any full-history scan finds a credential, review only redacted rule/file/commit metadata first, determine whether the credential is live, and rotate/revoke it before considering history cleanup.
 - The existing all-refs history-rewrite workflow remains manual and must not be run without separate informed authorization because it force-pushes every branch and tag.
+
+### Stage 9.4 dashboard data-readiness view — implementation pending CI
+
+- Add a plain-English **Market Data Health** panel in the Overview category with READY / Need more history / Latest candle is old / Missing candles counts, per-pair 1m/5m/15m ages, history counts and simplified blocker reasons.
+- The panel calls the existing read-only `/api/v1/market-data/readiness/market-wide` endpoint only when the user presses **Check data**. It is deliberately excluded from the 30-second dashboard auto-refresh because the endpoint inspects the full scanner-eligible universe and uses bounded database concurrency.
+- No strategy, risk, data-quality or trade gates are changed. READY remains a data-quality result, not a buy signal.
+
+### Stage 8.4 event-loop CPU isolation — implementation pending CI
+
+- Production scheduler observations showed a paper-entry job retaining `running` state while the three-minute worker lease expired and another instance acquired it. Candle refresh also stopped progressing during the long selection window. This is consistent with synchronous CPU-heavy strategy/walk-forward evaluation blocking the asyncio event loop and starving the lease heartbeat; the evidence is suggestive, not a proven CPU profile.
+- Move synchronous `StrategyResearchEngine.evaluate` and `WalkForwardSelectionEngine.evaluate_pair` into `asyncio.to_thread`. Database reads and exchange requests remain async; the walk-forward semaphore still limits concurrent pair evaluations to two.
+- Add event-loop responsiveness tests proving a scheduled coroutine can run while each CPU-bound engine evaluates. No strategy thresholds, fees, slippage, risk limits, trade frequency, or live-order permissions change.
+- After deploy, verify the lease renews every minute throughout a full paper-entry cycle, candle refresh continues while the selector runs, and the job writes a final audit/error instead of remaining `running`.
 
 ### Important interpretation
 The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
@@ -239,6 +252,7 @@ Start here, not with new features:
 5. **Stage 8.3 (deployed, setting open):** Liveness `/api/v1/health` and DB readiness `/api/v1/ready` are deployed in `0b131ec`; set Render service healthCheckPath to `/api/v1/health` in the dashboard, then verify it.
 6. **Stage 9.1 (deployed, data acceptance open):** Bounded market-wide readiness concurrency deployed in `4a4ce62`; monitor 43-pair history/freshness after Render idle windows. Keep stale-data gates closed.
 7. **Stage 9.2 (complete):** Explicit per-pair readiness codes and 1m/5m/15m latest timestamps/ages deployed in `9aac08b`; existing API fields and safety gates are preserved.
+7a. **Stage 9.4 (in progress):** Surface the readiness matrix in the dashboard with a manual, read-only check; keep it out of automatic 30-second polling to protect the database pool.
 8. **Stage 9.3 (in progress):** Exact persisted-timestamp verification, completed-task revalidation, and new-work-before-retry fairness are covered by tests. A new shared filter prevents freshness-only blockers from consuming old-day backfill budget; merge/deploy and verify it in Render logs before acceptance. Continue monitoring full-universe progress and starvation.
 9. **Stage 10.1:** Verify Bitbank Read-Only account API using Render-stored credentials; never request secrets in chat.
 10. Then build decision visibility and genuine paper lifecycle evidence.

@@ -1,4 +1,6 @@
+import asyncio
 import hashlib
+import time
 
 import pytest
 
@@ -46,6 +48,31 @@ async def test_news_guard_flags_recent_high_impact_story():
     result = await service.research("btc_jpy", now_ms=now)
     assert result.news_guard.state == "high_impact_event"
     assert result.news_guard.high_impact_articles == 1
+
+
+
+
+@pytest.mark.asyncio
+async def test_cpu_bound_strategy_evaluation_does_not_block_event_loop():
+    class SlowStrategyEngine(CaptureStrategyEngine):
+        def evaluate(self, pair, frames, **kwargs):
+            time.sleep(0.08)
+            return super().evaluate(pair, frames, **kwargs)
+
+    now = 1_800_000_000_000
+    market = MarketRepo()
+    engine = SlowStrategyEngine()
+    service = StrategyResearchService(market, NewsRepo([]), engine=engine)
+    marker = asyncio.Event()
+
+    async def event_loop_marker():
+        await asyncio.sleep(0.01)
+        marker.set()
+
+    marker_task = asyncio.create_task(event_loop_marker())
+    await service.research("btc_jpy", now_ms=now)
+    assert marker.is_set()
+    await marker_task
 
 
 
