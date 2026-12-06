@@ -521,3 +521,13 @@ This is the latest production handoff and supersedes older operational snapshots
 - `TRADING_MODE=paper`; `LIVE_TRADING_ENABLED=false`.
 - Candle refresh and paper scheduler autostart remain disabled as operator-controlled settings.
 - Paper ledger was last verified at 0 orders, 0 fills and 0 positions in the 12:35 UTC snapshot; this was not re-queried during the 12:43 audit.
+
+
+### Stage 8.13 — bounded pagination query experiment (12:52 UTC)
+- Both Render deployments completed successfully: Stage 8.12 manual deploy `dep-dcalhflg1s2s73bhv3g0` Live at 12:47:24 UTC; roadmap-only commit `a4db620ff9267b378087393ee1f9d65d2cd7f84e` deployed as `dep-dcalhuoic9ks73flbj2g`, Live at 12:49:29 UTC. New instances completed startup; health checks returned HTTP 200.
+- On production `sky_jpy`/1min data, a bounded 1,000-row first-page query using the exact full-row `DISTINCT ON` shape completed in 1.63 ms on a warmed run (the first cold/concurrent observation was 7.64 s; a repeat narrowed projection was 2.99 ms). Treat the 7.64 s sample as a transient outlier, not a stable baseline.
+- The actual exclusive-cursor second-page query, with a literal cursor obtained from page 1, used `ix_market_events_pair_interval_closed_ts_v2`, returned 1,000 rows and completed in 154.16 ms. It scanned 87 shared-hit blocks and no disk-read blocks. This confirms the timestamp bound is included in the index condition for this tested query.
+- A combined CTE experiment intended to simulate two pages took 5.99 s because the planner/execution shape for a cursor derived from a materialized page CTE differed materially from the application's parameterized cursor query. Do not use that CTE timing as the expected sequential repository-page latency. The direct literal-cursor query is closer to the application's second-page call.
+- A bounded sample of 1,000 recent `sky_jpy`/1min payloads averaged 162 bytes (maximum 172 bytes); the earlier slow sample is not explained by unusually large payload JSON.
+- Planner estimate remains low (84 rows vs 1,001 actual rows at the index scan for a 1,000-row page). This deserves a statistics/estimation follow-up, but it does not by itself explain the former 15-second timeout. No statistics target, index, schema, or production setting was changed.
+- **Production acceptance still open:** these were bounded read-only SQL experiments, not execution through the application repository or backfill worker. Since `MARKET_DATA_CANDLE_REFRESH_ENABLED=false`, the worker remains unavailable (HTTP 503). Do not claim end-to-end pagination latency or throughput improvement until a permitted bounded worker run measures page timings and connection hold duration. Keep the existing 15-second timeout and all readiness thresholds unchanged.
