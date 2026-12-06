@@ -354,33 +354,22 @@ async def lifespan(application: FastAPI):
     candle_refresh_task = None
     if settings.market_data_candle_refresh_enabled:
         configured_refresh_pairs = [
-            pair.strip() for pair in settings.market_data_pairs.split(",") if pair.strip()
+            pair.strip().lower()
+            for pair in settings.market_data_pairs.split(",")
+            if pair.strip()
         ]
-        try:
-            catalog_pairs, catalog_statuses = await asyncio.gather(
-                catalog_client.get_pairs(),
-                catalog_client.get_statuses(),
-            )
-            refresh_pairs = select_active_refresh_pairs(
-                catalog_pairs, catalog_statuses, quote_currency=settings.quote_currency
-            )
-            if not refresh_pairs:
-                raise RuntimeError("Bitbank returned no active refreshable JPY pairs.")
-            LOGGER.info(
-                "Candle refresh universe loaded from Bitbank catalogue: quote=%s pairs=%d",
-                settings.quote_currency.upper(),
-                len(refresh_pairs),
-            )
-        except Exception as exc:
-            # Keep the service available during a catalogue outage, but make the
-            # reduced fallback universe explicit instead of silently implying coverage.
-            refresh_pairs = configured_refresh_pairs
-            LOGGER.warning(
-                "Could not load full candle refresh universe; using configured fallback "
-                "pairs=%d error_type=%s",
-                len(refresh_pairs),
-                type(exc).__name__,
-            )
+        # Keep the recurring REST writer deliberately limited to the explicitly
+        # configured pairs. Loading the entire exchange catalogue here can turn
+        # a small refresh job into hundreds of requests and database writes,
+        # which is unsafe on the single-instance service and small Supabase pool.
+        refresh_pairs = list(dict.fromkeys(configured_refresh_pairs))
+        if not refresh_pairs:
+            raise RuntimeError("No configured pairs are available for candle refresh.")
+        LOGGER.info(
+            "Candle refresh universe restricted to configured pairs: quote=%s pairs=%d",
+            settings.quote_currency.upper(),
+            len(refresh_pairs),
+        )
         candle_refresh_task = asyncio.create_task(
             run_candle_refresh_worker(
                 client,
@@ -389,7 +378,7 @@ async def lifespan(application: FastAPI):
                 stop_event=candle_refresh_stop_event,
                 interval_seconds=settings.market_data_candle_refresh_interval_seconds,
                 lookback_seconds=settings.market_data_candle_refresh_lookback_seconds,
-                priority_pairs=configured_refresh_pairs,
+                priority_pairs=refresh_pairs,
                 pair_concurrency=settings.market_data_candle_refresh_pair_concurrency,
             ),
             name="bitbank-recent-candle-refresh",
