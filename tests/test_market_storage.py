@@ -3,10 +3,14 @@ from decimal import Decimal
 from sqlalchemy.dialects import postgresql
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from sanny_crypto.exchange.bitbank.models import Ticker
 from sanny_crypto.market_data.normalization import ticker_event
-from sanny_crypto.market_data.storage import SQLAlchemyMarketEventRepository
+from sanny_crypto.market_data.storage import (
+    SQLAlchemyMarketEventRepository,
+    _build_postgresql_candle_history_statement,
+)
 
 
 def _event(timestamp=1_700_000_000_000):
@@ -334,3 +338,19 @@ async def test_postgres_candle_history_limits_timestamp_scan_before_revision_ded
     # The limit belongs to the recent-timestamp subquery, before revision lookup.
     assert compiled.index("LIMIT") < compiled.index(") AS anon_")
     assert "ORDER BY market_events.event_timestamp_ms DESC" in compiled
+
+
+def test_postgresql_candle_history_uses_one_ordered_distinct_on_query():
+    statement = _build_postgresql_candle_history_statement(
+        pair="BTC_JPY",
+        interval="1min",
+        limit=12000,
+    )
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+
+    assert "DISTINCT ON (market_events.event_timestamp_ms)" in sql
+    assert "ORDER BY market_events.event_timestamp_ms DESC" in sql
+    assert "market_events.received_at_ms DESC" in sql
+    assert "LIMIT 12000" in sql
+    assert " JOIN " not in sql
+    assert sql.count("FROM market_events") == 1
