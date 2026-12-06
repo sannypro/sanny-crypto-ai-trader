@@ -807,3 +807,60 @@ async def test_walkforward_records_same_pair_strategy_that_was_not_selected():
     assert alternative["rejection_reasons"] == [
         "walk_forward_selected_another_strategy_for_same_pair"
     ]
+
+
+@pytest.mark.asyncio
+async def test_snapshot_candle_read_retries_transient_supavisor_checkout(monkeypatch, caplog):
+    service, gemini, selection, execution, market = make_service()
+    original_load_frames = service.backtest_service.load_frames
+    attempts = []
+    delays = []
+
+    async def fake_sleep(delay):
+        delays.append(delay)
+
+    monkeypatch.setattr("sanny_crypto.paper.autonomy.asyncio.sleep", fake_sleep)
+
+    async def flaky_load_frames(pair, *, limit, now_ms):
+        attempts.append(pair)
+        if len(attempts) < 3:
+            from sqlalchemy.exc import OperationalError
+            raise OperationalError(None, None, Exception("ECHECKOUTTIMEOUT"))
+        return await original_load_frames(pair, limit=limit, now_ms=now_ms)
+
+    service.backtest_service.load_frames = flaky_load_frames
+    with caplog.at_level("WARNING"):
+        result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "filled"
+    assert attempts == ["btc_jpy", "btc_jpy", "btc_jpy"]
+    assert delays == [1.0, 2.0]
+    assert len(gemini.calls) == 1
+    assert execution.requests
+
+
+@pytest.mark.asyncio
+async def test_snapshot_candle_read_does_not_retry_non_checkout_database_error(monkeypatch):
+    service, gemini, selection, execution, market = make_service()
+    delays = []
+
+    async def fake_sleep(delay):
+        delays.append(delay)
+
+    monkeypatch.setattr("sanny_crypto.paper.autonomy.asyncio.sleep", fake_sleep)
+
+    async def failing_load_frames(pair, *, limit, now_ms):
+        from sqlalchemy.exc import OperationalError
+        raise OperationalError(None, None, Exception("permission denied"))
+
+    service.backtest_service.load_frames = failing_load_frames
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_trade"
+    assert result.rejection_reasons == [
+        "market_snapshot_build_failed:btc_jpy:OperationalError"
+    ]
+    assert delays == []
+    assert gemini.calls == []
+    assert selection.calls == []
+    assert execution.requests == []

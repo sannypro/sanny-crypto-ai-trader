@@ -5,6 +5,8 @@ import logging
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 
+from sqlalchemy.exc import OperationalError
+
 from sanny_crypto.news.service import NewsRefreshCooldownError
 from sanny_crypto.paper.models import PaperAutoEntryCycleResponse, PaperEntryRequest
 
@@ -14,6 +16,8 @@ MAX_LATEST_1M_CANDLE_AGE_MS = 300_000
 # buffer for the freshness/availability checks instead of reading 12,000 bars
 # for each candidate before the strategy stage has independently requested its own history.
 SNAPSHOT_CANDLE_LIMIT = 300
+SNAPSHOT_DB_RETRY_ATTEMPTS = 3
+SNAPSHOT_DB_RETRY_DELAYS_SECONDS = (1.0, 2.0)
 
 
 class PaperAutoEntryService:
@@ -156,10 +160,34 @@ class PaperAutoEntryService:
             and analysis.abstain is False
         )
 
+    async def _load_snapshot_frames(self, pair: str, *, now_ms: int):
+        """Retry only transient Supavisor connection-checkout failures."""
+        for attempt in range(1, SNAPSHOT_DB_RETRY_ATTEMPTS + 1):
+            try:
+                return await self.backtest_service.load_frames(
+                    pair, limit=self.snapshot_candle_limit, now_ms=now_ms
+                )
+            except OperationalError as exc:
+                message = str(exc).lower()
+                transient_checkout = (
+                    "echeckouttimeout" in message
+                    or "unable to check out connection" in message
+                )
+                if not transient_checkout or attempt >= SNAPSHOT_DB_RETRY_ATTEMPTS:
+                    raise
+                delay = SNAPSHOT_DB_RETRY_DELAYS_SECONDS[attempt - 1]
+                LOGGER.warning(
+                    "Market snapshot database checkout timed out; retrying candle read "
+                    "(pair=%s attempt=%d/%d delay_seconds=%.1f)",
+                    pair,
+                    attempt,
+                    SNAPSHOT_DB_RETRY_ATTEMPTS,
+                    delay,
+                )
+                await asyncio.sleep(delay)
+
     async def _build_market_snapshot(self, pair: str, ticker, *, now_ms: int):
-        frames = await self.backtest_service.load_frames(
-            pair, limit=self.snapshot_candle_limit, now_ms=now_ms
-        )
+        frames = await self._load_snapshot_frames(pair, now_ms=now_ms)
         required = ("1min", "5min", "15min")
         missing = [interval for interval in required if len(frames.get(interval, [])) < 60]
         if missing:
