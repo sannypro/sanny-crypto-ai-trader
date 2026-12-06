@@ -157,7 +157,7 @@ def test_database_diagnostics_detect_unencoded_reserved_password_character():
 
 
 @pytest.mark.asyncio
-async def test_postgres_metadata_initialization_skips_redundant_rls_ddl():
+async def test_postgres_metadata_initialization_revokes_client_grants_when_rls_exists():
     from sqlalchemy import Column, MetaData, Table
     from sqlalchemy.dialects.postgresql.base import PGDialect
 
@@ -185,11 +185,15 @@ async def test_postgres_metadata_initialization_skips_redundant_rls_ddl():
 
     await initialize_metadata(connection, metadata)
 
-    assert [kind for kind, _, _ in connection.calls] == ["run_sync", "scalar"]
+    assert [kind for kind, _, _ in connection.calls] == [
+        "run_sync", "scalar", "execute"
+    ]
     assert connection.calls[1][2] == {
         "schema_name": "public",
         "table_name": "market_events",
     }
+    assert "REVOKE ALL PRIVILEGES" in connection.calls[2][1]
+    assert "FROM anon, authenticated, PUBLIC" in connection.calls[2][1]
 
 
 @pytest.mark.asyncio
@@ -222,10 +226,11 @@ async def test_postgres_metadata_initialization_enables_rls_when_missing():
     await initialize_metadata(connection, metadata)
 
     assert [kind for kind, _, _ in connection.calls] == [
-        "run_sync", "scalar", "execute"
+        "run_sync", "scalar", "execute", "execute"
     ]
     assert "ALTER TABLE" in connection.calls[2][1]
     assert "ENABLE ROW LEVEL SECURITY" in connection.calls[2][1]
+    assert "REVOKE ALL PRIVILEGES" in connection.calls[3][1]
 
 
 @pytest.mark.asyncio
