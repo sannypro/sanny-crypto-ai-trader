@@ -11,7 +11,7 @@ from sanny_crypto.strategy.models import StrategyName
 
 
 LOGGER = logging.getLogger("uvicorn.error")
-READINESS_QUERY_TIMEOUT_MS = 15_000
+CANDLE_HISTORY_QUERY_TIMEOUT_MS = 15_000
 
 
 class CandleEventRepository(Protocol):
@@ -90,7 +90,7 @@ class BacktestService:
                     pair=normalized_pair,
                     interval=interval,
                     limit=query_limit,
-                    statement_timeout_ms=READINESS_QUERY_TIMEOUT_MS if log_progress else None,
+                    statement_timeout_ms=CANDLE_HISTORY_QUERY_TIMEOUT_MS,
                 )
                 if log_progress:
                     LOGGER.info(
