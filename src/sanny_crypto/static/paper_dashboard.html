@@ -1128,7 +1128,7 @@ function renderBot(scheduler,performance){
     ["Lease status",scheduler.shared_lease_owner?"Worker lease held":"Free"]
   ];
   $("schedulerPanel").innerHTML=lines.map(([k,v])=>'<div class="validation-row"><span>'+safe(k)+'</span><b>'+safe(v)+'</b></div>').join("")+
-    (scheduler.last_auto_entry_error?'<div class="error">Last auto-entry error: '+safe(scheduler.last_auto_entry_error)+'</div>':"")+,
+    (scheduler.last_auto_entry_error?'<div class="error">Last auto-entry error: '+safe(scheduler.last_auto_entry_error)+'</div>':"")+
     (scheduler.last_error?'<div class="error">Scheduler error: '+safe(scheduler.last_error)+'</div>':"");
 }
 function renderPerformance(perf,portfolio){
@@ -1542,7 +1542,7 @@ function renderShadowAnalytics(analytics){
   if(!stages.length){
     $("shadowStageSummary").innerHTML='<div class="empty">No skipped-coin outcomes have been recorded yet.</div>';
   }else{
-    $("shadowStageSummary").innerHTML='<div class="table-wrap"><table><thead><tr><th>Blocked at stage</th><th>Skipped coins</th><th>Still tracking</th><th>1h resolved</th><th>4h resolved</th><th>24h win rate</th></tr></thead><tbody>'+
+    $("shadowStageSummary").innerHTML='<div class="table-wrap"><table><thead><tr><th>Blocked at stage</th><th>Skipped coins</th><th>Still tracking</th><th>1h resolved</th><th>4h resolved</th><th>Positive outcomes after 24h</th></tr></thead><tbody>'+
       stages.map(stage=>{
         const h1=obj(obj(stage.horizons)["1h"]);
         const h4=obj(obj(stage.horizons)["4h"]);
