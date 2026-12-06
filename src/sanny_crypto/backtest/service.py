@@ -1,4 +1,5 @@
 """Load historical closed candles from the normalized market event store."""
+import logging
 import time
 from typing import Protocol
 
@@ -7,6 +8,9 @@ from sanny_crypto.backtest.engine import INTERVAL_MS, ShortTermBacktestEngine
 from sanny_crypto.backtest.models import BacktestResponse
 from sanny_crypto.market_data.models import NormalizedMarketEvent
 from sanny_crypto.strategy.models import StrategyName
+
+
+LOGGER = logging.getLogger("uvicorn.error")
 
 
 class CandleEventRepository(Protocol):
@@ -53,12 +57,21 @@ class BacktestService:
         *,
         limit: int = 1000,
         now_ms: int | None = None,
+        interval_limits: dict[str, int] | None = None,
+        log_progress: bool = False,
     ) -> dict[str, list[AnalysisCandle]]:
         """Load deduplicated closed candles; limit applies separately to each timeframe."""
         if not 60 <= limit <= 12000:
             raise ValueError(
                 "Backtest lookback must be between 60 and 12000 candles per timeframe."
             )
+        selected_limits = interval_limits or {}
+        if any(
+            interval not in {"1min", "5min", "15min"}
+            or not 60 <= int(count) <= 12000
+            for interval, count in selected_limits.items()
+        ):
+            raise ValueError("Per-interval lookback limits must be 60..12000 for supported timeframes.")
         now = now_ms if now_ms is not None else int(time.time() * 1000)
         normalized_pair = pair.strip().lower()
 
@@ -69,11 +82,23 @@ class BacktestService:
             # so fetching 3x the requested bars only wastes DB/network/Python memory.
             events = []
             for interval in ("1min", "5min", "15min"):
+                query_limit = int(selected_limits.get(interval, limit))
+                query_started = time.monotonic()
                 rows = await self.repository.list_candle_events(
                     pair=normalized_pair,
                     interval=interval,
-                    limit=limit,
+                    limit=query_limit,
                 )
+                if log_progress:
+                    LOGGER.info(
+                        "Backfill readiness history loaded: pair=%s interval=%s "
+                        "rows=%d limit=%d query_seconds=%.1f",
+                        normalized_pair,
+                        interval,
+                        len(rows),
+                        query_limit,
+                        time.monotonic() - query_started,
+                    )
                 events.extend(rows)
         else:
             # Backward-compatible fallback for lightweight repositories and tests.
