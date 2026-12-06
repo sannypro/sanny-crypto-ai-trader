@@ -106,8 +106,20 @@ class HistoricalBackfillWorker:
             } for reason in candidate.rejection_reasons)
         ]
         semaphore = asyncio.Semaphore(self.readiness_concurrency)
+        cycle_started = time.monotonic()
+        checked_candidates = 0
+        pairs_needing_history = 0
+        LOGGER.info(
+            "Historical backfill readiness scan started: universe=%d "
+            "scanner_eligible=%d history_candidates=%d concurrency=%d",
+            scan.universe_count,
+            len(eligible),
+            len(history_candidates),
+            self.readiness_concurrency,
+        )
 
         async def needs_backfill(candidate) -> str | None:
+            nonlocal checked_candidates, pairs_needing_history
             async with semaphore:
                 frames = await application.state.backtest_service.load_frames(
                     candidate.pair,
@@ -117,9 +129,20 @@ class HistoricalBackfillWorker:
                 readiness = SelectionDataReadiness().evaluate(
                     candidate.pair, frames, now_ms=checked_at_ms
                 )
-                if not requires_historical_backfill(readiness):
-                    return None
-                return candidate.pair.lower()
+                needs_history = requires_historical_backfill(readiness)
+                checked_candidates += 1
+                if needs_history:
+                    pairs_needing_history += 1
+                if checked_candidates % 5 == 0 or checked_candidates == len(history_candidates):
+                    LOGGER.info(
+                        "Historical backfill readiness progress: checked=%d/%d "
+                        "pairs_needing_history=%d elapsed_seconds=%.1f",
+                        checked_candidates,
+                        len(history_candidates),
+                        pairs_needing_history,
+                        time.monotonic() - cycle_started,
+                    )
+                return candidate.pair.lower() if needs_history else None
 
         inspected = await asyncio.gather(
             *(needs_backfill(candidate) for candidate in history_candidates)
