@@ -436,10 +436,7 @@ async def test_backfill_does_not_run_daily_coverage_aggregate_for_never_attempte
             return {}
 
         async def get_persisted_candle_timestamps(self, **kwargs):
-            return {int(
-                datetime.strptime(kwargs["timestamps_ms"][0] and "20261203", "%Y%m%d")
-                .replace(hour=12, tzinfo=timezone.utc).timestamp() * 1000
-            )}
+            return set(kwargs["timestamps_ms"])
 
     processor = FakeMarketDataProcessor()
     processor.repository = CoverageRepository()
