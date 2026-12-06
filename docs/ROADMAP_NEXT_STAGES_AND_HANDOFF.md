@@ -86,6 +86,14 @@
 - The same filter is wired into the Render historical backfill worker and GitHub Actions runner. Tests cover stale-only, all three timeframe future-close blockers, empty reasons, and stale-plus-missing/gapped/invalid history.
 - Do not merge/deploy until both PR and main CI pass; then verify stale-only pairs stop appearing in historical task logs while recent-candle refresh continues to update them.
 
+### Stage 8.1 scheduled-tick shutdown fix — implementation pending CI
+
+- Production evidence: the autonomous paper-entry job was reclaimed after its 15-minute stale timeout at 01:53:10 UTC, but the Render deploy at 01:54:49 UTC restarted the process while the scheduled tick was still running. The old row remained `running` and its lease expired later; no new decision audit had been written by 01:57 UTC.
+- The previous shutdown fix handled the detached manual `run-now` task, but the long-lived `run_forever` loop awaited its scheduled tick inline. Render's shutdown window could end before that tick completed, leaving an orphaned running row.
+- The new change tracks the active scheduled tick as a child task. On lifespan shutdown, it cancels and awaits the tick; the existing cancellation handler writes `interrupted`, and the lease-finally block releases the shared worker lease. The loop catches this expected cancellation only when shutdown is in progress.
+- Add an integration test proving a scheduled (not manual) auto-entry is persisted as `interrupted`, releases the lease, and exits cleanly.
+- Do not merge/deploy until CI passes; verify the next restart leaves no orphaned `running` row and that the next scheduled tick can reclaim `interrupted` immediately.
+
 ### Important interpretation
 The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
 
@@ -212,7 +220,7 @@ Do these stages in order. Each stage must have evidence and an acceptance check 
 Start here, not with new features:
 1. **Stage 7.1 (still open):** Resolve branch protection/required checks, verify secret-scanning state, inspect exposure/rotation evidence, and verify Bitbank key permission mode. Do not execute the destructive history rewrite without separate explicit authorization.
 2. **Stage 7.2 (complete):** Dashboard first-time setup token enforcement merged/deployed in `a718df2`; do not re-open setup or reset production credentials.
-3. **Stage 8.1 (in progress):** Verify post-restart stale-row reclaim after the 15-minute timeout; prove completion/error finalization and a second recovery without hand-editing scheduler state.
+3. **Stage 8.1 (in progress):** Manual run-now shutdown is guarded, but a scheduled tick was still orphaned during a Render deploy. Track/cancel the active scheduled tick on shutdown, persist `interrupted`, release its lease, then verify a subsequent tick recovers without hand-editing scheduler state.
 4. **Stage 8.2 (deployed, observation open):** Reduced candle-history reads and background concurrency are deployed in `5bc1074`; observe pool timeouts/query latency over a longer normal-use window.
 5. **Stage 8.3 (deployed, setting open):** Liveness `/api/v1/health` and DB readiness `/api/v1/ready` are deployed in `0b131ec`; set Render service healthCheckPath to `/api/v1/health` in the dashboard, then verify it.
 6. **Stage 9.1 (deployed, data acceptance open):** Bounded market-wide readiness concurrency deployed in `4a4ce62`; monitor 43-pair history/freshness after Render idle windows. Keep stale-data gates closed.
