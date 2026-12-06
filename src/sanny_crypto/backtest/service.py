@@ -22,6 +22,12 @@ class CandleEventRepository(Protocol):
         statement_timeout_ms: int | None = None,
         start_timestamp_ms: int | None = None,
     ) -> list[NormalizedMarketEvent]: ...
+    async def list_candle_events_page(
+        self, *, pair: str, interval: str, limit: int,
+        statement_timeout_ms: int | None = None,
+        start_timestamp_ms: int | None = None,
+        end_timestamp_ms: int | None = None,
+    ) -> list[NormalizedMarketEvent]: ...
     async def list_events(
         self, *, limit: int = 100, pair: str | None = None,
         event_type: str | None = None,
