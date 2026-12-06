@@ -5,6 +5,7 @@ import pytest
 
 import sanny_crypto.market_data.backfill_worker as backfill_worker
 from sanny_crypto.market_data.backfill_worker import HistoricalBackfillWorker
+from sanny_crypto.selection.models import SelectionDataReadinessResponse
 
 
 @pytest.mark.asyncio
@@ -66,8 +67,26 @@ async def test_backfill_worker_only_schedules_scanner_eligible_pairs_without_rea
 
     monkeypatch.setattr(
         backfill_worker,
-        "has_walk_forward_history",
-        lambda pair, frames, *, now_ms: pair == "eth_jpy",
+        "requires_historical_backfill",
+        lambda readiness: readiness.pair == "btc_jpy",
+    )
+    monkeypatch.setattr(
+        backfill_worker.SelectionDataReadiness,
+        "evaluate",
+        lambda self, pair, frames, *, now_ms: SelectionDataReadinessResponse(
+            pair=pair,
+            generated_at_ms=now_ms,
+            status="insufficient_data" if pair == "btc_jpy" else "ready",
+            readiness_code="PENDING_DATA" if pair == "btc_jpy" else "READY",
+            eligible_for_walk_forward=pair == "eth_jpy",
+            observed_1m_candles=0,
+            observed_5m_candles=0,
+            observed_15m_candles=0,
+            blocking_reasons=(
+                ["insufficient_15min_candles:0_of_640"]
+                if pair == "btc_jpy" else []
+            ),
+        ),
     )
     monkeypatch.setattr(
         backfill_worker, "run_resumable_backfill_tasks", fake_backfill_runner
