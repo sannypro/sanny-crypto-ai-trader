@@ -203,13 +203,26 @@ class SQLAlchemyMarketEventRepository:
             market_events.c.payload["is_closed"].as_boolean().is_(True),
         ))
         if self.engine.dialect.name == "postgresql" and interval is not None:
-            # PostgreSQL can use DISTINCT ON to keep the newest revision per candle.
-            # With a fixed interval, event_timestamp_ms uniquely identifies the candle.
-            # The companion interval expression index (tracked in the migration below)
-            # aligns the timeframe filter with this ordering and avoids scanning every
-            # candle event for the pair before deduplicating revisions.
+            # First find only the newest N distinct candle timestamps. This lets
+            # PostgreSQL stop its ordered index scan once the requested history
+            # window is covered, instead of deduplicating the pair's entire history.
+            recent_timestamps = (
+                select(market_events.c.event_timestamp_ms)
+                .where(*filters)
+                .distinct()
+                .order_by(market_events.c.event_timestamp_ms.desc())
+                .limit(limit)
+                .subquery()
+            )
+            # Revisions are then resolved only inside that bounded timestamp set.
+            # event_timestamp_ms is unique within a fixed pair/timeframe.
             latest_revisions = (
                 select(market_events.c.event_id)
+                .join(
+                    recent_timestamps,
+                    market_events.c.event_timestamp_ms
+                    == recent_timestamps.c.event_timestamp_ms,
+                )
                 .where(*filters)
                 .distinct(market_events.c.event_timestamp_ms)
                 .order_by(
@@ -226,7 +239,6 @@ class SQLAlchemyMarketEventRepository:
                     market_events.c.event_id == latest_revisions.c.event_id,
                 )
                 .order_by(market_events.c.event_timestamp_ms.desc())
-                .limit(limit)
             )
         else:
             # Keep the portable window-function path for SQLite and unfiltered

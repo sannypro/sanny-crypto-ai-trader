@@ -1,5 +1,7 @@
 from decimal import Decimal
 
+from sqlalchemy.dialects import postgresql
+
 import pytest
 
 from sanny_crypto.exchange.bitbank.models import Ticker
@@ -278,3 +280,57 @@ async def test_repository_verifies_exact_persisted_closed_candle_timestamps():
         assert persisted == {start, start + 60_000}
     finally:
         await repository.close()
+
+
+
+@pytest.mark.asyncio
+async def test_postgres_candle_history_limits_timestamp_scan_before_revision_deduplication():
+    class CaptureResult:
+        def mappings(self):
+            return self
+
+        def all(self):
+            return []
+
+    class CaptureConnection:
+        statement = None
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def execute(self, statement):
+            self.statement = statement
+            return CaptureResult()
+
+    class CaptureEngine:
+        dialect = postgresql.dialect()
+
+        def __init__(self):
+            self.connection = CaptureConnection()
+
+        def connect(self):
+            return self.connection
+
+    engine = CaptureEngine()
+    repository = SQLAlchemyMarketEventRepository(
+        "postgresql+asyncpg://unused:unused@localhost/unused",
+        engine=engine,
+    )
+
+    rows = await repository.list_candle_events(
+        pair="btc_jpy",
+        interval="1min",
+        limit=12000,
+    )
+
+    assert rows == []
+    compiled = str(engine.connection.statement.compile(dialect=postgresql.dialect()))
+    assert "SELECT DISTINCT ON (market_events.event_timestamp_ms)" in compiled
+    assert "SELECT DISTINCT market_events.event_timestamp_ms" in compiled
+    assert compiled.count("LIMIT") == 1
+    # The limit belongs to the recent-timestamp subquery, before revision lookup.
+    assert compiled.index("LIMIT") < compiled.index(") AS anon_")
+    assert "ORDER BY market_events.event_timestamp_ms DESC" in compiled
