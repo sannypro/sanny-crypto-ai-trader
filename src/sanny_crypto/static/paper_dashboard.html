@@ -2048,28 +2048,21 @@ function setupDashboardCategories(){
   const root=$("dashboardMain");
   const tabs=$("dashboardCategoryTabs");
   const viewsRoot=$("dashboardCategoryViews");
-  if(!root||!tabs||!viewsRoot||root.dataset.categoriesReady==="true")return;
+  const header=document.querySelector(".header");
+  const headerRight=header?.querySelector(".header-right");
+  if(!root||!tabs||!viewsRoot||!header||root.dataset.categoriesReady==="true")return;
 
   const definitions=[
-    {id:"overview",title:"Your bot at a glance",subtitle:"Latest cycle, paper account snapshot and key operating signals."},
-    {id:"market-data",title:"Market Data Health",subtitle:"Check candle freshness and history coverage before research."},
-    {id:"account",title:"Account Summary",subtitle:"Your paper account balance, equity and performance snapshot."},
-    {id:"bitbank-account",title:"Bitbank Account",subtitle:"Actual exchange balances in a separate read-only view."},
-    {id:"activity",title:"Trading Activity",subtitle:"Daily activity, results and paper-ledger performance."},
-    {id:"portfolio",title:"Portfolio",subtitle:"Open positions held in the paper account."},
-    {id:"strategy",title:"Strategy Performance",subtitle:"Realized paper-trading results grouped by strategy."},
-    {id:"orders",title:"Paper Orders",subtitle:"Recent simulated BUY and SELL fills."},
-    {id:"scheduler",title:"Scheduler Health",subtitle:"Latest automation cycle and scheduler status."},
-    {id:"timeline",title:"Position Timeline",subtitle:"Recent HOLD, SELL and position-management events."},
-    {id:"decisions",title:"Coin-wise Decisions",subtitle:"See where each coin passed or stopped in the decision process."},
-    {id:"research",title:"Skipped Coin Outcomes",subtitle:"Follow hypothetical price outcomes for coins the bot skipped."},
-    {id:"providers",title:"AI Providers",subtitle:"Understand the primary AI model and configured fallback sequence."},
-    {id:"guide",title:"User Guide",subtitle:"Plain-English explanations of the dashboard and its safety checks."}
+    {id:"overview",title:"Command Center",subtitle:"Your bot's operating state, latest decision, market-data readiness and paper-account snapshot.",icon:"◫"},
+    {id:"trading",title:"Trading & Portfolio",subtitle:"Paper ledger, positions, fills, performance and exchange balances in one workspace.",icon:"⇄"},
+    {id:"intelligence",title:"AI Intelligence",subtitle:"Inspect the bot's decision trail, position management and independent validation.",icon:"◈"},
+    {id:"research",title:"Research Lab",subtitle:"Track hypothetical outcomes for coins the bot chose not to trade.",icon:"⌁"},
+    {id:"system",title:"System Control",subtitle:"AI providers, operating configuration and dashboard guidance.",icon:"⚙"}
   ];
   const views={};
   for(const item of definitions){
     const view=document.createElement("section");
-    view.className="dashboard-view page-view";
+    view.className="dashboard-view workspace-view";
     view.id="dashboard-page-"+item.id;
     view.dataset.pageView=item.id;
     view.setAttribute("role","region");
@@ -2080,7 +2073,7 @@ function setupDashboardCategories(){
     const copy=document.createElement("div");
     const kicker=document.createElement("div");
     kicker.className="category-kicker";
-    kicker.textContent="SANNY AI TRADER · "+item.title;
+    kicker.textContent="SANNY AI TRADER / "+item.title.toUpperCase();
     const heading=document.createElement("h2");
     heading.textContent=item.title;
     const description=document.createElement("p");
@@ -2092,175 +2085,46 @@ function setupDashboardCategories(){
     views[item.id]=view;
   }
 
+  const workspaceNav=document.createElement("nav");
+  workspaceNav.className="dashboard-workspace-nav";
+  workspaceNav.id="dashboardWorkspaceNavigation";
+  workspaceNav.setAttribute("aria-label","Main workspaces");
+  workspaceNav.setAttribute("role","tablist");
+  for(const item of definitions){
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="workspace-tab"+(item.id==="overview"?" active":"");
+    button.dataset.page=item.id;
+    button.setAttribute("role","tab");
+    button.setAttribute("aria-selected",item.id==="overview"?"true":"false");
+    button.innerHTML='<span class="workspace-tab-icon" aria-hidden="true">'+item.icon+'</span><span class="workspace-tab-label">'+item.title+'</span>';
+    workspaceNav.appendChild(button);
+  }
+  if(headerRight)header.insertBefore(workspaceNav,headerRight);
+  else header.appendChild(workspaceNav);
+
   const providerCard=root.querySelector(".ai-flow");
   if(providerCard)providerCard.remove();
   const pageByTarget={
     "bot-overview":"overview",
-    "dataReadiness":"market-data",
-    "account":"account",
-    "bitbankAccount":"bitbank-account",
-    "activity":"activity",
-    "strategy":"strategy",
-    "portfolio":"portfolio",
-    "orders":"orders",
-    "schedulerPanel":"scheduler",
-    "bot-logs":"timeline",
-    "decisions":"decisions",
+    "cycleInsight":"overview",
+    "dataReadiness":"overview",
+    "account":"overview",
+    "bitbankAccount":"trading",
+    "activity":"trading",
+    "strategy":"trading",
+    "portfolio":"trading",
+    "orders":"trading",
+    "schedulerPanel":"trading",
+    "bot-logs":"intelligence",
+    "decisions":"intelligence",
     "research":"research",
-    "guide":"guide"
+    "guide":"system"
   };
   const originalNodes=[...root.children].filter(node=>node!==tabs&&node!==viewsRoot);
-
-  const layout=document.createElement("div");
-  layout.className="dashboard-layout";
-  layout.id="dashboardLayout";
-  const sidebar=document.createElement("nav");
-  sidebar.className="dashboard-sidebar workspace-navigation";
-  sidebar.id="dashboardSidebar";
-  sidebar.setAttribute("aria-label","Main dashboard menu");
-  const mainColumn=document.createElement("div");
-  mainColumn.className="dashboard-main-column";
-  const mobileBar=document.createElement("div");
-  mobileBar.className="dashboard-mobile-bar";
-
-  const mobileToggle=document.createElement("button");
-  mobileToggle.className="dashboard-mobile-toggle";
-  mobileToggle.type="button";
-  mobileToggle.id="dashboardMenuToggle";
-  mobileToggle.setAttribute("aria-controls","dashboardSidebar");
-  mobileToggle.setAttribute("aria-expanded","false");
-  mobileToggle.innerHTML='<span class="hamburger" aria-hidden="true">☰</span><span>Menu</span><span class="mobile-current-section" id="mobileCurrentSection">Overview</span>';
-  mobileBar.appendChild(mobileToggle);
-
-  sidebar.innerHTML=
-    '<div class="sidebar-brand">'+
-      '<div class="sidebar-brand-mark">S</div>'+
-      '<div><strong>SANNY <span>AI TRADER</span></strong><small>Trading workspace</small></div>'+
-    '</div>'+
-    '<div class="sidebar-mode"><i class="dot"></i> PAPER ENVIRONMENT · LIVE OFF</div>'+
-    '<div class="menu-search-wrap"><label class="menu-search-label" for="menuSearch">QUICK NAVIGATION</label><div class="menu-search-box"><span aria-hidden="true">⌕</span><input id="menuSearch" type="search" placeholder="Find a page..." autocomplete="off" aria-label="Search dashboard pages"><kbd>Ctrl K</kbd></div><div class="menu-search-foot"><span>Jump to any workspace</span><span id="menuSearchCount">14 pages</span></div></div>';
-
-  const sidebarCloseButton=document.createElement("button");
-  sidebarCloseButton.type="button";
-  sidebarCloseButton.className="sidebar-close";
-  sidebarCloseButton.setAttribute("aria-label","Close navigation menu");
-  sidebarCloseButton.innerHTML='<span aria-hidden="true">×</span><small>Close</small>';
-  sidebar.querySelector(".sidebar-brand").appendChild(sidebarCloseButton);
-
-  const menuGroups=[
-    {title:"WORKSPACE",items:[
-      {label:"Overview",detail:"Bot status & key metrics",icon:"◈",page:"overview"},
-      {label:"Market Data Health",detail:"Candle freshness & history",icon:"⌁",page:"market-data"}
-    ]},
-    {title:"TRADING",items:[
-      {label:"Account Summary",detail:"Balance & performance",icon:"¥",page:"account"},
-      {label:"Bitbank Account",detail:"Real exchange balances · read-only",icon:"◉",page:"bitbank-account"},
-      {label:"Trading Activity",detail:"Daily activity & P&L",icon:"↗",page:"activity"},
-      {label:"Portfolio",detail:"Open positions",icon:"▣",page:"portfolio"},
-      {label:"Strategy Performance",detail:"Strategy-wise attribution",icon:"⌁",page:"strategy"},
-      {label:"Paper Orders",detail:"Filled BUY / SELL orders",icon:"⇄",page:"orders"},
-      {label:"Scheduler Health",detail:"Last cycle & job status",icon:"◷",page:"scheduler"}
-    ]},
-    {title:"AI INTELLIGENCE",items:[
-      {label:"Position Timeline",detail:"HOLD / SELL management log",icon:"⌖",page:"timeline"},
-      {label:"Coin-wise Decisions",detail:"AI, Python & risk gates",icon:"⌕",page:"decisions"}
-    ]},
-    {title:"RESEARCH",items:[
-      {label:"Skipped Coin Outcomes",detail:"Price tracking for coins the bot skipped",icon:"◌",page:"research"}
-    ]},
-    {title:"SYSTEM",items:[
-      {label:"AI Providers",detail:"Primary & fallback sequence",icon:"✧",page:"providers"},
-      {label:"User Guide",detail:"How to read this dashboard",icon:"?",page:"guide"}
-    ]}
-  ];
-  const menuButtons=[];
-  const menuGroupsByKey=new Map();
-  for(const groupData of menuGroups){
-    const group=document.createElement("section");
-    group.className="menu-group is-collapsed";
-    group.dataset.group=groupData.title.toLowerCase().replace(/[^a-z0-9]+/g,"-");
-    const heading=document.createElement("button");
-    heading.type="button";
-    heading.className="menu-group-title";
-    heading.setAttribute("aria-expanded","true");
-    heading.innerHTML='<span class="menu-group-name">'+groupData.title+'</span><span class="menu-group-meta"><span class="menu-group-count">'+groupData.items.length+'</span><span class="menu-group-chevron" aria-hidden="true">⌄</span></span>';
-    const list=document.createElement("div");
-    list.className="menu-group-items";
-    heading.addEventListener("click",()=>{
-      const collapsed=group.classList.toggle("is-collapsed");
-      heading.setAttribute("aria-expanded",collapsed?"false":"true");
-    });
-    group.append(heading,list);
-    for(const item of groupData.items){
-      const button=document.createElement("button");
-      button.type="button";
-      button.className="menu-link";
-      button.dataset.page=item.page;
-      button.dataset.search=(item.label+" "+item.detail+" "+groupData.title).toLowerCase();
-      button.innerHTML=
-        '<span class="menu-icon" aria-hidden="true">'+item.icon+'</span>'+
-        '<span class="menu-copy"><b>'+item.label+'</b><small>'+item.detail+'</small></span>'+
-        '<span class="menu-item-arrow" aria-hidden="true">↗</span>';
-      list.appendChild(button);
-      menuButtons.push(button);
-    }
-    sidebar.appendChild(group);
-    menuGroupsByKey.set(groupData.title,group);
-  }
-  const menuSearch=sidebar.querySelector("#menuSearch");
-  const menuSearchCount=sidebar.querySelector("#menuSearchCount");
-  const applyMenuSearch=()=>{
-    const query=(menuSearch.value||"").trim().toLowerCase();
-    let visible=0;
-    for(const [title,group] of menuGroupsByKey){
-      const buttons=[...group.querySelectorAll(".menu-link")];
-      let groupVisible=0;
-      for(const button of buttons){
-        const match=!query||button.dataset.search.includes(query);
-        button.hidden=!match;
-        if(match){visible++;groupVisible++;}
-      }
-      group.hidden=groupVisible===0;
-      if(query&&groupVisible){group.classList.remove("is-collapsed");group.querySelector(".menu-group-title").setAttribute("aria-expanded","true");}
-    }
-    menuSearchCount.textContent=query?visible+" found":"14 pages";
-  };
-  menuSearch.addEventListener("input",applyMenuSearch);
-  menuSearch.addEventListener("keydown",event=>{
-    if(event.key==="Escape"&&menuSearch.value){menuSearch.value="";applyMenuSearch();menuSearch.blur();}
-    if(event.key==="Enter"){
-      const first=menuButtons.find(button=>!button.hidden);
-      if(first)first.click();
-    }
-  });
-  document.addEventListener("keydown",event=>{
-    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="k"){
-      event.preventDefault();menuSearch.focus();menuSearch.select();
-    }
-    if(event.key==="/"&&!/input|textarea/i.test(document.activeElement?.tagName||"")){
-      event.preventDefault();menuSearch.focus();
-    }
-  });
-  const sidebarFooter=document.createElement("div");
-  sidebarFooter.className="sidebar-footer";
-  sidebarFooter.innerHTML='<strong>Paper trading only</strong><span>Simulated execution · Exchange live orders are disabled</span>';
-  sidebar.appendChild(sidebarFooter);
-
-  const backdrop=document.createElement("div");
-  backdrop.className="dashboard-sidebar-backdrop";
-  backdrop.id="dashboardSidebarBackdrop";
-  backdrop.hidden=true;
-  backdrop.setAttribute("aria-hidden","true");
-
   tabs.hidden=true;
   tabs.setAttribute("aria-hidden","true");
-  root.appendChild(mobileBar);
-  root.appendChild(layout);
-  layout.appendChild(sidebar);
-  layout.appendChild(mainColumn);
-  mainColumn.appendChild(tabs);
-  mainColumn.appendChild(viewsRoot);
-  root.appendChild(backdrop);
+  root.appendChild(viewsRoot);
 
   let current="overview";
   const targetPage=(node)=>{
@@ -2273,50 +2137,25 @@ function setupDashboardCategories(){
   for(const node of originalNodes){
     const nextPage=targetPage(node);
     if(nextPage)current=nextPage;
-    if(node.id==="bot-overview")node.classList.add("single-card");
-    if(node.classList.contains("two-col")&&node.querySelector("#orders")&&node.querySelector("#schedulerPanel")){
-      const columns=[...node.children];
-      if(columns[0])views.orders.appendChild(columns[0]);
-      if(columns[1])views.scheduler.appendChild(columns[1]);
-      continue;
-    }
+    if(node.id==="bot-overview")node.classList.add("workspace-primary-status");
     views[current].appendChild(node);
   }
-  if(providerCard)views.providers.appendChild(providerCard);
+  if(providerCard)views.system.appendChild(providerCard);
 
-  const closeMobileMenu=(restoreFocus=false)=>{
-    layout.classList.remove("menu-open");
-    document.body.classList.remove("menu-drawer-open");
-    mobileToggle.setAttribute("aria-expanded","false");
-    mobileToggle.setAttribute("aria-label","Open dashboard menu");
-    backdrop.hidden=true;
-    backdrop.setAttribute("aria-hidden","true");
-    if(restoreFocus)mobileToggle.focus();
-  };
-  sidebarCloseButton.addEventListener("click",()=>closeMobileMenu(true));
   const routeFor=(page)=>"#/dashboard/"+page;
   const pageFromLocation=()=>{
     const match=window.location.hash.match(/^#\/(?:dashboard\/)?([a-z-]+)$/i);
     const page=match?.[1]||"overview";
     return views[page]?page:"overview";
   };
-  const setActiveMenu=(page)=>{
-    for(const button of menuButtons){
+  const setActiveTab=(page)=>{
+    for(const button of workspaceNav.querySelectorAll(".workspace-tab")){
       const active=button.dataset.page===page;
       button.classList.toggle("active",active);
+      button.setAttribute("aria-selected",active?"true":"false");
       if(active)button.setAttribute("aria-current","page");
       else button.removeAttribute("aria-current");
     }
-    const selected=menuButtons.find(button=>button.dataset.page===page);
-    const currentLabel=selected?.querySelector("b")?.textContent||"Overview";
-    for(const group of menuGroupsByKey.values()){
-      group.classList.remove("has-active");
-      group.querySelector(".menu-group-title")?.setAttribute("aria-expanded","false");
-    }
-    const activeGroup=selected?.closest(".menu-group");
-    if(activeGroup)activeGroup.classList.add("has-active");
-    $("mobileCurrentSection").textContent=currentLabel;
-    mobileToggle.setAttribute("aria-label","Open menu. Current page: "+currentLabel);
   };
   const activate=(page,updateHistory=true)=>{
     if(!views[page])page="overview";
@@ -2326,47 +2165,25 @@ function setupDashboardCategories(){
         view.classList.remove("view-enter");
         void view.offsetWidth;
         view.classList.add("view-enter");
-        window.setTimeout(()=>view.classList.remove("view-enter"),900);
+        window.setTimeout(()=>view.classList.remove("view-enter"),650);
       }
     }
     current=page;
     root.dataset.activePage=page;
     root.dataset.activeCategory=page;
-    setActiveMenu(page);
+    setActiveTab(page);
     if(updateHistory&&window.location.hash!==routeFor(page)){
       window.history.pushState({dashboardPage:page},"",routeFor(page));
     }
-    mainColumn.scrollTop=0;
     window.scrollTo({top:0,behavior:"auto"});
   };
 
-  for(const button of menuButtons){
-    button.addEventListener("click",()=>{
-      activate(button.dataset.page,true);
-      closeMobileMenu(true);
-    });
-  }
-  mobileToggle.addEventListener("click",()=>{
-    const open=!layout.classList.contains("menu-open");
-    layout.classList.toggle("menu-open",open);
-    document.body.classList.toggle("menu-drawer-open",open);
-    mobileToggle.setAttribute("aria-expanded",open?"true":"false");
-    mobileToggle.setAttribute("aria-label",open?"Close dashboard menu":"Open dashboard menu");
-    backdrop.hidden=!open;
-    backdrop.setAttribute("aria-hidden",open?"false":"true");
-  });
-  backdrop.addEventListener("click",()=>closeMobileMenu(true));
-  document.addEventListener("keydown",event=>{
-    if(event.key==="Escape")closeMobileMenu(true);
-  });
-  document.addEventListener("click",event=>{
-    if(layout.classList.contains("menu-open")&&!sidebar.contains(event.target)&&!mobileToggle.contains(event.target)){
-      closeMobileMenu(true);
-    }
+  workspaceNav.addEventListener("click",event=>{
+    const button=event.target.closest(".workspace-tab");
+    if(button)activate(button.dataset.page,true);
   });
   window.addEventListener("popstate",()=>activate(pageFromLocation(),false));
   window.addEventListener("hashchange",()=>activate(pageFromLocation(),false));
-
   const initialPage=pageFromLocation();
   if(!window.location.hash)window.history.replaceState({dashboardPage:initialPage},"",routeFor(initialPage));
   activate(initialPage,false);
