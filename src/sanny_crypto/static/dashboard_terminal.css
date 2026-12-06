@@ -347,7 +347,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   .dashboard-workspace-nav{position:fixed;left:8px;right:8px;bottom:calc(7px + env(safe-area-inset-bottom));z-index:950;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:stretch;gap:3px;min-height:66px;padding:6px 5px;border:1px solid #38516d;border-radius:14px;background:rgba(9,17,30,.97);box-shadow:0 12px 44px rgba(0,0,0,.62);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px)}
   .workspace-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:100%;min-width:0;min-height:52px;padding:5px 2px;border:1px solid transparent;border-radius:9px;font-size:10px}
   .workspace-tab-icon{font-size:17px;line-height:1}
-  .workspace-tab-label{display:block;width:100%;max-width:100%;overflow:hidden;font-size:9px;font-weight:800;line-height:1.1;letter-spacing:0;text-align:center;white-space:normal;text-overflow:clip;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+  .workspace-tab-label-full{display:none!important}
+  .workspace-tab-label-mobile{display:block!important;width:100%;max-width:100%;overflow:hidden;font-size:9px;font-weight:800;line-height:1.1;letter-spacing:0;text-align:center;white-space:normal;text-overflow:clip;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
   .workspace-tab.active{border-color:#347565;background:linear-gradient(180deg,rgba(31,91,77,.6),rgba(16,43,40,.9))}
   .workspace-tab.active:after{left:28%;right:28%;bottom:0;height:2px}
   .intro{display:flex;align-items:flex-start;flex-direction:column;gap:8px;min-height:0;margin:12px 0 11px;padding:16px 15px;border-radius:7px}
@@ -458,9 +459,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   .dashboard-workspace-nav{left:6px;right:6px;gap:2px;padding:5px 4px}
   .workspace-tab{min-height:54px;padding:4px 1px}
   .workspace-tab-icon{font-size:16px}
-  .workspace-tab-label{font-size:8px;line-height:1.08}
+  .workspace-tab-label-mobile{font-size:10px;line-height:1.08}
   .brand{font-size:12px}
-  .mode-pill,.status-pill{padding:5px 6px;font-size:7px}
+  .mode-pill,.status-pill{padding:5px 6px;font-size:8px}
   .intro{padding:14px 13px}
   .hero-card{padding:14px!important}
   .hero-meta{gap:6px}
