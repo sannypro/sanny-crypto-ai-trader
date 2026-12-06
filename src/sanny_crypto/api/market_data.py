@@ -90,7 +90,7 @@ async def market_wide_data_readiness(
     )
     backtest_service = request.app.state.backtest_service
     readiness_engine = SelectionDataReadiness()
-    semaphore = asyncio.Semaphore(4)
+    semaphore = asyncio.Semaphore(settings.market_data_api_readiness_concurrency)
 
     async def inspect_candidate(candidate):
         async with semaphore:
