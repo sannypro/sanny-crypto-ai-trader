@@ -202,33 +202,61 @@ class SQLAlchemyMarketEventRepository:
             market_events.c.source == "rest_historical",
             market_events.c.payload["is_closed"].as_boolean().is_(True),
         ))
-        ranked_revisions = (
-            select(
-                market_events.c.event_id,
-                func.row_number().over(
-                    partition_by=(
-                        market_events.c.event_timestamp_ms,
-                        market_events.c.payload["interval"].as_string(),
-                    ),
-                    order_by=(
-                        market_events.c.received_at_ms.desc(),
-                        market_events.c.event_id.desc(),
-                    ),
-                ).label("revision_rank"),
+        if self.engine.dialect.name == "postgresql" and interval is not None:
+            # PostgreSQL can use DISTINCT ON to keep the newest revision per candle.
+            # With a fixed interval, event_timestamp_ms uniquely identifies the candle.
+            # The existing (pair, event_type, event_timestamp_ms, received_at_ms) index
+            # can satisfy this ordering without the full WindowAgg + Sort plan.
+            latest_revisions = (
+                select(market_events.c.event_id)
+                .where(*filters)
+                .distinct(market_events.c.event_timestamp_ms)
+                .order_by(
+                    market_events.c.event_timestamp_ms.asc(),
+                    market_events.c.received_at_ms.desc(),
+                    market_events.c.event_id.desc(),
+                )
+                .subquery()
             )
-            .where(*filters)
-            .subquery()
-        )
-        statement = (
-            select(market_events)
-            .join(
-                ranked_revisions,
-                market_events.c.event_id == ranked_revisions.c.event_id,
+            statement = (
+                select(market_events)
+                .join(
+                    latest_revisions,
+                    market_events.c.event_id == latest_revisions.c.event_id,
+                )
+                .order_by(market_events.c.event_timestamp_ms.desc())
+                .limit(limit)
             )
-            .where(ranked_revisions.c.revision_rank == 1)
-            .order_by(market_events.c.event_timestamp_ms.desc())
-            .limit(limit)
-        )
+        else:
+            # Keep the portable window-function path for SQLite and unfiltered
+            # multi-timeframe history, where DISTINCT ON is not available.
+            ranked_revisions = (
+                select(
+                    market_events.c.event_id,
+                    func.row_number().over(
+                        partition_by=(
+                            market_events.c.event_timestamp_ms,
+                            market_events.c.payload["interval"].as_string(),
+                        ),
+                        order_by=(
+                            market_events.c.received_at_ms.desc(),
+                            market_events.c.event_id.desc(),
+                        ),
+                    ).label("revision_rank"),
+                )
+                .where(*filters)
+                .subquery()
+            )
+            statement = (
+                select(market_events)
+                .join(
+                    ranked_revisions,
+                    market_events.c.event_id == ranked_revisions.c.event_id,
+                )
+                .where(ranked_revisions.c.revision_rank == 1)
+                .order_by(market_events.c.event_timestamp_ms.desc())
+                .limit(limit)
+            )
         async with self.engine.connect() as connection:
             rows = (await connection.execute(statement)).mappings().all()
         return [NormalizedMarketEvent.model_validate(dict(row)) for row in rows]
