@@ -135,6 +135,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
 @media(max-width:720px){.shell{padding:16px 13px 44px}.two-col{grid-template-columns:1fr}.header{padding-bottom:16px}.decision-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.explain-grid{grid-template-columns:1fr 1fr}.auth{grid-template-columns:1fr auto}.auth-state{grid-column:1/-1;text-align:left}.intro{margin-top:20px}}
 @media(max-width:480px){.shell{padding:13px 10px 36px}.brand{font-size:16px}.brand-mark{width:39px;height:39px}.header-right{width:100%;justify-content:space-between}.actions{margin-left:auto}.intro{align-items:flex-start}.last-update{white-space:normal}.hero-card,.ai-flow{padding:15px}.big-status{font-size:20px}.metric-grid{gap:8px}.metric-card{padding:12px}.metric-value{font-size:20px}.metric-label{font-size:10px}.metric-foot{font-size:9px}.metric-icon{width:25px;height:25px}.section-head{margin-top:22px}.panel{padding:13px}.decision summary{grid-template-columns:auto 1fr;gap:8px}.decision summary .decision-time{grid-column:2}.decision-grid{grid-template-columns:1fr 1fr}.position-grid{grid-template-columns:repeat(2,1fr)}.explain-grid{grid-template-columns:1fr}.hero-meta{gap:13px}.auth-note{line-height:1.45}}
 
+.readiness-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}
+.readiness-summary .info-box{min-width:0}
+.readiness-summary .info-box b{font-size:clamp(18px,2vw,24px)}
+.readiness-table{min-width:760px}
+.readiness-table td{font-size:11px;line-height:1.45}
+.readiness-reason{max-width:300px;white-space:normal;color:var(--muted)}
+.readiness-age{white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:620px){.readiness-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .position-timeline{display:grid;gap:9px}
 .position-event{display:grid;grid-template-columns:92px minmax(0,1fr);gap:11px;padding:12px;border:1px solid var(--line2);border-radius:12px;background:#0d1727}
 .position-event-time{font-size:10px;color:var(--dim);line-height:1.5}
@@ -706,6 +714,22 @@ th{letter-spacing:.75px}
         <div id="cycleTopReasons" class="cycle-reasons"><div class="empty">Waiting for the latest decision.</div></div>
       </div>
     </div>
+  </section>
+
+  <div class="section-head" id="dataReadiness">
+    <div><h2>Market Data Health</h2><p>See which coins have enough recent, continuous candle data before the bot can research them.</p></div>
+    <button class="btn ghost" id="refreshReadinessBtn" type="button">↻ Check data</button>
+  </div>
+  <section class="panel rounded-2xl border-slate-700/70 shadow-terminal" id="dataReadinessPanel">
+    <div class="decision-help">This is a read-only check. It does not place orders. <b>READY</b> means the candle history is complete and recent; it does not mean the coin is a good buy. Click Check data when you want a fresh market-wide scan.</div>
+    <div class="readiness-summary">
+      <div class="info-box"><small>Ready for research</small><b id="readinessReady">—</b></div>
+      <div class="info-box"><small>Need more history</small><b id="readinessPending">—</b></div>
+      <div class="info-box"><small>Old latest candle</small><b id="readinessStale">—</b></div>
+      <div class="info-box"><small>Missing candles</small><b id="readinessGaps">—</b></div>
+    </div>
+    <div class="decision-help" id="readinessSummaryNote">No data-health scan has been run yet. This check is manual so the dashboard does not repeatedly load the full market history in the background.</div>
+    <div id="readinessList" class="table-wrap"><div class="empty">Click “Check data” to inspect scanner-eligible coins.</div></div>
   </section>
 
   <div class="section-head" id="account"><div><h2>Account Summary</h2><p>Calculated from the paper account ledger</p></div><span class="mini-pill">JPY · Japanese Yen</span></div>
@@ -1644,6 +1668,97 @@ async function runAutoEntryNow(){
     updateRunNowControl();
   }
 }
+function readinessCodeLabel(code){
+  return ({
+    READY:"Ready",
+    PENDING_DATA:"Need more history",
+    STALE_DATA:"Latest candle is old",
+    DATA_GAP:"Missing candles",
+    ERROR:"Could not check"
+  })[String(code||"")]||"Not available";
+}
+function readinessReasonLabel(reason){
+  const value=String(reason||"");
+  if(value.startsWith("insufficient_1min_candles"))return "Not enough 1-minute history";
+  if(value.startsWith("insufficient_5min_candles"))return "Not enough 5-minute history";
+  if(value.startsWith("insufficient_15min_candles"))return "Not enough 15-minute history";
+  if(value.includes("latest_1min_candle_is_stale"))return "Latest 1-minute candle is too old";
+  if(value.includes("future"))return "Candle timestamp is in the future";
+  if(value.includes("large_")&&value.includes("gap"))return "Missing candles inside the history";
+  if(value.includes("invalid_ohlc"))return "Some candle prices are invalid";
+  if(value.includes("common_coverage"))return "Not enough overlapping history across timeframes";
+  return value.replaceAll("_"," ").replace(/\s+/g," ").trim();
+}
+function readinessAge(seconds){
+  if(seconds==null||!Number.isFinite(Number(seconds)))return "—";
+  const value=Number(seconds);
+  if(value<60)return Math.round(value)+"s";
+  return (value/60).toFixed(1)+"m";
+}
+function renderDataReadiness(data){
+  const candidates=arr(data?.candidates);
+  const counts={READY:0,PENDING_DATA:0,STALE_DATA:0,DATA_GAP:0,ERROR:0};
+  for(const item of candidates){
+    const code=item?.data_readiness?.readiness_code||(item?.readiness_error?"ERROR":"PENDING_DATA");
+    counts[code]=(counts[code]||0)+1;
+  }
+  setText("readinessReady",counts.READY);
+  setText("readinessPending",counts.PENDING_DATA);
+  setText("readinessStale",counts.STALE_DATA);
+  setText("readinessGaps",counts.DATA_GAP+counts.ERROR);
+  setText("readinessSummaryNote",
+    "Checked "+candidates.length+" scanner-eligible pairs from "+(data?.universe_count??0)+
+    " listed market pairs · "+(data?.scanner_rejected_count??0)+
+    " did not pass the scanner. Updated "+dateTime(data?.generated_at_ms)+
+    ". READY is only a data-quality result; strategy and risk checks still apply."
+  );
+  if(!candidates.length){
+    $("readinessList").innerHTML='<div class="empty">No scanner-eligible pairs were returned in this scan.</div>';
+    return;
+  }
+  const rows=candidates.map(item=>{
+    const pair=String(item?.scanner_candidate?.pair||"Unknown");
+    const r=item?.data_readiness;
+    const code=r?.readiness_code||(item?.readiness_error?"ERROR":"PENDING_DATA");
+    const kind=code==="READY"?"good":code==="ERROR"?"bad":code==="PENDING_DATA"?"neutral":"warn";
+    const history=r
+      ? "1m "+fmt(r.observed_1m_candles)+"/"+fmt(r.minimum_required_1m_candles)+
+        " · 5m "+fmt(r.observed_5m_candles)+"/"+fmt(r.minimum_required_5m_candles)+
+        " · 15m "+fmt(r.observed_15m_candles)+"/"+fmt(r.minimum_required_15m_candles)
+      : "—";
+    const reasons=r?arr(r.blocking_reasons).slice(0,2).map(readinessReasonLabel).join("; "):String(item?.readiness_error||"Readiness check failed");
+    return '<tr><td><b>'+safe(pairLabel(pair))+'</b></td>'+
+      '<td><span class="tag '+kind+'">'+safe(readinessCodeLabel(code))+'</span></td>'+
+      '<td class="readiness-age">'+safe(readinessAge(r?.latest_1m_age_seconds))+'</td>'+
+      '<td class="readiness-age">'+safe(readinessAge(r?.latest_5m_age_seconds))+'</td>'+
+      '<td class="readiness-age">'+safe(readinessAge(r?.latest_15m_age_seconds))+'</td>'+
+      '<td>'+safe(history)+'</td><td class="readiness-reason">'+safe(reasons||(code==="READY"?"All data checks passed":"No reason supplied"))+'</td></tr>';
+  }).join("");
+  $("readinessList").innerHTML='<table class="readiness-table"><thead><tr><th>Pair</th><th>Status</th><th>1m age</th><th>5m age</th><th>15m age</th><th>History count</th><th>Why</th></tr></thead><tbody>'+rows+'</tbody></table>';
+}
+async function refreshDataReadiness(){
+  if(!connected){showToast("Login required","Connect the dashboard before checking market data.","warning");return}
+  const button=$("refreshReadinessBtn");
+  button.disabled=true;
+  button.textContent="Checking…";
+  $("readinessSummaryNote").textContent="Checking exchange status and candle history for scanner-eligible pairs. This may take a little while.";
+  try{
+    const response=await fetch("/api/v1/market-data/readiness/market-wide?limit=200",{
+      method:"GET",credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}
+    });
+    let body={};try{body=await response.json()}catch{}
+    if(!response.ok)throw new Error(body.detail||("HTTP "+response.status));
+    renderDataReadiness(body);
+    showToast("Market data check complete","Updated data readiness for "+arr(body.candidates).length+" scanner-eligible pairs.","success");
+  }catch(error){
+    $("readinessSummaryNote").textContent=error.message||"The market-data readiness check failed.";
+    showToast("Market data check failed",error.message||"Try again later.","error");
+  }finally{
+    button.disabled=false;
+    button.textContent="↻ Check data";
+  }
+}
+
 async function refreshDashboard(showNotice=false){
   if(!connected)return;
   if(refreshing){refreshPending=true;return}
@@ -1769,6 +1884,7 @@ function setupDashboardCategories(){
   const providerCard=root.querySelector(".ai-flow");
   if(providerCard)providerCard.remove();
   const markers={
+    dataReadiness:"overview",
     account:"overview",
     activity:"trading",
     "bot-logs":"decisions",
@@ -1807,7 +1923,8 @@ function setupDashboardCategories(){
 
   const menuGroups=[
     {title:"WORKSPACE",items:[
-      {label:"Overview",detail:"Bot status & key metrics",icon:"◈",category:"overview",target:"bot-overview"}
+      {label:"Overview",detail:"Bot status & key metrics",icon:"◈",category:"overview",target:"bot-overview"},
+      {label:"Market Data Health",detail:"Candle freshness & history",icon:"⌁",category:"overview",target:"dataReadiness"}
     ]},
     {title:"TRADING",items:[
       {label:"Account Summary",detail:"Balance & performance",icon:"¥",category:"overview",target:"account"},
@@ -1971,6 +2088,7 @@ async function restoreSession(){
 $("connectBtn").addEventListener("click",connect);
 $("logoutBtn").addEventListener("click",logout);
 $("refreshBtn").addEventListener("click",()=>refreshDashboard(true));
+$("refreshReadinessBtn").addEventListener("click",refreshDataReadiness);
 $("runNowBtn").addEventListener("click",runAutoEntryNow);
 $("decisionSearch").addEventListener("input",renderDecisionExplorer);
 $("decisionFilter").addEventListener("change",renderDecisionExplorer);
