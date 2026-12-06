@@ -121,6 +121,14 @@
 - Add event-loop responsiveness tests proving a scheduled coroutine can run while each CPU-bound engine evaluates. No strategy thresholds, fees, slippage, risk limits, trade frequency, or live-order permissions change.
 - After deploy, verify the lease renews every minute throughout a full paper-entry cycle, candle refresh continues while the selector runs, and the job writes a final audit/error instead of remaining `running`.
 
+### Stage 9.5 recent-candle refresh throughput — implementation pending CI
+
+- After the event-loop offload deploy, the 43-pair refresh universe showed only a small subset fresh at a time while the worker processed one pair at a time. The configured 24-hour lookback also re-checked/re-ingested a large duplicate window on every 60-second cycle.
+- Reduce the recent refresh ingestion window from 24 hours to 4 hours. The 9-day historical backfill worker remains responsible for older missing history; the recent worker only needs enough overlap to keep current 1m/5m/15m bars fresh.
+- Increase recent refresh pair concurrency from 1 to 2. The Bitbank client's global 300ms request spacing and max-four request semaphore remain unchanged; two pair workers can overlap network latency while limiting simultaneous DB ingestion to two, leaving capacity for the scheduler and backfill checks.
+- Add startup preflight logging for the selected lookback and concurrency. Keep backfill readiness concurrency and market-wide readiness concurrency at 1.
+- After deploy, observe the complete 43-pair refresh cycle duration, per-pair latest 1m ages, Supavisor pool timeouts and backfill completion. Revert concurrency to 1 if pool errors increase; do not weaken the 5-minute freshness gate.
+
 ### Important interpretation
 The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
 
@@ -251,6 +259,7 @@ Start here, not with new features:
 4. **Stage 8.2 (deployed, observation open):** Reduced candle-history reads and background concurrency are deployed in `5bc1074`; observe pool timeouts/query latency over a longer normal-use window.
 5. **Stage 8.3 (deployed, setting open):** Liveness `/api/v1/health` and DB readiness `/api/v1/ready` are deployed in `0b131ec`; set Render service healthCheckPath to `/api/v1/health` in the dashboard, then verify it.
 6. **Stage 9.1 (deployed, data acceptance open):** Bounded market-wide readiness concurrency deployed in `4a4ce62`; monitor 43-pair history/freshness after Render idle windows. Keep stale-data gates closed.
+6a. **Stage 9.5 (in progress):** Shorten recent-candle ingestion to a 4-hour rolling window and raise pair concurrency from 1 to 2; validate full-universe freshness and DB pool health before acceptance.
 7. **Stage 9.2 (complete):** Explicit per-pair readiness codes and 1m/5m/15m latest timestamps/ages deployed in `9aac08b`; existing API fields and safety gates are preserved.
 7a. **Stage 9.4 (in progress):** Surface the readiness matrix in the dashboard with a manual, read-only check; keep it out of automatic 30-second polling to protect the database pool.
 8. **Stage 9.3 (in progress):** Exact persisted-timestamp verification, completed-task revalidation, and new-work-before-retry fairness are covered by tests. A new shared filter prevents freshness-only blockers from consuming old-day backfill budget; merge/deploy and verify it in Render logs before acceptance. Continue monitoring full-universe progress and starvation.

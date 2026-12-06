@@ -286,8 +286,8 @@ async def lifespan(application: FastAPI):
         "paper_auto_entry_enabled=%s paper_position_scheduler_enabled=%s "
         "auto_entry_interval_seconds=%s position_scheduler_interval_seconds=%s "
         "position_scheduler_autostart=%s market_data_stream_enabled=%s "
-        "market_data_candle_refresh_enabled=%s candle_refresh_pair_concurrency=%s "
-        "backfill_readiness_concurrency=%s",
+        "market_data_candle_refresh_enabled=%s candle_refresh_lookback_seconds=%s "
+        "candle_refresh_pair_concurrency=%s backfill_readiness_concurrency=%s",
         repository.engine.dialect.name,
         settings.trading_mode,
         settings.live_trading_enabled,
@@ -300,6 +300,7 @@ async def lifespan(application: FastAPI):
         settings.paper_position_scheduler_autostart,
         settings.market_data_stream_enabled,
         settings.market_data_candle_refresh_enabled,
+        settings.market_data_candle_refresh_lookback_seconds,
         settings.market_data_candle_refresh_pair_concurrency,
         settings.market_data_backfill_readiness_concurrency,
     )
