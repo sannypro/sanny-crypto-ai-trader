@@ -488,7 +488,7 @@ def paper_dashboard():
     """Serve the paper trading dashboard with the terminal workspace theme."""
     static_dir = Path(__file__).parent / "static"
     dashboard_file = static_dir / "paper_dashboard.html"
-    stylesheet = '<link rel="stylesheet" href="/dashboard-terminal.css?v=7">'
+    stylesheet = '<link rel="stylesheet" href="/dashboard-terminal.css?v=7"><link rel="stylesheet" href="/dashboard-tailwind.css?v=1">'
     html = dashboard_file.read_text(encoding="utf-8").replace("</head>", f"{stylesheet}</head>", 1)
     return HTMLResponse(content=html)
 
@@ -497,6 +497,12 @@ def paper_dashboard():
 def dashboard_terminal_stylesheet():
     """Serve the independently cached terminal dashboard stylesheet."""
     stylesheet = Path(__file__).parent / "static" / "dashboard_terminal.css"
+    return FileResponse(stylesheet, media_type="text/css", headers={"Cache-Control": "public, max-age=3600"})
+
+@app.get("/dashboard-tailwind.css", include_in_schema=False)
+def dashboard_tailwind_stylesheet():
+    """Serve the production-compiled Tailwind utility stylesheet."""
+    stylesheet = Path(__file__).parent / "static" / "dashboard_tailwind.css"
     return FileResponse(stylesheet, media_type="text/css", headers={"Cache-Control": "public, max-age=3600"})
 app.include_router(health_router, prefix=settings.api_prefix)
 app.include_router(bitbank_account_router, prefix=settings.api_prefix)

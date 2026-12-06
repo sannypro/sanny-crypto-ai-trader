@@ -62,10 +62,10 @@ def test_dashboard_copy_matches_the_new_five_workspace_information_architecture(
 def test_tailwind_configuration_is_initialized_without_reference_error():
     dashboard = _dashboard_text()
 
-    guard = dashboard.index("window.tailwind = window.tailwind || {};")
-    config = dashboard.index("window.tailwind.config = {")
-    cdn = dashboard.index("https://cdn.tailwindcss.com/3.4.17")
-    assert guard < config < cdn
+    assert "cdn.tailwindcss.com" not in dashboard
+    assert '<link rel="stylesheet" href="/dashboard-tailwind.css?v=1">' in dashboard
+    config = (Path(__file__).parents[1] / "tailwind.config.cjs").read_text(encoding="utf-8")
+    assert "corePlugins: { preflight: false }" in config
 
 
 def test_initial_dashboard_workspace_does_not_force_section_scrolling():

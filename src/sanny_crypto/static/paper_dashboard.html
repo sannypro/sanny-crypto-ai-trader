@@ -509,24 +509,8 @@ th{letter-spacing:.75px}
 
 </style>
 <script>
-  window.tailwind = window.tailwind || {};
-  window.tailwind.config = {
-    corePlugins: { preflight: false },
-    theme: {
-      extend: {
-        colors: {
-          terminal: { bg: "#080d19", panel: "#111b2d", line: "#273750" },
-          signal: { mint: "#56e0b0", red: "#ff8292", amber: "#f4c56c", blue: "#91b8ff" }
-        },
-        boxShadow: {
-          terminal: "0 24px 70px rgba(0,0,0,.28)",
-          mint: "0 14px 38px rgba(16,185,129,.12)"
-        }
-      }
-    }
-  };
 </script>
-<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<link rel="stylesheet" href="/dashboard-tailwind.css?v=1">
 <style id="dashboard-visual-polish">
   body {
     background:
@@ -2044,6 +2028,30 @@ async function logout(){
   showToast("Logged out","Your dashboard session has ended.","warning");
   $("activityList").innerHTML='<div class="empty">Log in with your dashboard password to view the private decision log.</div>';
 }
+function applyTailwindResponsiveLayout(){
+  const add=(selector,...classes)=>document.querySelectorAll(selector).forEach(node=>node.classList.add(...classes));
+  add(".shell","!w-full","!max-w-[1600px]","!px-3","sm:!px-5","lg:!px-8");
+  add(".header","!grid","!grid-cols-1","!gap-3","sm:!grid-cols-[minmax(0,1fr)_auto]","sm:!items-center");
+  add(".header-right","!flex","!flex-wrap","!gap-2");
+  add(".intro","!flex","!flex-col","!items-start","!gap-3","sm:!flex-row","sm:!items-end","sm:!justify-between");
+  add(".auth","!grid","!grid-cols-1","sm:!grid-cols-2","lg:!grid-cols-[repeat(auto-fit,minmax(190px,1fr))]");
+  add(".dashboard-layout","!grid","!grid-cols-1","!gap-3","lg:!grid-cols-[246px_minmax(0,1fr)]","lg:!gap-5");
+  add(".dashboard-sidebar","!w-full","lg:!sticky","lg:!top-4","lg:!h-[calc(100vh-2rem)]");
+  add(".dashboard-main-column","!min-w-0");
+  add(".hero-grid","!grid","!grid-cols-1","lg:!grid-cols-[1.35fr_1fr]");
+  add(".metric-grid","!grid","!grid-cols-2","lg:!grid-cols-4");
+  add(".two-col","!grid","!grid-cols-1","lg:!grid-cols-2");
+  add(".cycle-stat-grid","!grid","!grid-cols-2","sm:!grid-cols-4");
+  add(".readiness-summary","!grid","!grid-cols-2","sm:!grid-cols-3");
+  add(".section-head,.panel-head","!flex","!flex-wrap","!items-start","sm:!items-center","!gap-3");
+  add(".decision-tools","!grid","!grid-cols-1","sm:!grid-cols-2");
+  add(".table-wrap","!w-full","!max-w-full","!overflow-x-auto","!overscroll-x-contain");
+  add(".table-wrap table","!min-w-[600px]","sm:!min-w-full");
+  add(".dashboard-workspace-nav","!fixed","!inset-x-2","!bottom-[calc(env(safe-area-inset-bottom)+0.5rem)]","!z-[950]","!grid","!grid-cols-5","!gap-1","!rounded-2xl","!p-2","!bg-slate-950/95","!backdrop-blur-xl","!shadow-2xl","lg:!static","lg:!inset-auto","lg:!z-auto","lg:!flex","lg:!grid-cols-none","lg:!bg-transparent","lg:!shadow-none","lg:!backdrop-blur-none");
+  add(".workspace-tab","!flex","!min-h-14","!min-w-0","!flex-col","!items-center","!justify-center","!gap-1","!px-1","!py-2","!text-center");
+  add(".workspace-tab-label","!whitespace-normal","!text-[10px]","!leading-tight","!text-center");
+  add("input,select,textarea","!max-w-full","focus:!outline-none");
+}
 function setupDashboardCategories(){
   const root=$("dashboardMain");
   const tabs=$("dashboardCategoryTabs");
@@ -2221,6 +2229,7 @@ $("expandDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("
 $("collapseDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=false));
 $("dashboardPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
 setupDashboardCategories();
+applyTailwindResponsiveLayout();
 restoreSession();
 </script>
 </body>

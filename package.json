@@ -1,0 +1,10 @@
+{
+  "name": "sanny-crypto-ai-trader-dashboard-assets",
+  "private": true,
+  "scripts": {
+    "build:tailwind": "tailwindcss -c tailwind.config.cjs -i ./src/sanny_crypto/static/tailwind.input.css -o ./src/sanny_crypto/static/dashboard_tailwind.css --minify"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}
