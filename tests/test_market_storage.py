@@ -363,3 +363,72 @@ async def test_candle_history_accepts_bounded_statement_timeout():
             )
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_postgres_batched_candle_coverage_query_has_local_statement_timeout():
+    class CaptureResult:
+        def all(self):
+            return []
+
+    class CaptureConnection:
+        def __init__(self):
+            self.statements = []
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def execute(self, statement, parameters=None):
+            self.statements.append((statement, parameters))
+            return CaptureResult()
+
+    class CaptureEngine:
+        dialect = postgresql.dialect()
+
+        def __init__(self):
+            self.connection = CaptureConnection()
+
+        def begin(self):
+            return self.connection
+
+    engine = CaptureEngine()
+    repository = SQLAlchemyMarketEventRepository(
+        "postgresql+asyncpg://unused:unused@localhost/unused",
+        engine=engine,
+    )
+
+    rows = await repository.count_candle_events_by_utc_day(
+        pairs=["btc_jpy", "eth_jpy"],
+        start_timestamp_ms=1_800_000_000_000,
+        end_timestamp_ms=1_800_000_864_000,
+        statement_timeout_ms=12_000,
+    )
+
+    assert rows == {}
+    assert len(engine.connection.statements) == 2
+    timeout_statement, timeout_params = engine.connection.statements[0]
+    assert "set_config('statement_timeout'" in str(timeout_statement)
+    assert timeout_params == {"timeout": "12000ms"}
+    coverage_statement, _ = engine.connection.statements[1]
+    compiled = str(coverage_statement.compile(
+        dialect=postgresql.dialect(),
+        compile_kwargs={"literal_binds": True},
+    ))
+    assert "GROUP BY" in compiled
+    assert "market_events.event_timestamp_ms >= 1800000000000" in compiled
+    assert "market_events.event_timestamp_ms < 1800000864000" in compiled
+
+
+@pytest.mark.asyncio
+async def test_batched_candle_coverage_rejects_invalid_statement_timeout():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    with pytest.raises(ValueError, match="statement timeout"):
+        await repository.count_candle_events_by_utc_day(
+            pairs=["btc_jpy"],
+            start_timestamp_ms=1_800_000_000_000,
+            end_timestamp_ms=1_800_000_864_000,
+            statement_timeout_ms=0,
+        )

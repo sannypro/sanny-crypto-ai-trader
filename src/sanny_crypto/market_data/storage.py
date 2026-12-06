@@ -12,6 +12,8 @@ from sanny_crypto.database import create_database_engine, initialize_metadata
 from sanny_crypto.market_data.models import NormalizedMarketEvent
 
 
+CANDLE_COVERAGE_QUERY_TIMEOUT_MS = 15_000
+
 metadata = MetaData()
 market_events = Table(
     "market_events",
@@ -115,6 +117,7 @@ class SQLAlchemyMarketEventRepository:
         pairs: list[str],
         start_timestamp_ms: int,
         end_timestamp_ms: int,
+        statement_timeout_ms: int = CANDLE_COVERAGE_QUERY_TIMEOUT_MS,
     ) -> dict[tuple[str, str, int], int]:
         """Count persisted candle timestamps per pair/timeframe/UTC day in one query."""
         normalized_pairs = sorted({pair.strip().lower() for pair in pairs if pair.strip()})
@@ -122,6 +125,8 @@ class SQLAlchemyMarketEventRepository:
             return {}
         if start_timestamp_ms < 0 or end_timestamp_ms <= start_timestamp_ms:
             raise ValueError("Candle timestamp range is invalid.")
+        if not 1 <= statement_timeout_ms <= 120_000:
+            raise ValueError("Candle coverage statement timeout must be between 1 and 120000 ms.")
         utc_day_bucket = func.floor(
             market_events.c.event_timestamp_ms / 86_400_000
         ).label("utc_day_bucket")
@@ -148,7 +153,15 @@ class SQLAlchemyMarketEventRepository:
                 utc_day_bucket,
             )
         )
-        async with self.engine.connect() as connection:
+        async with self.engine.begin() as connection:
+            if self.engine.dialect.name == "postgresql":
+                # The batched coverage scan spans several pairs and historical days.
+                # Bound it just like candle-history reads so it cannot monopolize the
+                # single Supavisor session indefinitely during refresh/scheduler overlap.
+                await connection.execute(
+                    text("SELECT set_config('statement_timeout', :timeout, true)"),
+                    {"timeout": f"{statement_timeout_ms}ms"},
+                )
             rows = (await connection.execute(statement)).all()
         return {
             (str(row.pair), str(row.interval), int(row.utc_day_bucket)): int(row.candle_count)
