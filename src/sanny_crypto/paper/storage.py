@@ -1628,6 +1628,23 @@ class SQLAlchemyPaperLedgerRepository:
             )).mappings().first()
         return dict(row) if row is not None else None
 
+    async def list_unfinished_backfill_tasks(self) -> list[dict]:
+        """Return persisted unfinished candle-backfill checkpoints for recovery."""
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(
+                select(paper_scheduler_jobs).where(
+                    paper_scheduler_jobs.c.job_name.like("candle-bf-%"),
+                    paper_scheduler_jobs.c.last_state.in_(
+                        ("running", "interrupted", "partial", "error", "empty", "failed")
+                    ),
+                    paper_scheduler_jobs.c.last_started_at_ms > 0,
+                ).order_by(
+                    paper_scheduler_jobs.c.last_started_at_ms.asc(),
+                    paper_scheduler_jobs.c.job_name.asc(),
+                )
+            )).mappings().all()
+        return [dict(row) for row in rows]
+
     async def get_scheduler_job_statuses(
         self,
         *,
