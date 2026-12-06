@@ -24,6 +24,15 @@ The project currently has `pgcrypto` installed in the `extensions` schema. Enabl
 create extension if not exists pg_cron with schema pg_catalog;
 create extension if not exists pg_net with schema extensions;
 
+-- Keep the scheduler and HTTP queue private to the database owner.
+revoke all on schema cron from public;
+grant usage on schema cron to postgres;
+grant all privileges on all tables in schema cron to postgres;
+revoke all on schema net from public;
+grant usage on schema net to postgres;
+grant all privileges on all tables in schema net to postgres;
+grant all privileges on all sequences in schema net to postgres;
+
 select cron.schedule(
   'sanny-crypto-historical-backfill',
   '*/5 * * * *',
@@ -52,12 +61,19 @@ select cron.schedule(
         )
       ),
       body := payload,
-      timeout_milliseconds := 30000
+      timeout_milliseconds := 600000
     ) as request_id
     from request_data;
   $cron$
 );
 ```
+
+select cron.schedule(
+  'sanny-crypto-cron-history-cleanup',
+  '0 3 * * *',
+  $delete from cron.job_run_details
+    where end_time < now() - interval '7 days'$
+);
 
 Inspect job delivery using `cron.job`, `cron.job_run_details`, and `net._http_response`. Do not select or print decrypted Vault secret values. Keep only the timestamp and signature in request headers. The bounded worker uses the shared persistent task claims, so duplicate HTTP attempts do not process the same pair/date/timeframe task concurrently.
 
