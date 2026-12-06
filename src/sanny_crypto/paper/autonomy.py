@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections import Counter
 from decimal import Decimal, InvalidOperation
 
 from sanny_crypto.news.service import NewsRefreshCooldownError
@@ -303,6 +304,31 @@ class PaperAutoEntryService:
             item for item in scan.candidates
             if item.state == "eligible"
         ]
+        if not eligible:
+            rejection_counts = Counter(
+                reason
+                for candidate in scan.candidates
+                for reason in getattr(candidate, "rejection_reasons", [])
+            )
+            rejection_summary = ",".join(
+                f"{reason}:{count}"
+                for reason, count in rejection_counts.most_common(8)
+            ) or "unavailable"
+            candidate_samples = ";".join(
+                f"{getattr(candidate, 'pair', 'unknown')}="
+                f"{'|'.join(getattr(candidate, 'rejection_reasons', [])[:5]) or 'no_reason'}"
+                for candidate in scan.candidates[:5]
+            ) or "none"
+            LOGGER.warning(
+                "Paper auto-entry scanner found no eligible pairs: universe=%d "
+                "tickers=%d returned=%d rejected=%d top_reasons=%s samples=%s",
+                int(getattr(scan, "universe_count", len(scan.candidates)) or 0),
+                int(getattr(scan, "ticker_count", len(tickers)) or 0),
+                len(scan.candidates),
+                int(getattr(scan, "rejected_count", len(scan.candidates)) or 0),
+                rejection_summary,
+                candidate_samples,
+            )
         # Do not silently trade from a partial universe. The scanner currently returns
         # at most 200 rows; if the exchange catalogue is larger, expand the scanner
         # limit before enabling entries for that larger catalogue.
