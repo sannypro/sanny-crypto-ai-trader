@@ -44,3 +44,18 @@ async def test_assets_rejects_exchange_auth_failure_without_leaking_secrets():
     assert "private-key" not in str(error.value)
     assert "private-secret" not in str(error.value)
     await http.aclose()
+
+
+def test_private_api_nonces_are_unique_and_monotonic_under_concurrency():
+    from concurrent.futures import ThreadPoolExecutor
+
+    client = BitbankReadOnlyClient("key", "secret")
+    try:
+        with ThreadPoolExecutor(max_workers=24) as pool:
+            headers = list(pool.map(lambda _: client._headers("/v1/user/assets"), range(500)))
+        nonces = [int(item["ACCESS-NONCE"]) for item in headers]
+        assert len(nonces) == len(set(nonces))
+        assert nonces == sorted(nonces)
+    finally:
+        import asyncio
+        asyncio.run(client.aclose())

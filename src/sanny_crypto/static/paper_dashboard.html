@@ -734,6 +734,13 @@ th{letter-spacing:.75px}
   </section>
 
   <div class="section-head" id="account"><div><h2>Account Summary</h2><p>Calculated from the paper account ledger</p></div><span class="mini-pill">JPY · Japanese Yen</span></div>
+  <div class="section-head" id="bitbankAccount"><div><h2>Bitbank account</h2><p>Actual exchange balances · separate from your paper account</p></div><span class="mini-pill">READ ONLY</span></div>
+  <section class="panel rounded-2xl border-slate-700/70 shadow-terminal" id="bitbankAccountPanel" aria-live="polite">
+    <div class="panel-head"><div><div class="panel-title">Real exchange assets</div><div class="panel-sub">Private account data is requested only when you press refresh. No orders or withdrawals are available here.</div></div><button class="btn ghost" type="button" id="refreshBitbankAccountBtn">↻ Refresh account</button></div>
+    <div class="decision-help" id="bitbankAccountStatus">Not loaded yet. Sign in, then refresh to securely read your Bitbank balances.</div>
+    <div class="table-wrap" id="bitbankAccountAssets"><div class="empty">Your actual Bitbank assets will appear here. They are never included in paper-trading P&L.</div></div>
+    <div class="metric-foot" id="bitbankAccountUpdated">This panel is read-only. Paper account balance remains separate.</div>
+  </section>
   <section class="metric-grid">
     <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Total Account Value</span><span class="metric-icon">◈</span></div><div class="metric-value" id="equity">—</div><div class="metric-foot">Cash + current value of open positions</div></article>
     <article class="metric-card rounded-2xl border-slate-700/70 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300/30 hover:shadow-mint"><div class="metric-top"><span class="metric-label">Available cash</span><span class="metric-icon">¥</span></div><div class="metric-value" id="cash">—</div><div class="metric-foot">Cash available before new paper entries</div></article>
@@ -1766,6 +1773,61 @@ async function refreshDataReadiness(){
   }
 }
 
+async function refreshBitbankAccount(){
+  const button=$("refreshBitbankAccountBtn");
+  if(!connected){
+    $("bitbankAccountStatus").textContent="Please sign in to the dashboard before requesting private exchange balances.";
+    showToast("Login required","Bitbank account data is protected by dashboard authentication.","warning");
+    return;
+  }
+  button.disabled=true;
+  button.textContent="Loading…";
+  $("bitbankAccountStatus").textContent="Connecting securely to Bitbank read-only account API…";
+  try{
+    const response=await fetch("/api/v1/bitbank/account/assets",{
+      method:"GET",credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}
+    });
+    let body={};try{body=await response.json()}catch{}
+    if(!response.ok){
+      const detail=typeof body.detail==="string"?body.detail:"Bitbank account request failed (HTTP "+response.status+").";
+      const error=new Error(detail);error.status=response.status;throw error;
+    }
+    if(body.read_only!==true||body.live_trading_enabled!==false){
+      throw new Error("Unexpected account response safety flags. Balances were not displayed.");
+    }
+    const assets=Array.isArray(body.assets)?body.assets:[];
+    $("bitbankAccountStatus").textContent=assets.length
+      ?"Connected · "+assets.length+" non-zero assets · Read-only"
+      :"Connected · Bitbank returned no non-zero assets.";
+    $("bitbankAccountAssets").innerHTML=assets.length
+      ?'<table><thead><tr><th>Asset</th><th>Available</th><th>Locked</th><th>Total</th><th>JPY value</th></tr></thead><tbody>'+
+        assets.map(asset=>{
+          const code=safe(String(asset.asset||"").toUpperCase());
+          const free=safe(String(asset.free_amount??"—"));
+          const locked=safe(String(asset.locked_amount??"—"));
+          const total=safe(String(asset.total_amount??"—"));
+          const jpy=asset.jpy_value!=null
+            ?"¥"+safe(Number(asset.jpy_value).toLocaleString("ja-JP",{maximumFractionDigits:2}))
+            :"Not priced";
+          return '<tr><td><b>'+code+'</b></td><td>'+free+'</td><td>'+locked+'</td><td>'+total+'</td><td>'+jpy+'</td></tr>';
+        }).join("")+'</tbody></table>'
+      :'<div class="empty">No non-zero assets were returned by Bitbank.</div>';
+    $("bitbankAccountUpdated").textContent="Last checked: "+new Date(Number(body.generated_at_ms)||Date.now()).toLocaleString("en-GB",{timeZone:"Asia/Tokyo"})+" · Japan time. Only JPY is valued directly; other assets are shown without an estimated JPY price.";
+    showToast("Bitbank account updated","Read-only exchange balances loaded successfully.","success");
+  }catch(error){
+    $("bitbankAccountStatus").textContent=error.status===503
+      ?"Bitbank private read-only credentials are not configured on the server."
+      :error.status===401
+        ?"Your dashboard session is not authorized. Please sign in again."
+        :"Account data unavailable: "+(error.message||"Unknown error");
+    $("bitbankAccountAssets").innerHTML='<div class="empty">No current exchange balance is displayed. Previous data is not retained as if it were live.</div>';
+    $("bitbankAccountUpdated").textContent="No successful refresh in this request.";
+    showToast("Bitbank account unavailable",error.message||"Try again later.","error");
+  }finally{
+    button.disabled=false;
+    button.textContent="↻ Refresh account";
+  }
+}
 async function refreshDashboard(showNotice=false){
   if(!connected)return;
   if(refreshing){refreshPending=true;return}
@@ -1913,6 +1975,7 @@ function setupDashboardCategories(){
   const markers={
     dataReadiness:"overview",
     account:"overview",
+    bitbankAccount:"trading",
     activity:"trading",
     "bot-logs":"decisions",
     research:"research",
@@ -2133,6 +2196,7 @@ $("connectBtn").addEventListener("click",connect);
 $("logoutBtn").addEventListener("click",logout);
 $("refreshBtn").addEventListener("click",()=>refreshDashboard(true));
 $("refreshReadinessBtn").addEventListener("click",refreshDataReadiness);
+$("refreshBitbankAccountBtn").addEventListener("click",refreshBitbankAccount);
 $("runNowBtn").addEventListener("click",runAutoEntryNow);
 $("decisionSearch").addEventListener("input",renderDecisionExplorer);
 $("decisionFilter").addEventListener("change",renderDecisionExplorer);
