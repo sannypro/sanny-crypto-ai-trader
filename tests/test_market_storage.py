@@ -340,9 +340,10 @@ async def test_postgres_candle_history_uses_single_ordered_distinct_on_query():
     assert "event_timestamp_ms >= 1799999000000" in compiled
     assert "event_timestamp_ms < 1799999500000" in compiled
     assert "latest_candle_revisions" in compiled
-    assert "JOIN latest_candle_revisions" in compiled
+    assert "latest_candle_revisions.event_id" in compiled
+    assert "JOIN (" in compiled
     # The DISTINCT ON selector carries only identifiers/timestamps, not the wide JSON payload.
-    selector = compiled.split("latest_candle_revisions AS (", 1)[1].split(") SELECT", 1)[0]
+    selector = compiled.split("latest_candle_revisions AS (", 1)[1].split(") AS latest_candle_revisions", 1)[0]
     assert "market_events.payload" not in selector
     assert "market_events.payload" in compiled
 
