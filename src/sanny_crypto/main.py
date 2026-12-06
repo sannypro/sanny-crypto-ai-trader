@@ -405,9 +405,20 @@ async def lifespan(application: FastAPI):
                 "Historical candle backfill worker started "
                 "(interval=300s initial_delay=60s max_tasks_per_cycle=12)"
             )
+    application.state.market_data_backfill_cycle_task = None
+    application.state.market_data_backfill_cycle_status = {"status": "idle"}
     try:
         yield
     finally:
+        backfill_cycle_task = getattr(
+            application.state, "market_data_backfill_cycle_task", None
+        )
+        if backfill_cycle_task is not None and not backfill_cycle_task.done():
+            backfill_cycle_task.cancel()
+            try:
+                await backfill_cycle_task
+            except asyncio.CancelledError:
+                pass
         if historical_backfill_task is not None:
             historical_backfill_stop_event.set()
             if not historical_backfill_task.done():
