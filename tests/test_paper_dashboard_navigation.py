@@ -47,6 +47,7 @@ def test_sidebar_navigation_targets_existing_dashboard_sections():
     for target in (
         'target:"bot-overview"',
         'target:"account"',
+        'target:"bitbankAccount"',
         'target:"activity"',
         'target:"portfolio"',
         'target:"strategy"',
