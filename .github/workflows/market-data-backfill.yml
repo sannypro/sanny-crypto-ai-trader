@@ -30,7 +30,7 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
         run: |
           curl --fail-with-body --silent --show-error \
-            --retry 6 --retry-delay 20 --retry-all-errors \
+            --retry 6 --retry-delay 20 --retry-connrefused \
             --max-time 600 \
             -X POST "$API_URL" \
             -H "Content-Type: application/json" \
