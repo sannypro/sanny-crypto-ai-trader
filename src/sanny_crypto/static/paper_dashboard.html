@@ -475,9 +475,9 @@ th{letter-spacing:.75px}
 @media(max-width:1050px){.dashboard-layout{grid-template-columns:238px minmax(0,1fr);gap:14px}}
 .sidebar-close{display:none}
 @media(max-width:760px){
- body.menu-drawer-open{overflow:hidden;touch-action:none}
+ body.menu-drawer-open{overflow:hidden;overscroll-behavior:none}
  .dashboard-sidebar{
-   position:fixed;top:66px;left:10px;right:auto;bottom:12px;
+   position:fixed;top:66px;left:10px;right:auto;bottom:12px;overscroll-behavior:contain;touch-action:pan-y;
    width:min(330px,calc(100vw - 56px));max-height:none;padding:15px 13px 18px;
    transform:translateX(calc(-100% - 18px));visibility:hidden;
    transition:transform .24s cubic-bezier(.2,.75,.25,1),visibility .24s;
