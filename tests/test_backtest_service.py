@@ -37,16 +37,18 @@ class FakeCandleRepository:
         self.events = events
         self.requested_limits = []
         self.requested_timeouts = []
+        self.requested_starts = []
         self.active_reads = 0
         self.max_active_reads = 0
 
     async def list_candle_events(
-        self, *, pair, interval=None, limit=12000, statement_timeout_ms=None
+        self, *, pair, interval=None, limit=12000, statement_timeout_ms=None, start_timestamp_ms=None
     ):
         import asyncio
 
         self.requested_limits.append((interval, limit))
         self.requested_timeouts.append(statement_timeout_ms)
+        self.requested_starts.append(start_timestamp_ms)
         self.active_reads += 1
         self.max_active_reads = max(self.max_active_reads, self.active_reads)
         try:
@@ -74,6 +76,7 @@ async def test_backtest_service_loads_candles_per_interval_and_latest_revision()
     assert repository.requested_limits == [("1min", 60), ("5min", 60), ("15min", 60)]
     assert repository.max_active_reads == 1
     assert repository.requested_timeouts == [15_000, 15_000, 15_000]
+    assert repository.requested_starts == [None, None, None]
     assert len(frames["1min"]) == 60
     assert len(frames["5min"]) == 60
     assert len(frames["15min"]) == 60

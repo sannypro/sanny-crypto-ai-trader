@@ -324,6 +324,7 @@ async def test_postgres_candle_history_uses_single_ordered_distinct_on_query():
         pair="btc_jpy",
         interval="1min",
         limit=12000,
+        start_timestamp_ms=1_799_999_000_000,
     )
 
     assert rows == []
@@ -335,6 +336,7 @@ async def test_postgres_candle_history_uses_single_ordered_distinct_on_query():
     assert "ORDER BY market_events.event_timestamp_ms DESC" in compiled
     assert "market_events.received_at_ms DESC" in compiled
     assert "LIMIT 12000" in compiled
+    assert "event_timestamp_ms >= 1799999000000" in compiled
     assert " JOIN " not in compiled
     assert compiled.count("FROM market_events") == 1
 

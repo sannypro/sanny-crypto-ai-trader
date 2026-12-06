@@ -35,7 +35,7 @@ Index(
 Index("ix_market_events_exchange_timestamp", market_events.c.exchange, market_events.c.event_timestamp_ms)
 
 
-def _build_postgresql_candle_history_statement(*, pair: str, interval: str, limit: int):
+def _build_postgresql_candle_history_statement(*, pair: str, interval: str, limit: int, start_timestamp_ms: int | None = None):
     """Build one-pass latest-revision history query for a fixed timeframe."""
     return (
         select(market_events)
@@ -43,6 +43,7 @@ def _build_postgresql_candle_history_statement(*, pair: str, interval: str, limi
             market_events.c.pair == pair.strip().lower(),
             market_events.c.event_type == "candle",
             market_events.c.payload["interval"].as_string() == interval,
+            *([market_events.c.event_timestamp_ms >= start_timestamp_ms] if start_timestamp_ms is not None else []),
             or_(
                 market_events.c.source == "rest_historical",
                 market_events.c.payload["is_closed"].as_boolean().is_(True),
@@ -207,10 +208,13 @@ class SQLAlchemyMarketEventRepository:
         interval: str | None = None,
         limit: int = 12_000,
         statement_timeout_ms: int | None = None,
+        start_timestamp_ms: int | None = None,
     ) -> list[NormalizedMarketEvent]:
         """Return bounded candle history for one pair and optional timeframe."""
         if statement_timeout_ms is not None and not 1 <= statement_timeout_ms <= 120_000:
             raise ValueError("Candle history statement timeout must be between 1 and 120000 ms.")
+        if start_timestamp_ms is not None and start_timestamp_ms < 0:
+            raise ValueError("Candle history start timestamp cannot be negative.")
         if not 1 <= limit <= 36_000:
             raise ValueError("Candle event query limit must be between 1 and 36000.")
         if interval is not None and interval not in {"1min", "5min", "15min"}:
@@ -221,6 +225,8 @@ class SQLAlchemyMarketEventRepository:
         ]
         if interval is not None:
             filters.append(market_events.c.payload["interval"].as_string() == interval)
+        if start_timestamp_ms is not None:
+            filters.append(market_events.c.event_timestamp_ms >= start_timestamp_ms)
         # Old stream deployments may have stored many evolving open-candle snapshots.
         # Exclude those from historical queries before applying LIMIT, or they can crowd
         # valid closed bars out of a bounded result set.
@@ -236,6 +242,7 @@ class SQLAlchemyMarketEventRepository:
                 pair=pair,
                 interval=interval,
                 limit=limit,
+                start_timestamp_ms=start_timestamp_ms,
             )
         else:
             # Keep the portable window-function path for SQLite and unfiltered
