@@ -1,0 +1,41 @@
+name: Build dashboard Tailwind CSS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      - run: npm run build:tailwind
+      - name: Verify compiled responsive utilities
+        run: |
+          test -s src/sanny_crypto/static/dashboard_tailwind.css
+          grep -q "grid-template-columns" src/sanny_crypto/static/dashboard_tailwind.css
+          grep -q "safe-area-inset-bottom" src/sanny_crypto/static/dashboard_tailwind.css
+      - name: Commit compiled production CSS
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          if git diff --quiet -- src/sanny_crypto/static/dashboard_tailwind.css; then
+            echo "Compiled Tailwind CSS is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/sanny_crypto/static/dashboard_tailwind.css
+          git commit -m "build: compile production Tailwind dashboard CSS [skip ci]"
+          git push
