@@ -486,7 +486,9 @@ async def _refresh_market_data(application, *, now_ms: int) -> dict:
         frames = await application.state.backtest_service.load_frames(
             pair,
             limit=settings.paper_auto_entry_candle_limit,
+            interval_limits={"1min": settings.paper_auto_entry_candle_limit, "5min": 2000, "15min": 1000},
             now_ms=now_ms,
+            history_window_multiplier=2,
         )
         readiness = SelectionDataReadiness().evaluate(
             pair, frames, now_ms=now_ms
@@ -511,7 +513,9 @@ async def _refresh_market_data(application, *, now_ms: int) -> dict:
         frames = await application.state.backtest_service.load_frames(
             pair,
             limit=settings.paper_auto_entry_candle_limit,
+            interval_limits={"1min": settings.paper_auto_entry_candle_limit, "5min": 2000, "15min": 1000},
             now_ms=readiness_checked_at_ms,
+            history_window_multiplier=2,
         )
         history = {
             interval: len(frames.get(interval, []))
