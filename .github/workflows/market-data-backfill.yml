@@ -6,6 +6,10 @@ on:
       - main
     paths:
       - ".github/workflows/market-data-backfill.yml"
+      - "src/sanny_crypto/database.py"
+      - "src/sanny_crypto/backtest/service.py"
+      - "src/sanny_crypto/market_data/backfill_worker.py"
+      - "src/sanny_crypto/market_data/storage.py"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
