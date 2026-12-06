@@ -25,7 +25,7 @@ GITHUB_BACKFILL_WORKFLOW_PATH = ".github/workflows/market-data-backfill.yml"
 LOGGER = logging.getLogger(__name__)
 
 
-async def _run_backfill_cycle_background(app_state, worker, run_id: str, started_at_ms: int) -> None:
+async def _run_backfill_cycle_background(app_state, worker, run_id: str, cycle_id: str, started_at_ms: int) -> None:
     """Run the bounded history batch after the signed workflow run has been acknowledged."""
     try:
         summary = await worker.run_cycle()
@@ -33,6 +33,7 @@ async def _run_backfill_cycle_background(app_state, worker, run_id: str, started
         app_state.market_data_backfill_cycle_status = {
             "status": "interrupted",
             "run_id": run_id,
+            "cycle_id": cycle_id,
             "started_at_ms": started_at_ms,
             "finished_at_ms": int(time.time() * 1000),
         }
@@ -42,6 +43,7 @@ async def _run_backfill_cycle_background(app_state, worker, run_id: str, started
         app_state.market_data_backfill_cycle_status = {
             "status": "failed",
             "run_id": run_id,
+            "cycle_id": cycle_id,
             "started_at_ms": started_at_ms,
             "finished_at_ms": int(time.time() * 1000),
             "error_type": type(exc).__name__,
@@ -54,6 +56,7 @@ async def _run_backfill_cycle_background(app_state, worker, run_id: str, started
         app_state.market_data_backfill_cycle_status = {
             "status": state,
             "run_id": run_id,
+            "cycle_id": cycle_id,
             "started_at_ms": started_at_ms,
             "finished_at_ms": int(time.time() * 1000),
             "summary": summary,
@@ -174,6 +177,7 @@ async def run_historical_backfill_cycle(
             content={
                 "status": "already_running",
                 "run_id": current.get("run_id"),
+                "cycle_id": current.get("cycle_id"),
             },
             headers={"Retry-After": "60"},
         )
@@ -188,7 +192,7 @@ async def run_historical_backfill_cycle(
     }
     task = asyncio.create_task(
         _run_backfill_cycle_background(
-            request.app.state, worker, x_github_run_id, started_at_ms
+            request.app.state, worker, x_github_run_id, cycle_id, started_at_ms
         ),
         name="verified-github-actions-backfill-cycle",
     )
