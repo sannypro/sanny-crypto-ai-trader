@@ -4,9 +4,11 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import time
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 
 from sanny_crypto.exchange.bitbank.catalog import BitbankCatalogError
 from sanny_crypto.exchange.bitbank.client import BitbankAPIError
@@ -23,6 +25,52 @@ router = APIRouter(prefix="/market-data", tags=["normalized-market-data"])
 BACKFILL_SIGNATURE_MAX_AGE_SECONDS = 300
 BACKFILL_SIGNATURE_BODY = {"source": "supabase-cron"}
 BACKFILL_SIGNATURE_MAX_BODY_BYTES = 128
+LOGGER = logging.getLogger(__name__)
+
+
+async def _run_backfill_cycle_background(app_state, worker, run_id: str, started_at_ms: int) -> None:
+    """Run one bounded cycle after the signed webhook has been acknowledged."""
+    try:
+        summary = await worker.run_cycle()
+    except asyncio.CancelledError:
+        app_state.market_data_backfill_cycle_status = {
+            "status": "interrupted",
+            "run_id": run_id,
+            "started_at_ms": started_at_ms,
+            "finished_at_ms": int(time.time() * 1000),
+        }
+        LOGGER.warning("Scheduled historical backfill cycle interrupted during shutdown")
+        raise
+    except Exception as exc:
+        app_state.market_data_backfill_cycle_status = {
+            "status": "failed",
+            "run_id": run_id,
+            "started_at_ms": started_at_ms,
+            "finished_at_ms": int(time.time() * 1000),
+            "error_type": type(exc).__name__,
+        }
+        LOGGER.exception(
+            "Scheduled historical backfill cycle failed (%s)", type(exc).__name__
+        )
+    else:
+        state = "completed_with_failures" if summary.get("tasks_failed", 0) else "completed"
+        app_state.market_data_backfill_cycle_status = {
+            "status": state,
+            "run_id": run_id,
+            "started_at_ms": started_at_ms,
+            "finished_at_ms": int(time.time() * 1000),
+            "summary": summary,
+        }
+        LOGGER.info(
+            "Scheduled historical backfill cycle finished: state=%s tasks_attempted=%d "
+            "tasks_completed=%d tasks_failed=%d tasks_deferred=%d",
+            state,
+            summary.get("tasks_attempted", 0),
+            summary.get("tasks_completed", 0),
+            summary.get("tasks_failed", 0),
+            summary.get("tasks_deferred", 0),
+        )
+
 
 
 def get_processor(request: Request) -> MarketDataProcessor:
@@ -135,11 +183,45 @@ async def run_historical_backfill_cycle(
     worker = getattr(request.app.state, "market_data_backfill_worker", None)
     if worker is None:
         raise HTTPException(status_code=503, detail="Historical backfill worker is unavailable.")
-    summary = await worker.run_cycle()
-    return {
-        "status": summary.get("state", "completed"),
-        "summary": summary,
+    # A full readiness scan plus a 12-task exchange batch can take longer than
+    # pg_net's request timeout. Acknowledge the signed trigger immediately, then
+    # run the bounded work as a tracked application task. Repeated cron deliveries
+    # receive 202/already_running rather than opening a second cycle.
+    active_task = getattr(request.app.state, "market_data_backfill_cycle_task", None)
+    if active_task is not None and not active_task.done():
+        current = getattr(request.app.state, "market_data_backfill_cycle_status", {})
+        return JSONResponse(
+            status_code=202,
+            content={
+                "status": "already_running",
+                "run_id": current.get("run_id"),
+            },
+            headers={"Retry-After": "60"},
+        )
+
+    started_at_ms = int(time.time() * 1000)
+    run_id = str(started_at_ms)
+    request.app.state.market_data_backfill_cycle_status = {
+        "status": "running",
+        "run_id": run_id,
+        "started_at_ms": started_at_ms,
     }
+    task = asyncio.create_task(
+        _run_backfill_cycle_background(
+            request.app.state, worker, run_id, started_at_ms
+        ),
+        name="authenticated-historical-backfill-cycle",
+    )
+    request.app.state.market_data_backfill_cycle_task = task
+    return JSONResponse(
+        status_code=202,
+        content={
+            "status": "accepted",
+            "run_id": run_id,
+            "max_tasks_per_cycle": worker.max_tasks_per_cycle,
+        },
+        headers={"Retry-After": "60"},
+    )
 
 
 @router.get("/readiness/market-wide", response_model=MarketWideReadinessResponse)
