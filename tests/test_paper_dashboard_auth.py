@@ -22,14 +22,16 @@ class FakePaperRepository:
 
 
 TEST_BOOTSTRAP_TOKEN = "test-bootstrap-token-that-is-at-least-32-characters"
+TEST_RECOVERY_TOKEN = "test-dashboard-recovery-token-that-is-32-characters"
 
 
-def make_client(*, setup_token=TEST_BOOTSTRAP_TOKEN):
+def make_client(*, setup_token=TEST_BOOTSTRAP_TOKEN, recovery_token=TEST_RECOVERY_TOKEN):
     app = FastAPI()
     repository = FakePaperRepository()
     app.state.settings = SimpleNamespace(
         default_timezone="Asia/Tokyo",
         paper_dashboard_setup_token=SecretStr(setup_token) if setup_token else None,
+        paper_dashboard_token=SecretStr(recovery_token) if recovery_token else None,
     )
     app.state.paper_ledger_repository = repository
     app.include_router(router, prefix="/api/v1")
@@ -95,6 +97,51 @@ def test_login_accepts_user_created_password_and_rejects_wrong_password():
     )
     assert correct.status_code == 200
     assert client.get("/api/v1/paper/activity?limit=1").status_code == 200
+
+
+def test_recovery_token_rotates_password_and_invalidates_old_password():
+    client = make_client()
+    assert create_password(client).status_code == 200
+    client.post("/api/v1/paper/auth/logout")
+
+    denied = client.post(
+        "/api/v1/paper/auth/recover",
+        json={"password": "a-new-long-dashboard-password"},
+        headers={"X-Dashboard-Recovery-Token": "incorrect-recovery-token-that-is-long"},
+    )
+    assert denied.status_code == 403
+
+    recovered = client.post(
+        "/api/v1/paper/auth/recover",
+        json={"password": "a-new-long-dashboard-password"},
+        headers={"X-Dashboard-Recovery-Token": TEST_RECOVERY_TOKEN},
+    )
+    assert recovered.status_code == 200
+    assert recovered.json() == {"authenticated": True, "password_reset": True}
+    assert client.get("/api/v1/paper/activity?limit=1").status_code == 200
+
+    client.post("/api/v1/paper/auth/logout")
+    old_password = client.post(
+        "/api/v1/paper/auth/login",
+        json={"password": "a-long-test-dashboard-password"},
+    )
+    assert old_password.status_code == 401
+    new_password = client.post(
+        "/api/v1/paper/auth/login",
+        json={"password": "a-new-long-dashboard-password"},
+    )
+    assert new_password.status_code == 200
+
+
+def test_recovery_requires_configured_recovery_token():
+    client = make_client(recovery_token=None)
+    assert create_password(client).status_code == 200
+    denied = client.post(
+        "/api/v1/paper/auth/recover",
+        json={"password": "a-new-long-dashboard-password"},
+        headers={"X-Dashboard-Recovery-Token": TEST_RECOVERY_TOKEN},
+    )
+    assert denied.status_code == 403
 
 
 def test_logout_clears_session_and_private_apis_require_login():

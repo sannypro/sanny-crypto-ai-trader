@@ -40,7 +40,7 @@ a{color:var(--blue)}
 h1{font-size:clamp(24px,3vw,34px);line-height:1.18;margin:6px 0 6px;letter-spacing:-.8px}
 .intro p{margin:0;color:var(--muted);max-width:730px}
 .last-update{font-size:12px;color:var(--muted);white-space:nowrap}
-.auth{display:grid;grid-template-columns:minmax(190px,1fr) minmax(190px,1fr) auto auto auto;gap:9px;align-items:center;padding:13px;border:1px solid var(--line);border-radius:15px;background:linear-gradient(110deg,#121f33,#10192a);margin:18px 0 18px}
+.auth{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px;align-items:center;padding:13px;border:1px solid var(--line);border-radius:15px;background:linear-gradient(110deg,#121f33,#10192a);margin:18px 0 18px}
 .auth [hidden]{display:none!important}
 .auth input{width:100%;min-width:0;background:#0a1220;border:1px solid #2a3a53;color:var(--text);border-radius:10px;padding:11px 13px}
 .auth-note{grid-column:1/-1;color:var(--dim);font-size:11px;padding:0 2px}
@@ -718,11 +718,15 @@ th{letter-spacing:.75px}
     <div class="last-update" id="lastUpdated">Last updated: Waiting</div>
   </section>
 
-  <section class="auth rounded-2xl border-slate-700/80 shadow-xl shadow-black/20 backdrop-blur-xl" aria-label="Dashboard password setup and login">
+  <section class="auth rounded-2xl border-slate-700/80 shadow-xl shadow-black/20 backdrop-blur-xl" aria-label="Dashboard password setup, login and recovery">
     <input id="dashboardPassword" type="password" autocomplete="current-password" placeholder="Enter dashboard password" aria-label="Dashboard password">
-    <input id="dashboardSetupToken" type="password" autocomplete="off" placeholder="One-time setup token (32+ characters)" aria-label="One-time dashboard setup token" hidden>
-    <button class="btn primary shadow-lg shadow-emerald-500/10 transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-emerald-300/60" id="connectBtn">🔐 Set password</button>
-    <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="logoutBtn" hidden>Logout</button>
+    <input id="dashboardSetupToken" type="password" autocomplete="off" placeholder="First-time setup token" aria-label="First-time dashboard setup token" hidden>
+    <button class="btn primary shadow-lg shadow-emerald-500/10 transition-all duration-200 active:scale-[0.98]" id="connectBtn">🔐 Set password</button>
+    <button class="btn ghost" id="recoveryToggleBtn" type="button" hidden>Forgot password?</button>
+    <input id="dashboardRecoveryToken" type="password" autocomplete="off" placeholder="Recovery token (PAPER_DASHBOARD_TOKEN)" aria-label="Dashboard recovery token" hidden>
+    <input id="dashboardNewPassword" type="password" autocomplete="new-password" placeholder="New password (12+ characters)" aria-label="New dashboard password" hidden>
+    <button class="btn primary" id="recoverBtn" type="button" hidden>Reset password</button>
+    <button class="btn ghost" id="logoutBtn" hidden>Logout</button>
     <span class="auth-state" id="authState">Create your password to get started</span>
     <div class="auth-note" id="authNote">Create a password once, then use it to log in.</div>
   </section>
@@ -1053,6 +1057,7 @@ async function request(path,options={}){
   return body;
 }
 let passwordSetupRequired=true;
+let recoveryMode=false;
 function updateRunNowControl(){
   const button=$("runNowBtn");
   if(!button)return;
@@ -1080,18 +1085,24 @@ function updateRunNowControl(){
 }
 function setAuthUI(loggedIn){
   updateRunNowControl();
-  $("dashboardPassword").hidden=loggedIn;
-  $("dashboardSetupToken").hidden=loggedIn||!passwordSetupRequired;
-  $("connectBtn").hidden=loggedIn;
+  $("dashboardPassword").hidden=loggedIn||recoveryMode;
+  $("dashboardSetupToken").hidden=loggedIn||recoveryMode||!passwordSetupRequired;
+  $("connectBtn").hidden=loggedIn||recoveryMode;
+  $("recoveryToggleBtn").hidden=loggedIn||passwordSetupRequired||recoveryMode;
+  $("dashboardRecoveryToken").hidden=loggedIn||!recoveryMode;
+  $("dashboardNewPassword").hidden=loggedIn||!recoveryMode;
+  $("recoverBtn").hidden=loggedIn||!recoveryMode;
   $("logoutBtn").hidden=!loggedIn;
   $("connectBtn").textContent=passwordSetupRequired?"🔐 Set password":"🔐 Login";
   $("dashboardPassword").autocomplete=passwordSetupRequired?"new-password":"current-password";
-  setText("authState",loggedIn?"Logged in · 7-day session":passwordSetupRequired?"Create a password":"Login required");
+  setText("authState",loggedIn?"Logged in · 7-day session":recoveryMode?"Password recovery":passwordSetupRequired?"Create a password":"Login required");
   $("authNote").textContent=loggedIn
     ?"A secure login session is active in this browser. Logging out will end the session."
-    :passwordSetupRequired
-      ?"Enter the one-time setup token from the deployment environment, then create your dashboard password."
-      :"Enter your dashboard password to log in.";
+    :recoveryMode
+      ?"Enter the recovery token stored as PAPER_DASHBOARD_TOKEN in Render, then choose a new password. Do not enter the token as your login password."
+      :passwordSetupRequired
+        ?"First-time setup only: enter the configured setup token and create your dashboard password."
+        :"Enter your dashboard password. If you have lost it, use Forgot password with the recovery token.";
 }
 function setConnection(label,kind){
   const el=$("connectionPill");
@@ -1996,6 +2007,33 @@ async function connect(){
     $("connectBtn").disabled=false;$("connectBtn").textContent=passwordSetupRequired?"🔐 Set password":"🔐 Login";
   }
 }
+async function recoverDashboardPassword(){
+  const token=$("dashboardRecoveryToken").value.trim();
+  const password=$("dashboardNewPassword").value;
+  if(token.length<32){setText("authState","Recovery token must be at least 32 characters.");return}
+  if(password.length<12){setText("authState","New password must be at least 12 characters.");return}
+  $("recoverBtn").disabled=true;$("recoverBtn").textContent="Resetting…";
+  try{
+    await request("auth/recover",{
+      method:"POST",
+      headers:{"X-Dashboard-Recovery-Token":token},
+      body:JSON.stringify({password})
+    });
+    $("dashboardRecoveryToken").value="";
+    $("dashboardNewPassword").value="";
+    recoveryMode=false;passwordSetupRequired=false;
+    connected=true;setAuthUI(true);setConnection("Authenticated","good");
+    showToast("Password reset","Your dashboard password has been changed securely.","success");
+    await refreshDashboard();
+    if(timer)clearInterval(timer);
+    timer=setInterval(refreshDashboard,30000);
+  }catch(error){
+    setText("authState",error.status===429?"Temporarily locked. Wait before trying again.":error.message);
+    showToast("Password reset failed",error.message,"error");
+  }finally{
+    $("recoverBtn").disabled=false;$("recoverBtn").textContent="Reset password";
+  }
+}
 async function logout(){
   try{await request("auth/logout",{method:"POST"})}catch(error){console.warn("Dashboard logout request failed",error)}
   connected=false;
@@ -2350,6 +2388,10 @@ async function restoreSession(){
 }
 $("connectBtn").addEventListener("click",connect);
 $("logoutBtn").addEventListener("click",logout);
+$("recoveryToggleBtn").addEventListener("click",()=>{recoveryMode=true;setAuthUI(false);$("dashboardRecoveryToken").focus()});
+$("recoverBtn").addEventListener("click",recoverDashboardPassword);
+$("dashboardRecoveryToken").addEventListener("keydown",e=>{if(e.key==="Enter")$("dashboardNewPassword").focus()});
+$("dashboardNewPassword").addEventListener("keydown",e=>{if(e.key==="Enter")recoverDashboardPassword()});
 $("refreshBtn").addEventListener("click",()=>refreshDashboard(true));
 $("refreshReadinessBtn").addEventListener("click",refreshDataReadiness);
 $("refreshBitbankAccountBtn").addEventListener("click",refreshBitbankAccount);
