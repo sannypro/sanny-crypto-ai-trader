@@ -14,7 +14,8 @@ def test_default_and_paper_runner_research_capacity_stay_aligned():
     env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
 
     assert settings.paper_auto_entry_max_pairs == 200
-    assert settings.market_data_candle_refresh_pair_concurrency == 1
+    assert settings.market_data_candle_refresh_lookback_seconds == 14400
+    assert settings.market_data_candle_refresh_pair_concurrency == 2
     assert settings.market_data_backfill_readiness_concurrency == 1
     assert settings.market_data_api_readiness_concurrency == 1
     main_source = (ROOT / "src" / "sanny_crypto" / "main.py").read_text(encoding="utf-8")
