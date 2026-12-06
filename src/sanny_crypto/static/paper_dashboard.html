@@ -1970,7 +1970,7 @@ async function restoreSession(){
 }
 $("connectBtn").addEventListener("click",connect);
 $("logoutBtn").addEventListener("click",logout);
-$("refreshBtn").addEventListener("click",refreshDashboard);
+$("refreshBtn").addEventListener("click",()=>refreshDashboard(true));
 $("runNowBtn").addEventListener("click",runAutoEntryNow);
 $("decisionSearch").addEventListener("input",renderDecisionExplorer);
 $("decisionFilter").addEventListener("change",renderDecisionExplorer);
