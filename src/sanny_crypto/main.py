@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi.responses import FileResponse, HTMLResponse
 
 from fastapi import FastAPI
+from sqlalchemy.exc import SQLAlchemyError
 
 from sanny_crypto.analysis.service import TechnicalAnalysisService
 from sanny_crypto.api.analysis import router as analysis_router
@@ -62,6 +63,33 @@ from sanny_crypto.strategy.service import StrategyResearchService
 LOGGER = logging.getLogger("uvicorn.error")
 
 
+STARTUP_DB_RETRY_ATTEMPTS = 3
+STARTUP_DB_RETRY_BASE_DELAY_SECONDS = 1.0
+
+
+async def _initialize_repository_with_retry(label: str, initialize) -> None:
+    """Retry only transient Supavisor transaction-pool checkout timeouts."""
+    for attempt in range(1, STARTUP_DB_RETRY_ATTEMPTS + 1):
+        try:
+            await initialize()
+            return
+        except SQLAlchemyError as exc:
+            message = str(exc).lower()
+            transient_checkout_timeout = (
+                "echeckouttimeout" in message
+                or "unable to check out connection" in message
+            )
+            if not transient_checkout_timeout or attempt >= STARTUP_DB_RETRY_ATTEMPTS:
+                raise
+            delay = STARTUP_DB_RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1))
+            LOGGER.warning(
+                "Database startup checkout timed out; retrying repository initialization "
+                "(repository=%s attempt=%d/%d delay_seconds=%.1f)",
+                label, attempt, STARTUP_DB_RETRY_ATTEMPTS, delay,
+            )
+            await asyncio.sleep(delay)
+
+
 def _historical_backfill_worker_mode(settings, *, paper_scheduler_enabled: bool) -> tuple[bool, bool]:
     """Return (initialize_worker, start_background_loop) without coupling signed triggers to refresh."""
     background_enabled = (
@@ -106,13 +134,16 @@ async def lifespan(application: FastAPI):
         timeout_seconds=settings.news_request_timeout_seconds,
         max_feed_bytes=settings.news_max_feed_bytes,
     )
-    await repository.initialize()
-    await news_repository.initialize()
+    await _initialize_repository_with_retry("market_events", repository.initialize)
+    await _initialize_repository_with_retry("news_articles", news_repository.initialize)
     paper_repository = SQLAlchemyPaperLedgerRepository(settings.database_url, engine=repository.engine)
-    await paper_repository.initialize(
-        initial_cash_jpy=settings.paper_initial_cash_jpy,
-        quote_currency=settings.quote_currency,
-        now_ms=int(time.time() * 1000),
+    await _initialize_repository_with_retry(
+        "paper_ledger",
+        lambda: paper_repository.initialize(
+            initial_cash_jpy=settings.paper_initial_cash_jpy,
+            quote_currency=settings.quote_currency,
+            now_ms=int(time.time() * 1000),
+        ),
     )
     processor = MarketDataProcessor(repository)
     application.state.settings = settings
