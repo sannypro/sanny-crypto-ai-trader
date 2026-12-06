@@ -2,7 +2,6 @@
 module.exports = {
   content: ["./src/sanny_crypto/static/paper_dashboard.html"],
   corePlugins: { preflight: false },
-  important: true,
   theme: {
     extend: {
       colors: {
