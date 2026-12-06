@@ -140,6 +140,8 @@ def test_mobile_dashboard_is_touch_first_and_readable_instead_of_scaled_desktop(
         "font-size:16px",
         "grid-template-columns:minmax(0,1fr)",
         "env(safe-area-inset-bottom)",
+        "(max-device-width:760px)",
+        "(max-device-width:420px)",
         "-webkit-overflow-scrolling:touch",
         "font-size:12px",
         "min-height:44px",
