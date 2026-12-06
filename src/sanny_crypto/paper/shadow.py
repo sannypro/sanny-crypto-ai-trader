@@ -3,6 +3,7 @@
 This tracker reads already-persisted closed 1-minute candles. It never submits orders,
 reserves cash, mutates the paper portfolio, or participates in entry decisions.
 """
+import logging
 from decimal import Decimal, InvalidOperation
 
 
@@ -13,6 +14,7 @@ HORIZONS_MS = {
 }
 REFERENCE_NOTIONAL_JPY = Decimal("10000")
 CANDLE_LOOKBACK_LIMIT = 1600
+LOGGER = logging.getLogger(__name__)
 
 
 class PaperShadowTradeTracker:
@@ -24,13 +26,19 @@ class PaperShadowTradeTracker:
         paper_ledger_repository,
         market_data_repository,
         check_interval_ms: int = 60_000,
+        max_pairs_per_check: int = 4,
     ) -> None:
         if check_interval_ms < 15_000:
             raise ValueError("Shadow outcome check interval must be at least 15 seconds.")
+        if not 1 <= max_pairs_per_check <= 50:
+            raise ValueError("Shadow tracker pair batch must be between one and 50.")
         self.paper_ledger_repository = paper_ledger_repository
         self.market_data_repository = market_data_repository
         self.check_interval_ms = check_interval_ms
+        self.max_pairs_per_check = max_pairs_per_check
         self._last_check_at_ms = 0
+        self._last_pair_cursor: str | None = None
+        self.last_pairs_inspected: tuple[str, ...] = ()
 
     @staticmethod
     def _decimal(value, field: str) -> Decimal | None:
@@ -93,8 +101,34 @@ class PaperShadowTradeTracker:
             if pair:
                 grouped.setdefault(pair, []).append(row)
 
+        pair_order = sorted(grouped)
+        start_index = 0
+        if self._last_pair_cursor is not None:
+            start_index = next(
+                (
+                    index
+                    for index, pair in enumerate(pair_order)
+                    if pair > self._last_pair_cursor
+                ),
+                0,
+            )
+        rotated_pairs = pair_order[start_index:] + pair_order[:start_index]
+        selected_pairs = rotated_pairs[:self.max_pairs_per_check]
+        self._last_pair_cursor = selected_pairs[-1]
+        self.last_pairs_inspected = tuple(selected_pairs)
+        selected_rows = sum(len(grouped[pair]) for pair in selected_pairs)
+        LOGGER.info(
+            "Paper shadow tracker batch: pending_pairs=%d inspected_pairs=%d "
+            "pending_rows=%d cursor=%s",
+            len(pair_order),
+            len(selected_pairs),
+            selected_rows,
+            self._last_pair_cursor,
+        )
+
         changed_count = 0
-        for pair, rows in grouped.items():
+        for pair in selected_pairs:
+            rows = grouped[pair]
             events = await self.market_data_repository.list_candle_events(
                 pair=pair,
                 interval="1min",
@@ -183,4 +217,9 @@ class PaperShadowTradeTracker:
                     )
                     if updated:
                         changed_count += 1
+        LOGGER.info(
+            "Paper shadow tracker batch finished: inspected_pairs=%d outcomes_updated=%d",
+            len(selected_pairs),
+            changed_count,
+        )
         return changed_count
