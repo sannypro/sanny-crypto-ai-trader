@@ -2076,7 +2076,7 @@ function setupDashboardCategories(){
       '<div><strong>SANNY <span>AI TRADER</span></strong><small>Trading workspace</small></div>'+
     '</div>'+
     '<div class="sidebar-mode"><i class="dot"></i> PAPER ENVIRONMENT · LIVE OFF</div>'+
-    '<div class="menu-search-wrap"><label class="menu-search-label" for="menuSearch">QUICK NAVIGATION</label><div class="menu-search-box"><span aria-hidden="true">⌕</span><input id="menuSearch" type="search" placeholder="Find a page..." autocomplete="off" aria-label="Search dashboard pages"><kbd>⌘ K</kbd></div><div class="menu-search-foot"><span>Jump to any workspace</span><span id="menuSearchCount">13 pages</span></div></div>';
+    '<div class="menu-search-wrap"><label class="menu-search-label" for="menuSearch">QUICK NAVIGATION</label><div class="menu-search-box"><span aria-hidden="true">⌕</span><input id="menuSearch" type="search" placeholder="Find a page..." autocomplete="off" aria-label="Search dashboard pages"><kbd>Ctrl K</kbd></div><div class="menu-search-foot"><span>Jump to any workspace</span><span id="menuSearchCount">14 pages</span></div></div>';
 
   const menuGroups=[
     {title:"WORKSPACE",items:[
@@ -2154,7 +2154,7 @@ function setupDashboardCategories(){
       group.hidden=groupVisible===0;
       if(query&&groupVisible){group.classList.remove("is-collapsed");group.querySelector(".menu-group-title").setAttribute("aria-expanded","true");}
     }
-    menuSearchCount.textContent=query?visible+" found":"13 pages";
+    menuSearchCount.textContent=query?visible+" found":"14 pages";
   };
   menuSearch.addEventListener("input",applyMenuSearch);
   menuSearch.addEventListener("keydown",event=>{
