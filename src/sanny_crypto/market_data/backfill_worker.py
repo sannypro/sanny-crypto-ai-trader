@@ -172,6 +172,7 @@ class HistoricalBackfillWorker:
                     now_ms=checked_at_ms,
                     interval_limits=REQUIRED_COUNTS,
                     log_progress=True,
+                    history_window_multiplier=2,
                 )
                 readiness = SelectionDataReadiness().evaluate(
                     candidate.pair, frames, now_ms=checked_at_ms
