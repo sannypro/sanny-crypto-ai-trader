@@ -169,24 +169,18 @@ def test_dashboard_uses_distinct_hash_routed_pages_instead_of_category_tabs():
         / "paper_dashboard.html"
     ).read_text(encoding="utf-8")
 
-    for page in (
-        "overview",
-        "market-data",
-        "account",
-        "bitbank-account",
-        "activity",
-        "portfolio",
-        "strategy",
-        "orders",
-        "scheduler",
-        "timeline",
-        "decisions",
-        "research",
-        "providers",
-        "guide",
-    ):
-        assert f'page:"{page}"' in dashboard
+    for page in ("overview", "trading", "intelligence", "research", "system"):
         assert f'id:"{page}"' in dashboard
+
+    for feature_mapping in (
+        '"bitbankAccount":"trading"',
+        '"dataReadiness":"overview"',
+        '"bot-logs":"intelligence"',
+        '"decisions":"intelligence"',
+        '"research":"research"',
+        '"guide":"system"',
+    ):
+        assert feature_mapping in dashboard
 
     for feature in (
         'id="dashboardCategoryTabs"',
@@ -196,8 +190,8 @@ def test_dashboard_uses_distinct_hash_routed_pages_instead_of_category_tabs():
         'window.history.pushState({dashboardPage:page},"",routeFor(page))',
         'window.addEventListener("popstate"',
         'window.addEventListener("hashchange"',
-        '"bitbankAccount":"bitbank-account"',
-        '"dataReadiness":"market-data"',
+        '"bitbankAccount":"trading"',
+        '"dataReadiness":"overview"',
         'providerCard.remove()',
         'root.dataset.activePage=page',
         'tabs.hidden=true;',

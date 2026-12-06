@@ -11,24 +11,28 @@ def _dashboard_text():
     ).read_text(encoding="utf-8")
 
 
-def test_dashboard_category_copy_is_readable_and_consistent():
+def test_dashboard_copy_matches_the_new_five_workspace_information_architecture():
     dashboard = _dashboard_text()
 
     for phrase in (
-        "Your bot at a glance",
+        "Command Center",
+        "Trading & Portfolio",
+        "AI Intelligence",
+        "Research Lab",
+        "System Control",
         "Market Data Health",
         "Account Summary",
-        "Bitbank Account",
-        "Trading Activity",
-        "Portfolio",
-        "Strategy Performance",
-        "Paper Orders",
-        "Scheduler Health",
-        "Position Timeline",
-        "Coin-wise Decisions",
-        "Skipped Coin Outcomes",
-        "AI Providers",
-        "User Guide",
+        "Bitbank account",
+        "Trading activity",
+        "Strategy attribution",
+        "Open positions",
+        "Recent Paper Orders",
+        "Latest Bot Status",
+        "Position activity timeline",
+        "Coin-wise decision explorer",
+        "What Happened to Coins the Bot Didn't Buy?",
+        "Dashboard Guide",
+        "AI fallback sequence",
         "No saved auto-entry decision is available yet.",
         "Next scheduled check:",
         "Last auto-entry state",
@@ -50,7 +54,7 @@ def test_dashboard_category_copy_is_readable_and_consistent():
         "No records yet No records yet No results available yet",
         "Paper BUY fill Details",
         "Performance refresh Details",
-        "Unknown: \"+new Date()",
+        'Unknown: "+new Date()',
     ):
         assert broken_phrase not in dashboard
 
@@ -64,7 +68,7 @@ def test_tailwind_configuration_is_initialized_without_reference_error():
     assert guard < config < cdn
 
 
-def test_initial_dashboard_page_does_not_force_section_scrolling():
+def test_initial_dashboard_workspace_does_not_force_section_scrolling():
     dashboard = _dashboard_text()
 
     assert 'const initialPage=pageFromLocation();' in dashboard
@@ -75,14 +79,14 @@ def test_initial_dashboard_page_does_not_force_section_scrolling():
     assert 'window.addEventListener("hashchange"' in dashboard
 
 
-def test_page_views_and_mobile_navigation_are_accessible():
+def test_workspace_views_and_tabs_are_accessible():
     dashboard = _dashboard_text()
 
     assert 'view.setAttribute("role","region")' in dashboard
     assert 'view.setAttribute("aria-label",item.title)' in dashboard
-    assert 'tabs.hidden=true;' in dashboard
-    assert 'mobileToggle.setAttribute("aria-controls","dashboardSidebar")' in dashboard
-    assert 'if(restoreFocus)mobileToggle.focus();' in dashboard
+    assert 'workspaceNav.setAttribute("role","tablist")' in dashboard
+    assert 'button.setAttribute("role","tab")' in dashboard
+    assert 'button.setAttribute("aria-selected"' in dashboard
 
 
 def test_dashboard_keeps_toasts_motion_accessibility_and_paper_only_mode():
@@ -93,9 +97,9 @@ def test_dashboard_keeps_toasts_motion_accessibility_and_paper_only_mode():
         "@keyframes toastEnter",
         "@keyframes panelRise",
         "@media(prefers-reduced-motion:reduce)",
-        'aria-live',
+        "aria-live",
         "LIVE ORDERS OFF",
-        "Paper trading only",
+        "Paper Trading only",
         'request("scheduler/run-now"',
     ):
         assert feature in dashboard

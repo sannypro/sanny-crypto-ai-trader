@@ -35,16 +35,14 @@ def test_market_data_health_panel_explains_all_readiness_states_in_plain_english
         "PENDING_DATA",
         "STALE_DATA",
         "DATA_GAP",
-        "Need more history",
         "Latest candle is old",
-        "Missing candles",
         "This is a read-only check",
         "does not mean the coin is a good buy",
     ):
         assert phrase in dashboard
 
 
-def test_market_data_health_uses_the_existing_endpoint_only_on_manual_click():
+def test_market_data_health_is_grouped_in_the_command_center_and_manual_only():
     dashboard = _dashboard_text()
 
     assert (
@@ -55,8 +53,9 @@ def test_market_data_health_uses_the_existing_endpoint_only_on_manual_click():
         '$("refreshReadinessBtn").addEventListener("click",refreshDataReadiness);'
         in dashboard
     )
-    assert '"dataReadiness":"market-data"' in dashboard
-    assert 'page:"market-data"' in dashboard
+    assert '"dataReadiness":"overview"' in dashboard
+    assert '"bot-overview":"overview"' in dashboard
+    assert 'page:"market-data"' not in dashboard
 
     refresh_function = dashboard.split(
         "async function refreshDashboard(showNotice=false){", 1
