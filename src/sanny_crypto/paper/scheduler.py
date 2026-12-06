@@ -57,6 +57,7 @@ class PaperPositionScheduler:
         self._pass_active = False
         self._shadow_task: asyncio.Task | None = None
         self._manual_entry_task: asyncio.Task | None = None
+        self._active_tick_task: asyncio.Task | None = None
         self._shutting_down = False
         # A process-local lock is required in addition to the shared DB lease:
         # multiple tasks in this worker share owner_id, so the DB lease alone
@@ -272,6 +273,13 @@ class PaperPositionScheduler:
             if self._manual_entry_task is manual_task:
                 self._manual_entry_task = None
 
+        active_tick = self._active_tick_task
+        if active_tick is not None and not active_tick.done():
+            active_tick.cancel()
+            await asyncio.gather(active_tick, return_exceptions=True)
+            if self._active_tick_task is active_tick:
+                self._active_tick_task = None
+
         if self._shadow_task is not None and not self._shadow_task.done():
             self._shadow_task.cancel()
             await asyncio.gather(self._shadow_task, return_exceptions=True)
@@ -333,13 +341,26 @@ class PaperPositionScheduler:
         )
         try:
             while not stop_event.is_set():
+                tick_task = asyncio.create_task(
+                    self.run_once(),
+                    name="paper-position-scheduler-active-tick",
+                )
+                self._active_tick_task = tick_task
                 try:
-                    await self.run_once()
+                    await tick_task
                 except asyncio.CancelledError:
-                    raise
+                    # shutdown() cancels the child tick after the lifespan stop event
+                    # is set. _run_scheduled_work persists an interrupted entry and
+                    # _run_once_with_lease releases the shared lease before we exit.
+                    if not stop_event.is_set() and not self._shutting_down:
+                        raise
+                    break
                 except Exception:
                     # A transient API/database failure must not terminate future checks.
                     pass
+                finally:
+                    if self._active_tick_task is tick_task:
+                        self._active_tick_task = None
                 if stop_event.is_set():
                     break
                 try:
