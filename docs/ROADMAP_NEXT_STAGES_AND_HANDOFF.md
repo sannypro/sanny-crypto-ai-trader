@@ -108,6 +108,12 @@
 - If any future scan finds a credential, review only redacted rule/file/commit metadata first, determine whether the credential is live, and rotate/revoke it before considering history cleanup.
 - The existing all-refs history-rewrite workflow remains manual and must not be run without separate informed authorization because it force-pushes every branch and tag.
 
+### Stage 9.4 dashboard data-readiness view — implementation pending CI
+
+- Add a plain-English **Market Data Health** panel in the Overview category with READY / Need more history / Latest candle is old / Missing candles counts, per-pair 1m/5m/15m ages, history counts and simplified blocker reasons.
+- The panel calls the existing read-only `/api/v1/market-data/readiness/market-wide` endpoint only when the user presses **Check data**. It is deliberately excluded from the 30-second dashboard auto-refresh because the endpoint inspects the full scanner-eligible universe and uses bounded database concurrency.
+- No strategy, risk, data-quality or trade gates are changed. READY remains a data-quality result, not a buy signal.
+
 ### Important interpretation
 The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
 
@@ -239,6 +245,7 @@ Start here, not with new features:
 5. **Stage 8.3 (deployed, setting open):** Liveness `/api/v1/health` and DB readiness `/api/v1/ready` are deployed in `0b131ec`; set Render service healthCheckPath to `/api/v1/health` in the dashboard, then verify it.
 6. **Stage 9.1 (deployed, data acceptance open):** Bounded market-wide readiness concurrency deployed in `4a4ce62`; monitor 43-pair history/freshness after Render idle windows. Keep stale-data gates closed.
 7. **Stage 9.2 (complete):** Explicit per-pair readiness codes and 1m/5m/15m latest timestamps/ages deployed in `9aac08b`; existing API fields and safety gates are preserved.
+7a. **Stage 9.4 (in progress):** Surface the readiness matrix in the dashboard with a manual, read-only check; keep it out of automatic 30-second polling to protect the database pool.
 8. **Stage 9.3 (in progress):** Exact persisted-timestamp verification, completed-task revalidation, and new-work-before-retry fairness are covered by tests. A new shared filter prevents freshness-only blockers from consuming old-day backfill budget; merge/deploy and verify it in Render logs before acceptance. Continue monitoring full-universe progress and starvation.
 9. **Stage 10.1:** Verify Bitbank Read-Only account API using Render-stored credentials; never request secrets in chat.
 10. Then build decision visibility and genuine paper lifecycle evidence.
