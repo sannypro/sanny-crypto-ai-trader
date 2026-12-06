@@ -148,16 +148,19 @@ def test_scheduled_backfill_cycle_uses_timestamped_hmac_without_sending_secret()
                 "X-Backfill-Signature": valid_signature,
             },
         )
-        assert response.status_code == 200
-        assert response.json() == {
-            "status": "completed",
-            "summary": {
-                "tasks_attempted": 12,
-                "tasks_completed": 12,
-                "tasks_failed": 0,
-            },
-        }
+        assert response.status_code == 202
+        assert response.json()["status"] == "accepted"
+        assert response.json()["max_tasks_per_cycle"] == 12
+
+        time.sleep(0.05)
         assert worker.calls == 1
+        status = client.app.state.market_data_backfill_cycle_status
+        assert status["status"] == "completed"
+        assert status["summary"] == {
+            "tasks_attempted": 12,
+            "tasks_completed": 12,
+            "tasks_failed": 0,
+        }
 
 
 class SlowHistoricalBackfillWorker:
