@@ -38,7 +38,6 @@ from sanny_crypto.market_data.processor import MarketDataProcessor
 from sanny_crypto.market_data.candle_refresh import run_candle_refresh_worker
 from sanny_crypto.market_data.backfill_worker import HistoricalBackfillWorker
 from sanny_crypto.market_data.storage import SQLAlchemyMarketEventRepository
-from sanny_crypto.market_data.universe import select_active_refresh_pairs
 from sanny_crypto.market_data.stream_worker import BitbankStreamIngestor
 from sanny_crypto.microstructure.engine import OrderBookMicrostructureEngine
 from sanny_crypto.news.feeds import NewsFeedClient
