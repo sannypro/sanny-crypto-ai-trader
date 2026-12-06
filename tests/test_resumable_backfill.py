@@ -8,6 +8,7 @@ from sanny_crypto.exchange.bitbank.models import Candle
 from sanny_crypto.paper.runner import (
     backfill_task_job_name,
     build_backfill_tasks,
+    parse_backfill_task_job_name,
     run_resumable_backfill_tasks,
 )
 from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
@@ -353,3 +354,12 @@ async def test_backfill_does_not_ingest_candles_outside_requested_pair_scope():
         assert "did not match" in status["last_error"]
     finally:
         await repository.close()
+
+
+
+def test_parse_backfill_task_job_name_recovers_old_pair_and_date():
+    assert parse_backfill_task_job_name(
+        "candle-bf-bat-jpy-20261126-5min"
+    ) == ("bat_jpy", date(2026, 11, 26), "5min")
+    assert parse_backfill_task_job_name("candle-bf-bat-jpy-20260230-5min") is None
+    assert parse_backfill_task_job_name("unrelated-job") is None
