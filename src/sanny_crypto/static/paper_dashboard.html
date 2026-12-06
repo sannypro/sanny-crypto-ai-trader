@@ -1806,8 +1806,8 @@ async function refreshBitbankAccount(){
           const free=safe(String(asset.free_amount??"—"));
           const locked=safe(String(asset.locked_amount??"—"));
           const total=safe(String(asset.total_amount??"—"));
-          const jpy=String(asset.asset||"").toLowerCase()==="jpy"
-            ?"¥"+safe(Number(asset.total_amount||0).toLocaleString("ja-JP",{maximumFractionDigits:2}))
+          const jpy=asset.jpy_value!=null
+            ?"¥"+safe(Number(asset.jpy_value).toLocaleString("ja-JP",{maximumFractionDigits:2}))
             :"Not priced";
           return '<tr><td><b>'+code+'</b></td><td>'+free+'</td><td>'+locked+'</td><td>'+total+'</td><td>'+jpy+'</td></tr>';
         }).join("")+'</tbody></table>'
