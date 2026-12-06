@@ -7,7 +7,7 @@ The Render service currently runs on the Free web-service plan. Free web service
 ## Design
 
 - Keep the existing bounded HistoricalBackfillWorker and persistent per-task database claims.
-- Add a token-authenticated POST `/api/v1/market-data/backfill/cycle` endpoint. It executes exactly one bounded cycle (maximum 12 pair/date/timeframe tasks).
+- Add a token-authenticated POST `/api/v1/market-data/backfill/cycle` endpoint. It verifies the fixed payload and short-lived HMAC, then immediately returns HTTP 202 Accepted while one bounded cycle runs as a tracked application task (maximum 12 pair/date/timeframe tasks).
 - The endpoint authenticates a fixed JSON payload with an HMAC-SHA256 signature and a five-minute timestamp window. The shared `BACKFILL_ADMIN_TOKEN` remains only in Render environment variables and Supabase Vault; it is never sent as an HTTP header.
 - Supabase Cron computes the signature inside Postgres with the already-installed `pgcrypto` extension and invokes Render using `pg_net`. Only the timestamp and signature enter the HTTP request queue.
 - When `BACKFILL_ADMIN_TOKEN` is configured, disable the in-process backfill loop and let Supabase Cron trigger one cycle every five minutes. Without the token, the existing local worker loop remains the default.
@@ -66,4 +66,4 @@ Inspect job delivery using `cron.job`, `cron.job_run_details`, and `net._http_re
 - Public Bitbank market-data GET requests only.
 - No private Bitbank account endpoints, orders, withdrawals, paper entries, or live execution.
 - Existing scanner trade eligibility, Python strategy gates, Gemini checks, portfolio risk controls, and 12-task cycle budget are unchanged.
-- The endpoint returns only the bounded cycle summary; it does not expose secrets or account data.
+- The webhook response returns only an accepted/already-running state and opaque run ID; it does not expose secrets or account data. Cycle completion and bounded task counts are logged separately. Repeated five-minute deliveries are acknowledged without starting a second local cycle.
