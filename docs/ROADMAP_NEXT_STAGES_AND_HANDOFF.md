@@ -322,3 +322,51 @@ This section supersedes earlier snapshot statements above where newer live evide
 4. Complete Stage 7.1 only through non-destructive scans, documented credential rotation if indicated, and user-configured branch protection/Bitbank permission verification. Do not rewrite history without explicit authorization.
 5. Begin Stage 12 genuine paper lifecycle proof; then Stage 13 research and Stage 14 operations.
 
+
+
+## Live execution update — 2026-12-06 05:52 UTC
+
+This is the newest operational snapshot. It supersedes the earlier 05:44 UTC Stage 10 pending note above.
+
+### Stage 10 — Bitbank read-only account UI: CODE MERGED
+- PR #58 merged as `a3037b5f7ddca83e759ceb7586a1f4d49828a2b7`: authenticated manual refresh, distinct actual-account panel, free/locked/total balances, best-effort public JPY marks, and monotonic unique private API nonces.
+- PR #59 merged as `e276a9e6379089fe61b70a8aae163be4347aa833`: preserves the Paper Account Summary in Overview and places the real Bitbank account panel in Trading.
+- PR #60 merged as `9e3f02b2ecd7d3f65836ebb54e49491b40a68df0`: adds a direct Bitbank Account link to the Trading sidebar.
+- PR CI passed for all three changes. Main CI passed after PR #58 and #59; CI for #60 is still running at this snapshot. Render deployment for #59 was Live; deployment for #60 had a successful build and was rolling out.
+- The Bitbank private key and secret environment-variable names are present in Render, but their values are intentionally not read. The authenticated production `/api/v1/bitbank/account/assets` smoke test has not yet been observed in logs. User must use the dashboard's Trading → Bitbank Account → Refresh account action after the latest deployment and verify the Bitbank API key has Read Only (`参照`) permission. Never ask for or paste the secret values.
+
+### Stage 9 — updated market-data acceptance
+- After the current candle refresh, a deduplicated 8-day query found 43 pairs, all 43 fresh within the sampled 1m/5m/15m freshness limits.
+- 25/43 pairs now meet the minimum history-count thresholds (9,600 1m / 1,920 5m / 640 15m); 18/43 remain history-short. Do not describe the entire universe as ready.
+- The historical backfill queue contains 707 completed tasks with 0 recorded errors.
+- Render's latest startup preflight confirms `MARKET_DATA_CANDLE_REFRESH_PAIR_CONCURRENCY=2`. The preceding instance had been running at 4; the environment variable was safely changed to 2 without replacing other variables, and the next deploy applied it.
+- The new instance completed its 43-pair 1m refresh with 0 request failures; the next 5m/15m refresh phase started with pair concurrency 2.
+
+### Stage 8 — scheduler and DB operations
+- The 05:34:42 UTC autonomous paper-entry run completed at 05:43:56 UTC as `no_trade`, with 20 eligible pairs evaluated and no recorded error. The shared lease was released.
+- After the subsequent Render process restart, the application returned health 200 and acquired a new paper-position-manager lease; the persisted auto-entry job remained in a completed `no_trade` state rather than being stranded as `running`. This is positive restart evidence, but repeat across additional deploys before closing the acceptance item.
+- Render application logs from 05:20–05:50 UTC contained no warning/error entries. This remains a limited observation window, not a long-run pool saturation proof.
+- Supabase advisor still reports no warning-level security/performance/health issues. Versioned migration history currently lists only two migrations; much of the schema is still created by application startup. Stage 8.2 migration/pool hardening remains open.
+
+### Stage 13 — latest shadow sample and report
+- Added `docs/PHASE_6_31_SHADOW_OUTCOME_RESEARCH_SNAPSHOT.md`.
+- 118 shadow outcomes: 1h 98 resolved / 20 pending; 4h 50 resolved / 68 pending; 24h 0 resolved / 118 pending.
+- 1h resolved sample: 24 wins / 74 losses; mean -45.03 bps; median -57.60 bps.
+- 4h resolved sample: 13 wins / 37 losses; mean -204.12 bps; median -111.62 bps.
+- By blocked stage, the resolved averages remain negative in the current small sample. This is rejected-signal shadow data, not actual strategy P&L and not a basis for weakening entry/risk gates.
+
+### Additional live observations
+- Latest autonomous audit used Gemini fallback model `gemini-3.5-flash-lite` after primary Gemini HTTP 429 responses; OpenRouter is configured, Groq is not configured. The fallback path produced assessments, but primary quota remains a reliability issue to monitor.
+- `market_events` is approximately 319 MB total (188 MB heap + 131 MB indexes), with about 560,161 estimated rows. Retention/partitioning and query-plan work are important before this grows further.
+- Current paper ledger remains at 0 orders, 0 fills, and 0 open positions. The bot has not demonstrated a genuine end-to-end fill/exit yet.
+
+### Remaining gates before calling the whole project complete
+1. Complete the authenticated Bitbank read-only account refresh smoke test and verify exchange key permission mode in Bitbank settings.
+2. Continue 43-pair backfill until history, gap, overlap, and freshness requirements are met for the desired universe; currently 18 pairs remain history-short.
+3. Observe several more scheduler cycles/restarts and longer DB pool behavior; do not manually edit leases or force trades.
+4. Finish Stage 7.1: a successful full reachable-history secret scan, native GitHub secret-scanning state, and main-branch ruleset/required checks remain unverified. PR diff scans passing is not a substitute for a full-history scan. The GitHub integration cannot change administration-level branch protection settings.
+5. Finish Stage 8.2 with versioned schema migration strategy, load/pool measurements, and controlled connection budgets.
+6. Finish Stage 12 with genuine paper-only order/fill/exit and ledger reconciliation when a real signal passes every existing gate. No synthetic production trades.
+7. Finish Stage 13 after 24h shadow horizons mature and sufficient out-of-sample/forward evidence accumulates.
+8. Finish Stage 14 with verified backup/restore, retention/partitioning, alerts, rollback drill, and capacity/uptime plan. Render is on the Free plan and may sleep; do not claim guaranteed 24/7 service.
+
