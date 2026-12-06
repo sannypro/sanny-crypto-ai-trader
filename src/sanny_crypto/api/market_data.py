@@ -1,9 +1,10 @@
 """Read-only endpoints for stored, normalized market-data events."""
 
 import asyncio
+import hmac
 import time
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 
 from sanny_crypto.exchange.bitbank.catalog import BitbankCatalogError
 from sanny_crypto.exchange.bitbank.client import BitbankAPIError
@@ -55,6 +56,33 @@ async def market_data_status(request: Request):
         "quality_metrics": processor.quality_status(),
     }
 
+
+
+@router.post("/backfill/cycle")
+async def run_historical_backfill_cycle(
+    request: Request,
+    x_backfill_token: str | None = Header(default=None, alias="X-Backfill-Token"),
+):
+    """Run one bounded historical backfill batch from the authenticated scheduler."""
+    settings = request.app.state.settings
+    configured_token = settings.backfill_admin_token
+    if configured_token is None or not configured_token.get_secret_value():
+        raise HTTPException(
+            status_code=503,
+            detail="Scheduled historical backfill is not configured.",
+        )
+    expected = configured_token.get_secret_value()
+    if not x_backfill_token or not hmac.compare_digest(x_backfill_token, expected):
+        raise HTTPException(status_code=403, detail="Invalid backfill admin token.")
+
+    worker = getattr(request.app.state, "market_data_backfill_worker", None)
+    if worker is None:
+        raise HTTPException(status_code=503, detail="Historical backfill worker is unavailable.")
+    summary = await worker.run_cycle()
+    return {
+        "status": summary.get("state", "completed"),
+        "summary": summary,
+    }
 
 
 @router.get("/readiness/market-wide", response_model=MarketWideReadinessResponse)
