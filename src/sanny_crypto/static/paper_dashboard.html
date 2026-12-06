@@ -1315,36 +1315,47 @@ function pairLabel(pair){
 function reasonCodeText(code){
   const s=String(code||"");
   const exact={
-    "1min_ema_alignment_not_bullish":"No records yet EMA trend bullish Unknown।",
-    "5min_ema_alignment_not_bullish":"No records yet EMA trend bullish Unknown।",
-    "15min_ema_alignment_not_bullish":"No records yet EMA trend bullish Unknown।",
-    "volume_below_confirmation":"Trading volume was insufficient to confirm the price signal.",
-    "rsi_outside_entry_range":"RSI was outside the configured entry range.",
-    "scanner_universe_truncated_all_pairs_not_researched":"Exchange Details coin-No results available yet. Details coin No records yet Unknown bot Details trade Unknown।",
+    "1min_ema_alignment_not_bullish":"The 1-minute EMA trend is not bullish.",
+    "5min_ema_alignment_not_bullish":"The 5-minute EMA trend is not bullish.",
+    "15min_ema_alignment_not_bullish":"The 15-minute EMA trend is not bullish.",
+    "1min_bullish_breakout_not_confirmed":"A bullish breakout has not been confirmed on the 1-minute chart.",
+    "1min_macd_momentum_not_positive":"1-minute MACD momentum is not positive.",
+    "1min_volume_confirmation_unavailable_or_weak":"Trading volume is too weak to confirm the 1-minute signal.",
+    "dip_buy_volume_confirmation_weak":"Trading volume does not confirm a dip-buying setup.",
+    "oversold_rsi_rebound_not_confirmed":"RSI has not confirmed a rebound from oversold conditions.",
+    "oversold_rsi_not_recovering_inside_range":"RSI is not recovering within a range-bound market.",
+    "reversal_volume_confirmation_weak":"Trading volume does not confirm a reversal.",
+    "short_term_price_reclaim_not_confirmed":"Price has not reclaimed the required short-term level.",
+    "target_move_does_not_clear_round_trip_cost_hurdle":"The potential target move is too small to cover estimated trading fees, slippage, and spread.",
+    "15min_trend_not_bullish":"The 15-minute trend is not bullish.",
+    "5min_trend_not_bullish":"The 5-minute trend is not bullish.",
+    "1min_close_not_above_ema21":"The latest 1-minute close is not above EMA 21.",
+    "1min_rsi_outside_pullback_recovery_band":"The 1-minute RSI is outside the configured pullback-recovery range.",
+    "higher_timeframes_not_in_range_regime":"The higher timeframes are not showing the required range-bound market.",
+    "lower_bollinger_rejection_not_confirmed":"Price has not confirmed a rejection from the lower Bollinger Band.",
+    "positive_reversal_candle_not_confirmed":"A positive reversal candle has not formed.",
+    "recent_lower_bollinger_excursion_missing":"There was no recent move below the lower Bollinger Band.",
+    "high_volatility_regime":"Volatility is above the strategy's allowed range.",
+    "scanner_universe_truncated_all_pairs_not_researched":"The scanner returned more pairs than the research process could safely evaluate. No trade was made.",
     "autonomous_paper_entry_disabled":"Automated paper entry is disabled.",
-    "gemini_primary_analyst_not_configured":"No AI provider is configured; coins cannot be analyzed.",
-    "no_pair_passed_gemini_and_python_analysis":"No coin passed both AI and Python analysis."
+    "gemini_primary_analyst_not_configured":"No AI provider is configured, so market analysis cannot run.",
+    "no_pair_passed_gemini_and_python_analysis":"No coin passed both the AI review and the independent Python strategy checks."
   };
   if(exact[s])return exact[s];
-  if(s.includes("ema")&&s.includes("not_bullish"))return "EMA trend-Unknown bullish Unknown ("+s.replaceAll("_"," ")+")।";
-  if(s.includes("volume"))return "Trading volume strategy-Details confirmation No records yet।";
-  if(s.includes("rsi"))return "RSI indicator strategy-No results available yet.";
-  if(s.includes("bollinger"))return "Bollinger Band-Details price condition Details।";
-  if(s.includes("news"))return "News safety filter clear signal Details।";
-  if(s.includes("candle")||s.includes("history")||s.includes("data"))return "Required market candle/data was insufficient or stale.";
-  if(s.includes("volatility"))return "Price volatility strategy-No results available yet.";
-  if(s.includes("liquidity")||s.includes("order_book")||s.includes("slippage"))return "Order-book liquidity or slippage conditions were not acceptable.";
-  return s.replaceAll("_"," ");
+  if(s.includes("candle")||s.includes("history")||s.includes("data"))return "Required market-candle data is missing, incomplete, or stale.";
+  if(s.includes("liquidity")||s.includes("order_book")||s.includes("slippage"))return "Order-book liquidity or estimated execution cost did not meet the safety requirements.";
+  if(s.includes("news"))return "The news safety filter did not confirm clear conditions.";
+  if(s.includes("rsi"))return "The RSI indicator did not meet the configured entry condition.";
+  if(s.includes("volume"))return "Trading volume did not confirm the setup.";
+  if(s.includes("bollinger"))return "The required Bollinger Band price condition was not confirmed.";
+  return s.replaceAll("_"," ").replace(/^./,c=>c.toUpperCase())+".";
 }
 function cycleReasonText(raw){
   const s=String(raw||"");
   const cap=s.match(/eligible_universe_exceeds_research_capacity:(\d+):(\d+)/);
-  if(cap)return "Details cycle-Details "+cap[1]+"coins were eligible in the scanner, but the research limit at that time was "+cap[2]+"The bot stopped without trading after a partial comparison. This was the limit for that historical cycle; the current configuration may differ.";
-  if(s.includes("scanner_universe_truncated_all_pairs_not_researched"))return reasonCodeText(s);
-  if(s.includes("gemini_primary_analysis_failed"))return "No valid response was returned by the configured AI providers. Python validation and order execution were not run for safety.";
-  if(s.includes("gemini_primary_analyst_not_configured"))return reasonCodeText(s);
-  if(s.includes("python_strategy_analysis_failed"))return "Python strategy analysis encountered an error. Only the error class is stored in technical logs; no trade was made for safety.";
-  if(s.includes("no_pair_passed_gemini_and_python_analysis"))return reasonCodeText(s);
+  if(cap)return cap[1]+" pairs were eligible, but the configured research capacity was "+cap[2]+". The bot stopped rather than make a decision from a partial comparison.";
+  if(s.includes("gemini_primary_analysis_failed"))return "The configured AI providers did not return a usable analysis. Python validation and order execution were not run.";
+  if(s.includes("python_strategy_analysis_failed"))return "Python strategy analysis encountered an error. The affected coin was skipped.";
   return reasonCodeText(s);
 }
 function pairFromReason(reason){
@@ -1356,33 +1367,29 @@ function pairFromReason(reason){
     /^(?:gemini_market_context_not_suitable_for_long_spot|python_strategy_analysis_failed|python_strategy_validation_failed):([a-z0-9]+_jpy)$/,
     /:([a-z0-9]+_jpy)$/
   ];
-  for(const pattern of patterns){
-    const match=s.match(pattern);
-    if(match)return match[1];
-  }
+  for(const pattern of patterns){const match=s.match(pattern);if(match)return match[1];}
   return null;
 }
-function reasonBelongsToPair(reason,pair){
-  return pairFromReason(reason)===String(pair||"").toLowerCase();
-}
+function reasonBelongsToPair(reason,pair){return pairFromReason(reason)===String(pair||"").toLowerCase();}
 function pairDecisionReason(reason,ai,py){
   const s=String(reason||"");
   if(s.includes("gemini_market_context_not_suitable_for_long_spot")){
     const signals=[];
-    if(ai?.market_bias)signals.push("market bias "+trendText(ai.market_bias));
-    if(ai?.trend_state)signals.push("trend "+trendText(ai.trend_state));
-    if(ai?.momentum_state)signals.push("momentum "+trendText(ai.momentum_state));
-    if(ai?.volatility_risk)signals.push("volatility risk "+trendText(ai.volatility_risk));
-    if(ai?.liquidity_risk&&ai.liquidity_risk!=="low")signals.push("liquidity risk "+trendText(ai.liquidity_risk));
-    if(ai?.news_risk&&ai.news_risk!=="low")signals.push("news risk "+trendText(ai.news_risk));
-    const detail=signals.length?"AI market review: "+signals.join(", ")+" Unknown।":"AI market review and order-book safety checks passed.";
-    return detail+" Details bot long-only spot entry Details; Details BUY-No records yet Details signal Unknown Python stage-No records yet।";
+    if(ai?.market_bias)signals.push("market bias: "+trendText(ai.market_bias));
+    if(ai?.trend_state)signals.push("trend: "+trendText(ai.trend_state));
+    if(ai?.momentum_state)signals.push("momentum: "+trendText(ai.momentum_state));
+    if(ai?.volatility_risk)signals.push("volatility risk: "+trendText(ai.volatility_risk));
+    if(ai?.liquidity_risk&&ai.liquidity_risk!=="low")signals.push("liquidity risk: "+trendText(ai.liquidity_risk));
+    if(ai?.news_risk&&ai.news_risk!=="low")signals.push("news risk: "+trendText(ai.news_risk));
+    return signals.length?"AI review did not approve a long-only spot entry. Observed conditions: "+signals.join(", ")+".":"The AI review did not find conditions suitable for a long-only spot entry.";
   }
   if(s.includes("python_strategy_validation_failed")){
     const checks=arr(py?.rejection_reasons);
-    return checks.length?"Python checked its indicators and strategy rules and rejected this coin. Reason: "+checks.map(reasonCodeText).join(" "):"The coin passed AI review but failed the independent Python strategy check.";
+    return checks.length?"Python independently checked the indicators and strategy rules. It rejected this coin because: "+checks.map(reasonCodeText).join(" "):"The coin passed AI review but did not pass the independent Python strategy check.";
   }
-  if(s.includes("python_strategy_analysis_failed"))return "AI review-Unknown Python strategy analysis encountered an error. Error class: "+(py?.error_type||"Unknown")+"।";
+  if(s.includes("python_strategy_analysis_failed"))return "Python strategy analysis encountered an error ("+(py?.error_type||"unknown error")+").";
+  if(s.startsWith("market_snapshot_unavailable:"))return "Required market data was unavailable or stale: "+s.split(":").slice(2).join(":")+".";
+  if(s.startsWith("ticker_missing:"))return "The exchange ticker was missing for this pair.";
   return cycleReasonText(s);
 }
 function stageRow(number,title,status,description,kind="neutral"){
@@ -1397,65 +1404,63 @@ function auditCoverageNote(d){
   const evaluated=Number(d.pairs_evaluated)||0;
   const missing=Math.max(0,eligible-evaluated);
   if(!missing)return "";
-  return '<div class="reason-detail">Details cycle-Details '+safe(eligible)+'eligible pairs found; '+safe(evaluated)+'pairs received an AI review. Details '+safe(missing)+'pairs did not reach the AI stage. Coins with recorded data or ticker blockers are listed separately below.</div>';
+  return '<div class="reason-detail">'+safe(eligible)+' pairs were eligible in the scanner; '+safe(evaluated)+' received an AI review. '+safe(missing)+' did not reach the AI stage. Any recorded data or ticker blockers are shown below.</div>';
 }
 function renderPairDecision(d,pair,ai,py,reasons,index){
   const aiBlock=reasons.some(r=>String(r).includes("gemini_market_context_not_suitable_for_long_spot"));
   const dataBlock=reasons.some(r=>/^(market_snapshot_unavailable|market_snapshot_build_failed|ticker_missing):/i.test(String(r)));
   const pythonFailed=py&&(py.state==="rejected"||py.state==="error");
   const passedPython=py?.state==="passed";
-  const selected=d.selected_pair===pair;
+  const selected=String(d.selected_pair||"").toLowerCase()===String(pair||"").toLowerCase();
   const filled=selected&&d.state==="filled";
   const executionBlocked=selected&&["blocked","no_trade"].includes(d.state);
   let headline,kind;
-  if(filled){headline="Paper BUY simulated";kind="good"}
-  else if(executionBlocked){headline="Selected, but execution blocked";kind="warn"}
-  else if(passedPython&&selected){headline="Python + Walk-forward selected";kind="good"}
-  else if(passedPython){headline="Python passed · another candidate was selected";kind="blue"}
-  else if(pythonFailed){headline="Python strategy reject";kind="warn"}
-  else if(aiBlock){headline="AI / market-data safety gate stopped the process";kind="warn"}
-  else if(dataBlock){headline="Market data pending · AI review not run";kind="warn"}
-  else if(ai){headline="AI reviewed";kind="neutral"}
-  else{headline="Incomplete coin-level evidence";kind="neutral"}
+  if(filled){headline="Paper BUY simulated";kind="good";}
+  else if(executionBlocked){headline="Selected, but execution was blocked";kind="warn";}
+  else if(passedPython&&selected){headline="Selected by Python and walk-forward checks";kind="good";}
+  else if(passedPython){headline="Python passed; another candidate was selected";kind="blue";}
+  else if(pythonFailed){headline="Python strategy checks rejected this coin";kind="warn";}
+  else if(aiBlock){headline="AI review did not approve this entry";kind="warn";}
+  else if(dataBlock){headline="Market data unavailable; AI review skipped";kind="warn";}
+  else if(ai){headline="AI reviewed";kind="neutral";}
+  else{headline="Incomplete decision evidence";kind="neutral";}
   const why=reasons.map(r=>pairDecisionReason(r,ai,py));
   const executionSummary=obj(d.execution_summary_json);
   const riskSummary=obj(executionSummary.risk_summary_json);
   if(executionBlocked&&Object.keys(riskSummary).length){
     const riskReasons=arr(riskSummary.rejection_reasons).map(reasonCodeText);
-    if(riskReasons.length)why.push("Risk gate-No records yet: "+riskReasons.join(" "));
+    if(riskReasons.length)why.push("Risk checks: "+riskReasons.join(" "));
     why.push("Risk budget "+yen(riskSummary.risk_budget_jpy)+
-      " · Open Positions "+yen(riskSummary.maximum_position_notional_jpy)+
+      " · maximum position "+yen(riskSummary.maximum_position_notional_jpy)+
       " · daily loss remaining "+yen(riskSummary.daily_loss_remaining_jpy)+
       " · estimated risk "+fmt(riskSummary.estimated_risk_pct_of_equity)+"%"+
-      " · round-trip cost "+fmt(riskSummary.estimated_round_trip_cost_bps)+" bps.");
+      " · estimated round-trip cost "+fmt(riskSummary.estimated_round_trip_cost_bps)+" bps.");
   }
   if(py?.state==="rejected")why.push(...arr(py.rejection_reasons).map(reasonCodeText));
-  if(py?.state==="error")why.push("Python error type: "+(py.error_type||"Unknown"));
-  if(filled)why.unshift("Details coin-No records yet selection Details execution gate Details paper ledger-Details simulated BUY fill Details। Details real exchange order Details।");
-  else if(passedPython&&!selected&&d.selection_status)why.unshift("Details coin Python strategy check Unknown, Details walk-forward comparison-No records yet coin/strategy No records yet selector no-trade Details।");
-  else if(executionBlocked)why.unshift("AI Details strategy selection-Unknown execution stage-Unknown fresh-data, microstructure Details portfolio-risk gate trade Unknown। No records yet Details।");
-  if(!why.length&&ai&&!py)why.push("AI market review Unknown, Details Python validation record Details। Unknown Python stage-No records yet; exact stop condition audit-Unknown।");
-  if(!why.length)why.push("Details coin-No records yet rejection reason audit-No records yet। Unknown status-Unknown evidence।");
-  const scannerDesc="Details cycle-Details scanner-Details "+(d.scanner_eligible_pairs??0)+"Details eligible JPY pair Details; "+(d.pairs_evaluated??0)+"Details pair-Details AI analysis Unknown।";
+  if(py?.state==="error")why.push("Python error type: "+(py.error_type||"unknown"));
+  if(filled)why.unshift("The paper ledger recorded a simulated fill. No real exchange order was submitted.");
+  else if(passedPython&&!selected&&d.selection_status)why.unshift("This coin passed Python checks, but the walk-forward selector did not choose it.");
+  else if(executionBlocked)why.unshift("This coin was selected, but a downstream execution or portfolio-safety check prevented a paper fill.");
+  if(!why.length&&ai&&!py)why.push("AI review is recorded, but no Python validation result is available.");
+  if(!why.length)why.push("No pair-specific rejection reason was recorded for this coin.");
+  const scannerDesc=d.scanner_eligible_pairs+" eligible JPY pairs; "+d.pairs_evaluated+" pairs received AI analysis.";
   const aiDesc=aiBlock?pairDecisionReason(reasons.find(r=>String(r).includes("gemini_market_context_not_suitable_for_long_spot")),ai,py):
-    dataBlock?"Details closed-candle history Details fresh ticker Unknown। Unknown cycle-Details AI analysis Unknown।": 
-    ai?"AI market snapshot review Details। Bias, trend, momentum Details risk level No records yet.": "Details coin-Details AI assessment record Unknown।";
-  const pyDesc=py?.state==="passed"?"Python rules pass Details। Passing strategies: "+arr(py.passing_strategies).join(", "):
-    py?.state==="rejected"?"Python validation reject Details। "+arr(py.rejection_reasons).map(reasonCodeText).join(" "):
+    dataBlock?"The required closed-candle history or fresh ticker was unavailable. AI review was skipped.":
+    ai?"The AI reviewed the market snapshot, trend, momentum, volatility, liquidity, and news context.":"No AI assessment is recorded for this coin.";
+  const pyDesc=py?.state==="passed"?"Python checks passed. Passing strategies: "+arr(py.passing_strategies).join(", "):
+    py?.state==="rejected"?"Python rejected the available setups: "+arr(py.rejection_reasons).map(reasonCodeText).join(" "):
     py?.state==="error"?"Python analysis error: "+(py.error_type||"unknown"):
-    aiBlock?"AI / market gate pass Unknown Python validation Unknown.":
-    dataBlock?"Market-data readiness gate pass Unknown AI Details Python validation Unknown.":"No Python validation evidence is available.";
-  const wfDesc=passedPython?(selected?"Details coin walk-forward selector-Details chosen pair। Strategy: "+(d.selected_strategy||"Unknown"):
-    "Python pass Unknown cycle-Details final selection Details coin Unknown। Selector status: "+(d.selection_status||"Unknown")):
-    "Python-approved candidate No records yet coin-Unknown walk-forward selection Details।";
-  const exDesc=filled?"Paper ledger recorded a simulated fill. Order ID: "+(obj(d.execution_summary_json).paper_order_id||"audit-Unknown"):
-    selected&&executionBlocked?"Coin selected Details, Details downstream execution gate trade Unknown।":
-    "Details coin-No records yet paper BUY fill record Details।";
+    aiBlock?"The AI/market gate stopped the process before Python validation.":
+    dataBlock?"The market-data gate stopped the process before AI and Python validation.":"No Python validation evidence is available.";
+  const wfDesc=passedPython?(selected?"The walk-forward selector chose this coin. Strategy: "+(d.selected_strategy||"unknown"):"Python passed, but the walk-forward selector chose a different candidate. Selector status: "+(d.selection_status||"unknown")):"No Python-approved candidate was available for walk-forward selection.";
+  const exDesc=filled?"A simulated fill was recorded in the paper ledger. Order ID: "+(executionSummary.paper_order_id||"not available"):
+    selected&&executionBlocked?"The selected setup did not pass the final execution or portfolio-safety checks.":
+    "No paper BUY fill was recorded for this coin.";
   const signals=ai?[["Bias",trendText(ai.market_bias)],["Trend",trendText(ai.trend_state)],["Momentum",trendText(ai.momentum_state)],["Volatility",trendText(ai.volatility_risk)],["Liquidity",trendText(ai.liquidity_risk)],["News risk",trendText(ai.news_risk)]]:[];
-  const aiEvidence=ai?'<div class="chips">'+signals.map(([k,v])=>'<span class="chip">'+safe(k)+': '+safe(v)+'</span>').join("")+'</div><p>'+safe(ai.thesis||"No AI thesis available.")+'</p><div class="subheading">AI observations</div>'+bulletItems(ai.observations)+'<div class="subheading">Risk flags</div>'+bulletItems(ai.risk_flags)+'<div class="subheading">Data gaps</div>'+bulletItems(ai.data_gaps):'<p>Details coin-Unknown AI assessment Unknown।</p>';
-  const pyEvidence=py?'<div class="validation-row"><span>Python state</span><b>'+safe(py.state)+'</b></div><div class="validation-row"><span>News guard</span><b>'+safe(py.news_guard_state||"Unknown")+'</b></div><div class="validation-row"><span>Passing strategies</span><b>'+safe(arr(py.passing_strategies).join(", ")||"Details strategy pass Details")+'</b></div><div class="subheading">Python rejection checks</div>'+bulletItems(arr(py.rejection_reasons).map(reasonCodeText)):'<p>Python validation Details। AI Details market-data safety gate-No records yet Details।</p>';
+  const aiEvidence=ai?'<div class="chips">'+signals.map(([k,v])=>'<span class="chip">'+safe(k)+': '+safe(v)+'</span>').join("")+'</div><p>'+safe(ai.thesis||"No AI thesis available.")+'</p><div class="subheading">AI observations</div>'+bulletItems(ai.observations)+'<div class="subheading">Risk flags</div>'+bulletItems(ai.risk_flags)+'<div class="subheading">Data gaps</div>'+bulletItems(ai.data_gaps):'<p>No AI assessment is recorded.</p>';
+  const pyEvidence=py?'<div class="validation-row"><span>Python state</span><b>'+safe(py.state)+'</b></div><div class="validation-row"><span>News guard</span><b>'+safe(py.news_guard_state||"unknown")+'</b></div><div class="validation-row"><span>Passing strategies</span><b>'+safe(arr(py.passing_strategies).join(", ")||"None")+'</b></div><div class="subheading">Python rejection checks</div>'+bulletItems(arr(py.rejection_reasons).map(reasonCodeText)):'<p>No Python validation is recorded.</p>';
   const technical={audit_id:d.audit_id,pair,cycle_state:d.state,selection_status:d.selection_status,selected_pair:d.selected_pair,selected_strategy:d.selected_strategy,ai_assessment:ai,python_validation:py,execution_summary:executionSummary,risk_summary:riskSummary,pair_rejection_codes:reasons,cycle_rejection_codes:arr(d.rejection_reasons_json)};
-  return '<details class="decision" data-kind="pair" data-pair="'+safe(pair)+'"><summary><span class="tag '+kind+'">'+safe(headline)+'</span><div class="decision-main"><div class="decision-title">'+safe(pairLabel(pair))+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(ai?.model_used?providerText(ai.model_used):"AI model info Details")+'</div></div><span class="decision-time tag blue">'+safe(d.selected_strategy||"No strategy")+'</span></summary><div class="decision-content"><div class="cycle-context">Cycle context: '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated · Audit '+safe(String(d.audit_id||"").slice(0,8))+'</div>'+auditCoverageNote(d)+'<div class="subheading">Details Last Decision?</div>'+why.map((r,i)=>'<div class="reason-detail '+(filled?"good":"")+'">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Market scanner","Eligible",scannerDesc,"good")+stageRow("2","AI market review",dataBlock?"Data gate":aiBlock?"Not available":ai?"Reviewed":"Unknown",aiDesc,dataBlock||aiBlock?"warn":ai?"good":"neutral")+stageRow("3","Python strategy",py?.state==="passed"?"Passed":py?.state==="rejected"?"Rejected":py?.state==="error"?"Error":"Unknown",pyDesc,py?.state==="passed"?"good":pythonFailed?"warn":"neutral")+stageRow("4","Walk-forward selected",passedPython?(selected?"Selected":"Not selected"):"Unknown",wfDesc,selected?"good":"neutral")+stageRow("5","Paper execution",filled?"Simulated fill":executionBlocked?"Blocked":"Details order Details",exDesc,filled?"good":executionBlocked?"warn":"neutral")+'</div><div class="decision-evidence"><div class="evidence-box"><h4>AI analysis evidence</h4>'+aiEvidence+'</div><div class="evidence-box"><h4>Independent Python check</h4>'+pyEvidence+'</div></div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
+  return '<details class="decision" data-kind="pair" data-pair="'+safe(pair)+'"><summary><span class="tag '+kind+'">'+safe(headline)+'</span><div class="decision-main"><div class="decision-title">'+safe(pairLabel(pair))+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(ai?.model_used?providerText(ai.model_used):"AI model information unavailable")+'</div></div><span class="decision-time tag blue">'+safe(d.selected_strategy||"No strategy selected")+'</span></summary><div class="decision-content"><div class="cycle-context">Cycle context: '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated · Audit '+safe(String(d.audit_id||"").slice(0,8))+'</div>'+auditCoverageNote(d)+'<div class="subheading">Decision summary</div>'+why.map(r=>'<div class="reason-detail '+(filled?"good":"")+'">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Market scanner","Eligible",scannerDesc,"good")+stageRow("2","AI market review",dataBlock?"Blocked by data":aiBlock?"Not approved":ai?"Reviewed":"Unknown",aiDesc,dataBlock||aiBlock?"warn":ai?"good":"neutral")+stageRow("3","Python strategy",py?.state==="passed"?"Passed":py?.state==="rejected"?"Rejected":py?.state==="error"?"Error":"Not run",pyDesc,py?.state==="passed"?"good":pythonFailed?"warn":"neutral")+stageRow("4","Walk-forward selection",passedPython?(selected?"Selected":"Not selected"):"Not run",wfDesc,selected?"good":"neutral")+stageRow("5","Paper execution",filled?"Simulated fill":executionBlocked?"Blocked":"No fill",exDesc,filled?"good":executionBlocked?"warn":"neutral")+'</div><div class="decision-evidence"><div class="evidence-box"><h4>AI analysis evidence</h4>'+aiEvidence+'</div><div class="evidence-box"><h4>Independent Python check</h4>'+pyEvidence+'</div></div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
 }
 function renderCycleDecision(d,index){
   const reasons=arr(d.rejection_reasons_json);
