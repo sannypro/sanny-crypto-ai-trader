@@ -48,7 +48,8 @@ async def verify_github_actions_backfill_run(run_id: str, token: str) -> bool:
 
     repository = run.get("repository") or {}
     return (
-        repository.get("full_name") == GITHUB_BACKFILL_REPOSITORY
+        run.get("id") == int(run_id)
+        and repository.get("full_name") == GITHUB_BACKFILL_REPOSITORY
         and run.get("path") == GITHUB_BACKFILL_WORKFLOW_PATH
         and run.get("event") in {"schedule", "workflow_dispatch", "push"}
         and run.get("status") == "in_progress"
