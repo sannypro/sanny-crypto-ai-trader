@@ -714,7 +714,7 @@ th{letter-spacing:.75px}
   </header>
 
   <section class="intro rounded-2xl border border-slate-800/70 bg-slate-900/30 px-4 py-5 shadow-xl shadow-black/10 sm:px-6" id="overview">
-    <div><div class="eyebrow">TRADING OVERVIEW</div><h1>Paper Trading Dashboard</h1><p>Monitor your balance, performance, bot status, and every decision. Paper trading only — no live exchange orders.</p></div>
+    <div><div class="eyebrow">TRADING OVERVIEW</div><h1>Your AI trading desk.</h1><p>One clear view of your autonomous crypto research, paper execution and risk controls. Simulation only — live exchange orders are disabled.</p></div>
     <div class="last-update" id="lastUpdated">Last updated: Waiting</div>
   </section>
 
@@ -2114,8 +2114,8 @@ function setupDashboardCategories(){
   const layout=document.createElement("div");
   layout.className="dashboard-layout";
   layout.id="dashboardLayout";
-  const sidebar=document.createElement("aside");
-  sidebar.className="dashboard-sidebar";
+  const sidebar=document.createElement("nav");
+  sidebar.className="dashboard-sidebar workspace-navigation";
   sidebar.id="dashboardSidebar";
   sidebar.setAttribute("aria-label","Main dashboard menu");
   const mainColumn=document.createElement("div");
@@ -2177,7 +2177,7 @@ function setupDashboardCategories(){
   const menuGroupsByKey=new Map();
   for(const groupData of menuGroups){
     const group=document.createElement("section");
-    group.className="menu-group";
+    group.className="menu-group is-collapsed";
     group.dataset.group=groupData.title.toLowerCase().replace(/[^a-z0-9]+/g,"-");
     const heading=document.createElement("button");
     heading.type="button";
@@ -2309,11 +2309,12 @@ function setupDashboardCategories(){
     }
     const selected=menuButtons.find(button=>button.dataset.page===page);
     const currentLabel=selected?.querySelector("b")?.textContent||"Overview";
-    const activeGroup=selected?.closest(".menu-group");
-    if(activeGroup){
-      activeGroup.classList.remove("is-collapsed");
-      activeGroup.querySelector(".menu-group-title")?.setAttribute("aria-expanded","true");
+    for(const group of menuGroupsByKey.values()){
+      group.classList.remove("has-active");
+      group.querySelector(".menu-group-title")?.setAttribute("aria-expanded","false");
     }
+    const activeGroup=selected?.closest(".menu-group");
+    if(activeGroup)activeGroup.classList.add("has-active");
     $("mobileCurrentSection").textContent=currentLabel;
     mobileToggle.setAttribute("aria-label","Open menu. Current page: "+currentLabel);
   };
