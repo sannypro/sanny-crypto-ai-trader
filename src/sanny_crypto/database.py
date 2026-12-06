@@ -14,25 +14,36 @@ def create_database_engine(database_url: str):
     query = dict(url.query)
     sslmode = query.pop("sslmode", None)
     ssl_option = query.pop("ssl", None)
-    url = url.set(query=query)
+    is_supavisor = (url.host or "").endswith(".pooler.supabase.com")
 
     connect_args = {}
     if sslmode is not None:
         connect_args["ssl"] = sslmode
     elif ssl_option is not None:
         connect_args["ssl"] = ssl_option
-    elif (url.host or "").endswith(".pooler.supabase.com"):
-        # GitHub-hosted runners are IPv4 and use the Supavisor session pooler.
+    elif is_supavisor:
+        # Supabase's shared pooler is IPv4-compatible and requires TLS.
         connect_args["ssl"] = "require"
 
+    if is_supavisor:
+        # Render and GitHub Actions are separate persistent clients. Session mode
+        # reserves a Postgres backend for every idle client and can exhaust the
+        # project's small session pool during rolling deploys. Transaction mode
+        # shares backends between transactions; this app uses transaction-scoped
+        # SET LOCAL only, so it does not depend on session state.
+        url = url.set(port=6543)
+        # Supavisor transaction mode does not support named prepared statements.
+        # Disable both asyncpg's protocol statement cache and SQLAlchemy's cache.
+        connect_args["statement_cache_size"] = 0
+        query["prepared_statement_cache_size"] = "0"
+
+    url = url.set(query=query)
     options = {"pool_pre_ping": True}
     if connect_args:
         options["connect_args"] = connect_args
-    if (url.host or "").endswith(".pooler.supabase.com"):
-        # Supavisor's session pool is shared across rolling Render instances and
-        # external workers. One connection per process caps a two-instance rolling
-        # deploy at two app sessions; concurrent tasks queue in SQLAlchemy instead
-        # of opening more server-side sessions and triggering ECHECKOUTTIMEOUT.
+    if is_supavisor:
+        # Keep a small bounded client pool. Supavisor transaction mode only holds
+        # a Postgres backend while a transaction is executing, not while idle.
         options.update({
             "pool_size": 1,
             "max_overflow": 0,
