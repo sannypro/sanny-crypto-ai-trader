@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from sanny_crypto.paper.runner import (
     BACKFILL_LOOKBACK_DAYS,
     build_backfill_tasks,
+    parse_backfill_task_job_name,
     run_resumable_backfill_tasks,
 )
 from sanny_crypto.selection.coverage import SelectionDataReadiness, requires_historical_backfill
@@ -96,6 +97,14 @@ class HistoricalBackfillWorker:
             today=utc_today,
             lookback_days=BACKFILL_LOOKBACK_DAYS,
         )
+        # Previously scheduled work must remain discoverable even when its pair is
+        # no longer scanner-eligible or its task date falls outside the rolling window.
+        unfinished = await application.state.paper_ledger_repository.list_unfinished_backfill_tasks()
+        recovered_tasks = [
+            task for row in unfinished
+            if (task := parse_backfill_task_job_name(row.get("job_name", ""))) is not None
+        ]
+        tasks = list(dict.fromkeys([*tasks, *recovered_tasks]))
         summary = await run_resumable_backfill_tasks(
             application.state.paper_ledger_repository,
             application.state.bitbank_public_client,
@@ -106,10 +115,11 @@ class HistoricalBackfillWorker:
         )
         LOGGER.info(
             "Historical backfill cycle: scanner_eligible=%d pairs_needing_history=%d "
-            "tasks_attempted=%d completed=%d partial=%d failed=%d deferred=%d "
+            "unfinished_recovered=%d tasks_attempted=%d completed=%d partial=%d failed=%d deferred=%d "
             "skipped_completed=%d budget_exhausted=%s",
             len(eligible),
             len(backfill_pairs),
+            len(recovered_tasks),
             summary["tasks_attempted"],
             summary["tasks_completed"],
             summary["tasks_partial"],
