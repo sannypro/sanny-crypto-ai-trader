@@ -96,6 +96,7 @@ def test_data_readiness_endpoint_reports_insufficient_history_without_selecting(
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "insufficient_data"
+    assert body["readiness_code"] == "PENDING_DATA"
     assert body["eligible_for_walk_forward"] is False
     assert body["observed_1m_candles"] == 0
     assert body["minimum_required_5m_candles"] == 1920
