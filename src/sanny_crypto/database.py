@@ -29,13 +29,15 @@ def create_database_engine(database_url: str):
     if connect_args:
         options["connect_args"] = connect_args
     if (url.host or "").endswith(".pooler.supabase.com"):
-        # Supavisor session pools have a small per-project connection cap.
-        # Keep each app/worker process deliberately small; multiple repositories
-        # and the scheduled GitHub runner share the same project-wide allowance.
+        # Supavisor session capacity is shared by Render instances, scheduled
+        # GitHub Actions and other project workers. During a rolling deploy two
+        # Render instances overlap, so each process must hold only one session.
+        # Requests queue in SQLAlchemy rather than exhausting the project pool.
         options.update({
-            "pool_size": 3,
+            "pool_size": 1,
             "max_overflow": 0,
             "pool_timeout": 30,
+            "pool_use_lifo": True,
         })
     return create_async_engine(url, **options)
 
