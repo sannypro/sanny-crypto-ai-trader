@@ -179,15 +179,16 @@ async def run_historical_backfill_cycle(
         )
 
     started_at_ms = int(time.time() * 1000)
-    run_id = str(started_at_ms)
+    cycle_id = str(started_at_ms)
     request.app.state.market_data_backfill_cycle_status = {
         "status": "running",
-        "run_id": run_id,
+        "run_id": x_github_run_id,
+        "cycle_id": cycle_id,
         "started_at_ms": started_at_ms,
     }
     task = asyncio.create_task(
         _run_backfill_cycle_background(
-            request.app.state, worker, run_id, started_at_ms
+            request.app.state, worker, x_github_run_id, started_at_ms
         ),
         name="verified-github-actions-backfill-cycle",
     )
@@ -196,7 +197,8 @@ async def run_historical_backfill_cycle(
         status_code=202,
         content={
             "status": "accepted",
-            "run_id": run_id,
+            "run_id": x_github_run_id,
+            "cycle_id": cycle_id,
             "max_tasks_per_cycle": getattr(worker, "max_tasks_per_cycle", 12),
         },
         headers={"Retry-After": "60"},
