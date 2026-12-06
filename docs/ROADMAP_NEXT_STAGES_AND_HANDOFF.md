@@ -114,6 +114,13 @@
 - The panel calls the existing read-only `/api/v1/market-data/readiness/market-wide` endpoint only when the user presses **Check data**. It is deliberately excluded from the 30-second dashboard auto-refresh because the endpoint inspects the full scanner-eligible universe and uses bounded database concurrency.
 - No strategy, risk, data-quality or trade gates are changed. READY remains a data-quality result, not a buy signal.
 
+### Stage 8.4 event-loop CPU isolation — implementation pending CI
+
+- Production scheduler observations showed a paper-entry job retaining `running` state while the three-minute worker lease expired and another instance acquired it. Candle refresh also stopped progressing during the long selection window. This is consistent with synchronous CPU-heavy strategy/walk-forward evaluation blocking the asyncio event loop and starving the lease heartbeat; the evidence is suggestive, not a proven CPU profile.
+- Move synchronous `StrategyResearchEngine.evaluate` and `WalkForwardSelectionEngine.evaluate_pair` into `asyncio.to_thread`. Database reads and exchange requests remain async; the walk-forward semaphore still limits concurrent pair evaluations to two.
+- Add event-loop responsiveness tests proving a scheduled coroutine can run while each CPU-bound engine evaluates. No strategy thresholds, fees, slippage, risk limits, trade frequency, or live-order permissions change.
+- After deploy, verify the lease renews every minute throughout a full paper-entry cycle, candle refresh continues while the selector runs, and the job writes a final audit/error instead of remaining `running`.
+
 ### Important interpretation
 The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
 
