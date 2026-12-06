@@ -63,6 +63,25 @@ from sanny_crypto.strategy.service import StrategyResearchService
 LOGGER = logging.getLogger("uvicorn.error")
 
 
+def _historical_backfill_worker_mode(settings, *, paper_scheduler_enabled: bool) -> tuple[bool, bool]:
+    """Return (initialize_worker, start_background_loop) without coupling signed triggers to refresh."""
+    background_enabled = (
+        paper_scheduler_enabled
+        and settings.paper_position_scheduler_autostart
+        and settings.market_data_candle_refresh_enabled
+    )
+    admin_token_configured = bool(
+        settings.backfill_admin_token
+        and settings.backfill_admin_token.get_secret_value()
+    )
+    on_demand_trigger_enabled = (
+        settings.backfill_github_actions_mode or admin_token_configured
+    )
+    initialize_worker = background_enabled or on_demand_trigger_enabled
+    start_background_loop = background_enabled and not settings.backfill_github_actions_mode
+    return initialize_worker, start_background_loop
+
+
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     settings = get_settings()
@@ -377,11 +396,12 @@ async def lifespan(application: FastAPI):
         )
     historical_backfill_stop_event = asyncio.Event()
     historical_backfill_task = None
-    if (
-        paper_scheduler_enabled
-        and settings.paper_position_scheduler_autostart
-        and settings.market_data_candle_refresh_enabled
-    ):
+    initialize_backfill_worker, start_backfill_background_loop = (
+        _historical_backfill_worker_mode(
+            settings, paper_scheduler_enabled=paper_scheduler_enabled
+        )
+    )
+    if initialize_backfill_worker:
         historical_backfill_worker = HistoricalBackfillWorker(
             application=application,
             interval_seconds=300,
@@ -393,10 +413,10 @@ async def lifespan(application: FastAPI):
         application.state.market_data_backfill_worker = historical_backfill_worker
         if settings.backfill_github_actions_mode:
             LOGGER.info(
-                "Historical candle backfill configured for verified GitHub Actions triggers; "
-                "local background loop disabled"
+                "Historical candle backfill worker initialized for verified GitHub Actions "
+                "triggers; local background loop disabled"
             )
-        else:
+        elif start_backfill_background_loop:
             historical_backfill_task = asyncio.create_task(
                 historical_backfill_worker.run_forever(historical_backfill_stop_event),
                 name="bitbank-historical-candle-backfill",
@@ -404,6 +424,11 @@ async def lifespan(application: FastAPI):
             LOGGER.info(
                 "Historical candle backfill worker started "
                 "(interval=300s initial_delay=60s max_tasks_per_cycle=12)"
+            )
+        else:
+            LOGGER.info(
+                "Historical candle backfill worker initialized for signed on-demand triggers; "
+                "background loop disabled"
             )
     application.state.market_data_backfill_cycle_task = None
     application.state.market_data_backfill_cycle_status = {"status": "idle"}
