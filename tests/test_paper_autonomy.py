@@ -660,9 +660,44 @@ async def test_python_rejection_creates_a_priceable_shadow_candidate():
     candidate = result.shadow_candidates[0]
     assert candidate["pair"] == "btc_jpy"
     assert candidate["blocked_stage"] == "python"
+    assert candidate["strategy"] == "trend_pullback"
     assert candidate["entry_price_jpy"] == "102"
     assert candidate["entry_price_source"] == "best_ask"
     assert candidate["rejection_reasons"] == ["1min_ema_alignment_not_bullish"]
+    assert execution.requests == []
+
+
+@pytest.mark.asyncio
+async def test_python_rejection_records_one_shadow_sample_per_strategy():
+    service, _, _, execution, _ = make_service(python_approved=False)
+
+    async def research_two_rejected_strategies(pair, *, limit, now_ms):
+        return SimpleNamespace(
+            news_guard=SimpleNamespace(state="clear", flags=[]),
+            candidates=[
+                SimpleNamespace(
+                    strategy="trend_pullback",
+                    state="rejected",
+                    rejection_reasons=["1min_ema_alignment_not_bullish"],
+                ),
+                SimpleNamespace(
+                    strategy="dip_buying",
+                    state="rejected",
+                    rejection_reasons=["15min_trend_not_bullish"],
+                ),
+            ],
+        )
+
+    service.strategy_research_service.research = research_two_rejected_strategies
+
+    result = await service.run_cycle(now_ms=NOW)
+
+    assert result.state == "no_trade"
+    assert len(result.shadow_candidates) == 2
+    assert {
+        item["strategy"] for item in result.shadow_candidates
+    } == {"trend_pullback", "dip_buying"}
+    assert all(item["blocked_stage"] == "python" for item in result.shadow_candidates)
     assert execution.requests == []
 
 
