@@ -540,16 +540,36 @@ class PaperAutoEntryService:
             else:
                 reason = f"python_strategy_validation_failed:{pair}"
                 rejections.append(reason)
-                self._append_shadow_candidate(
-                    shadow_candidates,
-                    pair=pair,
-                    ticker=ticker,
-                    now_ms=now_ms,
-                    blocked_stage="python",
-                    rejection_reasons=(
-                        python_validations[-1]["rejection_reasons"] or [reason]
-                    ),
-                )
+                strategy_candidates = list(python_result.candidates)
+                if strategy_candidates:
+                    for strategy_candidate in strategy_candidates:
+                        strategy_reasons = (
+                            list(strategy_candidate.rejection_reasons)
+                            or python_validations[-1]["rejection_reasons"]
+                            or [reason]
+                        )
+                        if python_result.news_guard.state != "clear":
+                            strategy_reasons.append("news_guard_not_clear")
+                        self._append_shadow_candidate(
+                            shadow_candidates,
+                            pair=pair,
+                            ticker=ticker,
+                            now_ms=now_ms,
+                            blocked_stage="python",
+                            rejection_reasons=strategy_reasons,
+                            strategy=strategy_candidate.strategy,
+                        )
+                else:
+                    self._append_shadow_candidate(
+                        shadow_candidates,
+                        pair=pair,
+                        ticker=ticker,
+                        now_ms=now_ms,
+                        blocked_stage="python",
+                        rejection_reasons=(
+                            python_validations[-1]["rejection_reasons"] or [reason]
+                        ),
+                    )
 
         if not python_approved_pairs:
             return PaperAutoEntryCycleResponse(
