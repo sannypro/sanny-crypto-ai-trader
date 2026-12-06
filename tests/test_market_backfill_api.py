@@ -1,3 +1,4 @@
+import pytest
 from pydantic import SecretStr
 from fastapi.testclient import TestClient
 
@@ -144,3 +145,51 @@ def test_github_actions_run_validation_rejects_wrong_repository_or_workflow():
     assert not is_valid({**valid, "path": ".github/workflows/ci.yml"})
     assert not is_valid({**valid, "repository": {"full_name": "other/repo"}})
     assert not is_valid({**valid, "event": "pull_request"})
+
+
+
+@pytest.mark.asyncio
+async def test_github_run_verifier_checks_repository_workflow_and_event(monkeypatch):
+    from sanny_crypto.api import market_data
+
+    payload = {
+        "id": 123456,
+        "repository": {"full_name": "sannypro/sanny-crypto-ai-trader"},
+        "path": ".github/workflows/market-data-backfill.yml",
+        "event": "schedule",
+        "status": "in_progress",
+        "head_branch": "main",
+    }
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return payload
+
+    class FakeClient:
+        def __init__(self, timeout):
+            assert timeout == 8.0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+        async def get(self, url, *, headers):
+            assert url.endswith("/actions/runs/123456")
+            assert headers["Authorization"] == "Bearer ephemeral-token"
+            assert headers["X-GitHub-Api-Version"] == "2022-11-28"
+            return FakeResponse()
+
+    monkeypatch.setattr(market_data.httpx, "AsyncClient", FakeClient)
+    assert await market_data.verify_github_actions_backfill_run(
+        "123456", "ephemeral-token"
+    )
+
+    payload["path"] = ".github/workflows/ci.yml"
+    assert not await market_data.verify_github_actions_backfill_run(
+        "123456", "ephemeral-token"
+    )
