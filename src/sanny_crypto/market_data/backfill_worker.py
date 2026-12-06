@@ -43,8 +43,26 @@ class HistoricalBackfillWorker:
         self.max_tasks_per_cycle = max_tasks_per_cycle
         self.candidate_limit = candidate_limit
         self.readiness_concurrency = readiness_concurrency
+        self._cycle_lock = asyncio.Lock()
 
     async def run_cycle(self, *, now_ms: int | None = None) -> dict:
+        """Run one cycle, skipping duplicate triggers within this process."""
+        if self._cycle_lock.locked():
+            LOGGER.info("Historical backfill cycle skipped: another cycle is already running")
+            return {
+                "state": "already_running",
+                "tasks_attempted": 0,
+                "tasks_completed": 0,
+                "tasks_partial": 0,
+                "tasks_failed": 0,
+                "tasks_deferred": 0,
+                "tasks_skipped_completed": 0,
+                "budget_exhausted": False,
+            }
+        async with self._cycle_lock:
+            return await self._run_cycle_unlocked(now_ms=now_ms)
+
+    async def _run_cycle_unlocked(self, *, now_ms: int | None = None) -> dict:
         """Inspect active JPY pairs and process one bounded persistent task batch."""
         application = self.application
         settings = application.state.settings
