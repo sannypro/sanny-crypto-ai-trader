@@ -149,3 +149,20 @@ def test_mobile_dashboard_is_touch_first_and_readable_instead_of_scaled_desktop(
         assert marker in css
 
     assert 'content="width=device-width,initial-scale=1,viewport-fit=cover"' in dashboard
+
+
+def test_dashboard_uses_compiled_tailwind_and_responsive_utility_layout():
+    root = Path(__file__).parents[1] / "src" / "sanny_crypto"
+    html = (root / "static" / "paper_dashboard.html").read_text(encoding="utf-8")
+    main = (root / "main.py").read_text(encoding="utf-8")
+    config = (Path(__file__).parents[1] / "tailwind.config.cjs").read_text(encoding="utf-8")
+    build = (Path(__file__).parents[1] / "package.json").read_text(encoding="utf-8")
+
+    assert "cdn.tailwindcss.com" not in html
+    assert "/dashboard-tailwind.css?v=1" in main
+    assert '"/dashboard-tailwind.css"' in main
+    assert "applyTailwindResponsiveLayout();" in html
+    for utility in ("sm:!grid-cols-2", "lg:!grid-cols-4", "lg:!grid-cols-[246px_minmax(0,1fr)]", "!overflow-x-auto", "!bottom-[calc(env(safe-area-inset-bottom)+0.5rem)]"):
+        assert utility in html
+    assert "paper_dashboard.html" in config
+    assert "tailwindcss" in build
