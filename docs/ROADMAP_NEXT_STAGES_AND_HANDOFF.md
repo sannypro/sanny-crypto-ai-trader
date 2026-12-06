@@ -531,3 +531,35 @@ This is the latest production handoff and supersedes older operational snapshots
 - A bounded sample of 1,000 recent `sky_jpy`/1min payloads averaged 162 bytes (maximum 172 bytes); the earlier slow sample is not explained by unusually large payload JSON.
 - Planner estimate remains low (84 rows vs 1,001 actual rows at the index scan for a 1,000-row page). This deserves a statistics/estimation follow-up, but it does not by itself explain the former 15-second timeout. No statistics target, index, schema, or production setting was changed.
 - **Production acceptance still open:** these were bounded read-only SQL experiments, not execution through the application repository or backfill worker. Since `MARKET_DATA_CANDLE_REFRESH_ENABLED=false`, the worker remains unavailable (HTTP 503). Do not claim end-to-end pagination latency or throughput improvement until a permitted bounded worker run measures page timings and connection hold duration. Keep the existing 15-second timeout and all readiness thresholds unchanged.
+
+
+## Stage 8.13 follow-up — sequential page and prepared-plan audit (2026-12-06, approximately 13:00 UTC)
+
+This section extends the 12:52 UTC audit above. It records bounded read-only SQL observations only; it does not close application-level acceptance.
+
+### Render deployment and safety
+- Latest roadmap commit `bef0369638406e3c187b637d358f16348a3b6f02` deployed as `dep-dcalkoc0916s73dpjbn0`, Live at 12:53:14 UTC.
+- New instance `srv-dc992o7lk1mc73e6o2og-cc6s8` completed startup at 12:53:11 UTC. Its `/api/v1/health` requests repeatedly returned HTTP 200; `/dashboard` and `/api/v1/paper/auth/status` also returned HTTP 200. The previous instance shut down cleanly.
+- Startup preflight continued to report `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, Gemini configured, `MARKET_DATA_CANDLE_REFRESH_ENABLED=false`, and `PAPER_POSITION_SCHEDULER_AUTOSTART=false`. Do not silently change these operator controls.
+
+### Sequential page observations
+All runs below used read-only `EXPLAIN (ANALYZE, BUFFERS)` inside a transaction with a local 15-second statement timeout. These are direct SQL timings, not application worker timings.
+
+- Four sequential `sky_jpy` / `1min` pages of 1,000 rows completed in 4.50 s, 2.67 s, 2.35 s, and 3.20 s. Every page used `ix_market_events_pair_interval_closed_ts_v2`; pages 2–4 applied the exclusive timestamp cursor in the index condition. Pages returned the expected row counts, without overlap in the cursor chain. Shared-buffer activity was modest (44–137 hits per page); pages 3 and 4 each read 16 shared blocks from disk.
+- A warmed repeat of the first `1min` 1,000-row page completed in 0.85 s. This variability means the 2.3–4.5 s sequence is not a stable latency baseline.
+- For `sky_jpy` / `5min`, the first 1,000-row page took 6.73 s on the first observation (15 shared reads) and 0.97 s on a warmed repeat. The following exclusive-cursor page returned the remaining 920 rows in 3.66 s (14 shared reads).
+- The `15min` 640-row query completed in 2.66 s (10 shared reads).
+- A warmed `1min` page-size comparison measured 250 rows at 16 ms, 500 rows at 0.21–0.29 s, and 1,000 rows at 0.85 s. These are individual warm SQL probes; they do not include the full 9,600-row multi-page load, pool checkout, Python validation, or inter-page connection setup. Smaller pages increase round trips. There is not enough evidence to change `CANDLE_HISTORY_PAGE_SIZE=1_000`; retain it until a bounded application run compares total load time and connection hold time.
+
+### Prepared-statement plan investigation
+- A parameterized prepared-query probe under `force_custom_plan` selected the intended partial index `ix_market_events_pair_interval_closed_ts_v2`.
+- The same query under `force_generic_plan` selected `ix_market_events_pair_type_timestamp_received`, filtered the JSON timeframe afterward, and introduced an Incremental Sort. Its estimated total plan cost was about 5,133 versus about 97 for the custom plan. This demonstrates a possible generic-plan regression if generic plans are used.
+- The production engine configuration in `src/sanny_crypto/database.py` explicitly sets asyncpg `statement_cache_size=0` and SQLAlchemy `prepared_statement_cache_size=0` for Supavisor transaction mode, which is intended to avoid named prepared-statement caching. The generic-plan probe is therefore a contrast/worst-case, not evidence that the live app is currently using that plan. Do not change the connection configuration based on this probe.
+- The planner continues to underestimate a 1,000-row `sky_jpy` page (estimated 84 rows, actual 1,001 at the index scan). Index expression statistics show timeframe distribution of roughly 79.3% 1m, 15.5% 5m and 5.2% 15m; no extended-statistics object exists on `market_events`. This is an estimation lead only; no statistics target, extended statistics, index or schema change was made.
+- A narrow three-column projection still chose an Index Scan rather than Index Only Scan; its ANALYZE probe reached the 15-second statement timeout. A non-ANALYZE plan showed the same underlying relation scan. Do not assume projection reduction alone resolves the latency, and do not add a covering index without further evidence.
+
+### Error/log correlation and remaining acceptance
+- The inspected 12:35–13:00:30 UTC PostgreSQL log window contained no application SQL error mentioning `market_events`. The observed PostgREST 57014 events were metadata-introspection queries; the postgres_exporter 57014 event was a `pg_stat_statements` metrics query; management API 08006 entries were connection disconnects. These are not evidence of a production candle-history query failure.
+- Supabase management SQL calls intermittently failed at connection checkout; a narrow projection was also explicitly canceled by its 15-second statement timeout. Treat these as limitations of the diagnostic session and not as application acceptance results.
+- **Stage 8.13 remains OPEN.** The production backfill/readiness worker is still unavailable because candle refresh remains operator-disabled (the authenticated cycle endpoint is expected to return HTTP 503 under this configuration). All measurements above are SQL-only. Do not claim production worker page timings, readiness improvement, full-universe history readiness, or end-to-end throughput until a permitted bounded worker run measures per-page duration, connection checkout/hold time, returned row counts, and fail-closed behavior.
+- Keep the existing 1,000-row page size, 15-second per-page timeout, exact 9,600 / 1,920 / 640 history thresholds, exclusive cursor semantics, latest-revision selection, closed-candle filtering, and all trading/data/risk gates unchanged. No orders, fills, or live-trading paths were exercised.
