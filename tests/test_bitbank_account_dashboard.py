@@ -58,3 +58,14 @@ def test_bitbank_account_errors_never_leave_old_balances_visible_as_current():
     assert 'No successful refresh in this request.' in dashboard
     assert 'error.status===503' in dashboard
     assert 'error.status===401' in dashboard
+
+
+def test_paper_account_summary_stays_in_overview_before_real_bitbank_account():
+    dashboard = _dashboard_text()
+    account_heading = dashboard.index('id="account"')
+    paper_equity = dashboard.index('id="equity"')
+    bitbank_heading = dashboard.index('id="bitbankAccount"')
+    bitbank_panel = dashboard.index('id="bitbankAccountPanel"')
+    trading_activity = dashboard.index('id="activity"')
+
+    assert account_heading < paper_equity < bitbank_heading < bitbank_panel < trading_activity
