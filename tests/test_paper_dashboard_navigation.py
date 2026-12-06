@@ -114,3 +114,36 @@ def test_new_navigation_does_not_change_paper_trading_api_behavior():
 
     assert 'request("execute"' not in dashboard
     assert 'request("manage"' not in dashboard
+
+
+def test_mobile_dashboard_is_touch_first_and_readable_instead_of_scaled_desktop():
+    root = Path(__file__).parents[1] / "src" / "sanny_crypto" / "static"
+    dashboard = (root / "paper_dashboard.html").read_text(encoding="utf-8")
+    css = (root / "dashboard_terminal.css").read_text(encoding="utf-8")
+
+    for phrase in (
+        'mobileTitle:"Home"',
+        'mobileTitle:"Trading"',
+        'mobileTitle:"AI"',
+        'mobileTitle:"Research"',
+        'mobileTitle:"System"',
+        'workspace-tab-label-mobile',
+        'workspace-tab-label-full',
+    ):
+        assert phrase in dashboard
+
+    for marker in (
+        "@media(max-width:760px)",
+        "position:fixed",
+        "min-height:66px",
+        "min-height:52px",
+        "font-size:16px",
+        "grid-template-columns:minmax(0,1fr)",
+        "env(safe-area-inset-bottom)",
+        "-webkit-overflow-scrolling:touch",
+        "font-size:12px",
+        "min-height:44px",
+    ):
+        assert marker in css
+
+    assert 'content="width=device-width,initial-scale=1,viewport-fit=cover"' in dashboard
