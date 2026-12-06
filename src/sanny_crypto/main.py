@@ -390,14 +390,25 @@ async def lifespan(application: FastAPI):
             candidate_limit=200,
             readiness_concurrency=settings.market_data_backfill_readiness_concurrency,
         )
-        historical_backfill_task = asyncio.create_task(
-            historical_backfill_worker.run_forever(historical_backfill_stop_event),
-            name="bitbank-historical-candle-backfill",
+        application.state.market_data_backfill_worker = historical_backfill_worker
+        backfill_admin_token_configured = bool(
+            settings.backfill_admin_token
+            and settings.backfill_admin_token.get_secret_value()
         )
-        LOGGER.info(
-            "Historical candle backfill worker started "
-            "(interval=300s initial_delay=60s max_tasks_per_cycle=12)"
-        )
+        if backfill_admin_token_configured:
+            LOGGER.info(
+                "Historical candle backfill configured for authenticated external cron; "
+                "local background loop disabled"
+            )
+        else:
+            historical_backfill_task = asyncio.create_task(
+                historical_backfill_worker.run_forever(historical_backfill_stop_event),
+                name="bitbank-historical-candle-backfill",
+            )
+            LOGGER.info(
+                "Historical candle backfill worker started "
+                "(interval=300s initial_delay=60s max_tasks_per_cycle=12)"
+            )
     try:
         yield
     finally:
