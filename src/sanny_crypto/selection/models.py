@@ -82,10 +82,14 @@ class WalkForwardSelectionResponse(BaseModel):
 
 
 
+ReadinessCode = Literal["READY", "PENDING_DATA", "STALE_DATA", "DATA_GAP"]
+
+
 class SelectionDataReadinessResponse(BaseModel):
     pair: str
     generated_at_ms: int
     status: Literal["ready", "insufficient_data", "gapped_data", "stale_data"]
+    readiness_code: ReadinessCode = "PENDING_DATA"
     eligible_for_walk_forward: bool
     minimum_required_1m_candles: int = 9600
     minimum_required_5m_candles: int = 1920
@@ -95,6 +99,10 @@ class SelectionDataReadinessResponse(BaseModel):
     observed_15m_candles: int
     latest_1m_close_timestamp_ms: int | None = None
     latest_1m_age_seconds: Decimal | None = None
+    latest_5m_close_timestamp_ms: int | None = None
+    latest_5m_age_seconds: Decimal | None = None
+    latest_15m_close_timestamp_ms: int | None = None
+    latest_15m_age_seconds: Decimal | None = None
     maximum_allowed_latest_age_seconds: int = 300
     one_minute_gap_count: int = 0
     five_minute_gap_count: int = 0

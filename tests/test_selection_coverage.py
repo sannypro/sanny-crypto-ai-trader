@@ -43,6 +43,11 @@ def test_readiness_passes_complete_fresh_continuous_timeframes():
     assert result.minimum_required_15m_candles == 640
     assert result.common_coverage_minutes == 9586
     assert result.latest_1m_age_seconds == Decimal("60")
+    assert result.readiness_code == "READY"
+    assert result.latest_5m_close_timestamp_ms == NOW - 300_000
+    assert result.latest_5m_age_seconds == Decimal("300")
+    assert result.latest_15m_close_timestamp_ms == NOW - 900_000
+    assert result.latest_15m_age_seconds == Decimal("900")
 
 
 def test_readiness_blocks_insufficient_history():
@@ -50,6 +55,7 @@ def test_readiness_blocks_insufficient_history():
     frames["1min"] = frames["1min"][-5000:]
     result = SelectionDataReadiness().evaluate("btc_jpy", frames, now_ms=NOW)
     assert result.status == "insufficient_data"
+    assert result.readiness_code == "PENDING_DATA"
     assert result.eligible_for_walk_forward is False
     assert any(reason.startswith("insufficient_1min_candles") for reason in result.blocking_reasons)
 
@@ -61,13 +67,31 @@ def test_readiness_blocks_candle_gaps_and_stale_latest_data():
     )
     gapped = SelectionDataReadiness().evaluate("btc_jpy", frames, now_ms=NOW + 6 * 60_000)
     assert gapped.status == "gapped_data"
+    assert gapped.readiness_code == "DATA_GAP"
     assert gapped.one_minute_gap_count == 1
 
     stale_frames = complete_frames(now_ms=NOW - 10 * 60_000)
     stale = SelectionDataReadiness().evaluate("btc_jpy", stale_frames, now_ms=NOW)
     assert stale.status == "stale_data"
+    assert stale.readiness_code == "STALE_DATA"
     assert "latest_1min_candle_is_stale" in stale.blocking_reasons
 
+
+
+def test_readiness_rejects_future_5m_and_15m_latest_candles():
+    from sanny_crypto.backtest.engine import INTERVAL_MS
+
+    for interval in ("5min", "15min"):
+        frames = complete_frames()
+        # Move the latest bar just beyond its expected close time, but keep
+        # its spacing from the previous bar below the large-gap threshold.
+        frames[interval][-1] = frames[interval][-1].model_copy(
+            update={"timestamp": NOW - INTERVAL_MS[interval] + 1}
+        )
+        result = SelectionDataReadiness().evaluate("btc_jpy", frames, now_ms=NOW)
+        assert result.status == "stale_data"
+        assert result.readiness_code == "STALE_DATA"
+        assert f"latest_{interval}_close_timestamp_is_in_the_future" in result.blocking_reasons
 
 
 def test_readiness_requires_full_5m_and_15m_bar_counts():

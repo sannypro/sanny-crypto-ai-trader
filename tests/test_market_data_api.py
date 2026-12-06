@@ -100,6 +100,7 @@ def test_market_wide_readiness_reports_scanner_and_candle_blockers():
     assert body["scanner_rejected_count"] == 1
     assert body["data_ready_count"] == 0
     assert body["candidates"][0]["data_readiness"]["status"] == "insufficient_data"
+    assert body["candidates"][0]["data_readiness"]["readiness_code"] == "PENDING_DATA"
     assert body["candidates"][2]["scanner_candidate"]["rejection_reasons"] == [
         "turnover_below_minimum"
     ]

@@ -60,6 +60,14 @@
 - Stage 8.3 liveness/readiness routes merged in `0b131ec` and are deployed; main CI passed (Ruff + pytest). Render still has an empty service `healthCheckPath`, and the read-only Render connector cannot change this setting. Keep `/api/v1/health` as the Render liveness path; `/api/v1/ready` is the separate DB-aware probe.
 - Post-Stage-8.2 timeout logs had no QueuePool matches in the inspected window, but the observation period was short; no claim of full resolution.
 
+### Stage 9.2 execution update — 2026-12-06 01:35 UTC
+
+- **Stage 9.1 concurrency control complete:** PR #38 merged as `4a4ce629943f73d344332da227709a69e7d02de8`; PR and post-merge main CI both passed (Ruff + pytest). Render deployment `dep-dcabj0c0916s73dga5mg` is Live. Market-wide readiness now uses `MARKET_DATA_API_READINESS_CONCURRENCY=1` by default rather than opening four pair scans against the shared three-connection pool.
+- **Stage 9 production snapshot:** 43 pairs held candle records; 19 met the minimum history counts. At 01:24 UTC, 6/19 met the existing 6-minute 1m freshness threshold, and 13/19 remained stale. 24/43 remained history-short. The feed resumed after the Render process woke; freshness is improving but the complete universe is not yet ready.
+- **Stage 8.1:** One stale-row recovery completed correctly at 23:52 UTC (`no_trade`, error cleared, lease released). A subsequent scheduler pass started at 01:22:49 UTC and was still running during the 01:26 deployment drain. Do not mark the scheduler acceptance complete until this pass finalizes and a second post-restart recovery is observed.
+- **GitHub Actions scheduling:** The `Crypto paper scheduler` workflow is still `active`, but only five `schedule` runs were returned for Dec 4–6; the latest started 21:37 UTC and completed successfully after about 11m43s. Its output contained Gemini primary HTTP 429 errors with fallback-model use and no paper fills. This is inconsistent with the configured five-minute cron, but does not prove a billing/quota cause; schedule delivery/runner usage needs separate investigation.
+- **Render sleep evidence:** The service is on the Free plan. One idle process was shut down at 23:54 UTC and the next started at 01:22 UTC; the missing 1m candles during that interval caused real stale-data rejections. Treat free-plan idle sleeping as a likely cause, not a proven diagnosis. Do not weaken the data-age gate.
+
 ### Important interpretation
 The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
 
@@ -189,10 +197,11 @@ Start here, not with new features:
 3. **Stage 8.1 (in progress):** Confirm the currently reclaimed `autonomous-paper-entry` run reaches completed/error and writes an audit; continue restart/recovery integration testing.
 4. **Stage 8.2 (deployed, observation open):** Reduced candle-history reads and background concurrency are deployed in `5bc1074`; observe pool timeouts/query latency over a longer normal-use window.
 5. **Stage 8.3 (deployed, setting open):** Liveness `/api/v1/health` and DB readiness `/api/v1/ready` are deployed in `0b131ec`; set Render service healthCheckPath to `/api/v1/health` in the dashboard, then verify it.
-6. **Stage 9.1 (in progress):** Market-wide readiness endpoint now must use pool-friendly bounded concurrency; production snapshot showed 19/43 pairs history-qualified but 0/19 fresh on 1m. Investigate Render Free idle sleep/data resumption; keep stale-data gates closed.
-7. **Stage 9.2:** Add a per-pair readiness matrix with timestamps, counts, gap count, and clear PENDING_DATA / STALE_DATA / DATA_GAP / READY classification; verify fair backfill across all supported pairs.
-8. **Stage 10.1:** Verify Bitbank Read-Only account API using Render-stored credentials; never request secrets in chat.
-9. Then build decision visibility and genuine paper lifecycle evidence.
+6. **Stage 9.1 (concurrency change deployed; data acceptance open):** PR #38 merged/deployed; keep observing fresh-candle coverage across all 43 pairs, especially after Render idle windows. Keep stale-data gates closed.
+7. **Stage 9.2 (in progress):** Add latest timestamps/ages for 1m/5m/15m and explicit READY / PENDING_DATA / STALE_DATA / DATA_GAP codes while preserving legacy `status`; test future timestamps and all four classifications.
+8. **Stage 9.3:** Verify resumable backfill fairness across all supported pairs; make sure no pair is starved and duplicate-only runs are visible as such.
+9. **Stage 10.1:** Verify Bitbank Read-Only account API using Render-stored credentials; never request secrets in chat.
+10. Then build decision visibility and genuine paper lifecycle evidence.
 
 ## 5. Rules for future ChatGPT sessions
 

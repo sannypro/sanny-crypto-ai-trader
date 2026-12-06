@@ -78,16 +78,33 @@ class SelectionDataReadiness:
                     f"{common_coverage_minutes}_of_{MINIMUM_COMMON_COVERAGE_MINUTES}_minutes"
                 )
 
-        latest_close = one[-1].timestamp + INTERVAL_MS["1min"] if one else None
-        latest_age = (
-            Decimal(max(0, now_ms - latest_close)) / Decimal("1000")
-            if latest_close is not None else None
-        )
+        latest_close_by_interval = {
+            interval: (
+                items[-1].timestamp + INTERVAL_MS[interval] if items else None
+            )
+            for interval, items in rows.items()
+        }
+        latest_age_by_interval = {
+            interval: (
+                Decimal(max(0, now_ms - close_ms)) / Decimal("1000")
+                if close_ms is not None else None
+            )
+            for interval, close_ms in latest_close_by_interval.items()
+        }
+        latest_close = latest_close_by_interval["1min"]
+        latest_age = latest_age_by_interval["1min"]
+
         if latest_close is None:
             reasons.append("no_closed_1min_candle_history")
-        elif now_ms < latest_close:
-            reasons.append("latest_1min_close_timestamp_is_in_the_future")
-        elif latest_age is not None and latest_age > MAX_LATEST_1M_AGE_SECONDS:
+        for interval, close_ms in latest_close_by_interval.items():
+            if close_ms is not None and now_ms < close_ms:
+                reasons.append(f"latest_{interval}_close_timestamp_is_in_the_future")
+        if (
+            latest_age is not None
+            and latest_age > MAX_LATEST_1M_AGE_SECONDS
+            and latest_close is not None
+            and now_ms >= latest_close
+        ):
             reasons.append("latest_1min_candle_is_stale")
 
         gap_reasons = any(gaps.values()) or any(
@@ -98,6 +115,8 @@ class SelectionDataReadiness:
         stale_reasons = any(
             reason in {
                 "latest_1min_close_timestamp_is_in_the_future",
+                "latest_5min_close_timestamp_is_in_the_future",
+                "latest_15min_close_timestamp_is_in_the_future",
                 "latest_1min_candle_is_stale",
             }
             for reason in reasons
@@ -109,16 +128,27 @@ class SelectionDataReadiness:
             else "insufficient_data" if missing_reasons
             else "ready"
         )
+        readiness_code = {
+            "ready": "READY",
+            "insufficient_data": "PENDING_DATA",
+            "stale_data": "STALE_DATA",
+            "gapped_data": "DATA_GAP",
+        }[status]
         return SelectionDataReadinessResponse(
             pair=normalized,
             generated_at_ms=now_ms,
             status=status,
+            readiness_code=readiness_code,
             eligible_for_walk_forward=status == "ready",
             observed_1m_candles=counts["1min"],
             observed_5m_candles=counts["5min"],
             observed_15m_candles=counts["15min"],
             latest_1m_close_timestamp_ms=latest_close,
             latest_1m_age_seconds=latest_age,
+            latest_5m_close_timestamp_ms=latest_close_by_interval["5min"],
+            latest_5m_age_seconds=latest_age_by_interval["5min"],
+            latest_15m_close_timestamp_ms=latest_close_by_interval["15min"],
+            latest_15m_age_seconds=latest_age_by_interval["15min"],
             one_minute_gap_count=gaps["1min"],
             five_minute_gap_count=gaps["5min"],
             fifteen_minute_gap_count=gaps["15min"],
