@@ -101,6 +101,13 @@
 - OpenAI-compatible fallback parsing accepts both string content and text-part arrays, and records bounded shape/finish-reason/validation codes when a provider returns malformed structured output.
 - Provider order, configured models, risk gates, trade cadence, cash, paper-only mode and live-order permissions are unchanged. CI must pass before merge/deploy.
 
+### Stage 7.1 non-destructive secret-history audit — first scan clean, remaining controls open
+
+- The new Gitleaks workflow checks out full Git history (`fetch-depth: 0`) and scans all commits reachable from the PR branch. The first full-history scan on PR #48 passed with **zero findings** under Gitleaks' default rules.
+- This is a useful independent scan, not proof that no credential was ever exposed and not confirmation that GitHub's native secret scanning is enabled. Repository metadata/branch-protection endpoints did not expose definitive branch-protection or native secret-scanning state to the available integration.
+- If any future scan finds a credential, review only redacted rule/file/commit metadata first, determine whether the credential is live, and rotate/revoke it before considering history cleanup.
+- The existing all-refs history-rewrite workflow remains manual and must not be run without separate informed authorization because it force-pushes every branch and tag.
+
 ### Important interpretation
 The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
 
