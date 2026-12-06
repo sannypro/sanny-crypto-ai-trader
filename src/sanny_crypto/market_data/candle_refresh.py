@@ -16,6 +16,9 @@ INTERVAL_MS: dict[str, int] = {
     "15min": 900_000,
 }
 REFRESH_INTERVALS: tuple[CandleInterval, ...] = ("1min", "5min", "15min")
+FAST_REFRESH_INTERVALS: tuple[CandleInterval, ...] = ("1min",)
+SLOW_REFRESH_INTERVALS: tuple[CandleInterval, ...] = ("5min", "15min")
+SLOW_REFRESH_INTERVAL_SECONDS = 300
 
 
 class CandleClient(Protocol):
@@ -41,6 +44,7 @@ async def refresh_recent_candles(
     now_ms: int | None = None,
     priority_pairs: Sequence[str] = (),
     pair_concurrency: int = 4,
+    intervals: Sequence[CandleInterval] = REFRESH_INTERVALS,
 ) -> dict[str, int]:
     """Fetch each configured pair/timeframe, ingesting only recent, fully closed bars.
 
@@ -52,6 +56,9 @@ async def refresh_recent_candles(
         raise ValueError("Candle refresh lookback must be at least one hour.")
     if request_spacing_seconds < 0:
         raise ValueError("Request spacing cannot be negative.")
+    selected_intervals = tuple(dict.fromkeys(intervals))
+    if not selected_intervals or any(interval not in INTERVAL_MS for interval in selected_intervals):
+        raise ValueError("Candle refresh intervals must contain supported intervals.")
     if not 1 <= pair_concurrency <= 8:
         raise ValueError("Candle refresh pair concurrency must be between one and eight.")
 
@@ -72,8 +79,8 @@ async def refresh_recent_candles(
     LOGGER.info(
         "Recent candle refresh started: pairs=%d intervals=%d requests_planned=%d "
         "lookback_seconds=%d pair_concurrency=%d",
-        len(normalized_pairs), len(REFRESH_INTERVALS),
-        len(normalized_pairs) * len(REFRESH_INTERVALS),
+        len(normalized_pairs), len(selected_intervals),
+        len(normalized_pairs) * len(selected_intervals),
         lookback_seconds, pair_concurrency,
     )
 
@@ -88,7 +95,7 @@ async def refresh_recent_candles(
 
     async def refresh_pair(pair: str) -> None:
         nonlocal completed_pairs
-        for interval in REFRESH_INTERVALS:
+        for interval in selected_intervals:
             totals["requests"] += 1
             try:
                 candles = await client.get_candlesticks(
@@ -160,40 +167,59 @@ async def run_candle_refresh_worker(
     priority_pairs: Sequence[str] = (),
     pair_concurrency: int = 4,
 ) -> None:
-    """Refresh recent candles immediately, then at a conservative fixed cadence."""
+    """Refresh 1m candles every cycle and 5m/15m candles every five minutes."""
     if interval_seconds < 30:
         raise ValueError("Candle refresh interval must be at least 30 seconds.")
 
+    next_slow_refresh = 0.0
     while not stop_event.is_set():
         cycle_started = time.monotonic()
-        try:
-            result = await refresh_recent_candles(
-                client,
-                processor,
-                pairs,
-                lookback_seconds=lookback_seconds,
-                priority_pairs=priority_pairs,
-                pair_concurrency=pair_concurrency,
-            )
-            LOGGER.info(
-                "Recent candle refresh: requests=%d received=%d selected=%d "
-                "accepted=%d duplicates=%d failures=%d duration_seconds=%.1f",
-                result["requests"],
-                result["candles_received"],
-                result["candles_selected"],
-                result["accepted"],
-                result["duplicates"],
-                result["failures"],
-                time.monotonic() - cycle_started,
-            )
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            LOGGER.error(
-                "Recent candle refresh cycle failed: error_type=%s duration_seconds=%.1f",
-                type(exc).__name__, time.monotonic() - cycle_started,
-            )
+        refresh_sets = [FAST_REFRESH_INTERVALS]
+        if time.monotonic() >= next_slow_refresh:
+            refresh_sets.append(SLOW_REFRESH_INTERVALS)
+            next_slow_refresh = time.monotonic() + SLOW_REFRESH_INTERVAL_SECONDS
 
+        for intervals in refresh_sets:
+            if stop_event.is_set():
+                break
+            phase_started = time.monotonic()
+            try:
+                result = await refresh_recent_candles(
+                    client,
+                    processor,
+                    pairs,
+                    lookback_seconds=lookback_seconds,
+                    priority_pairs=priority_pairs,
+                    pair_concurrency=pair_concurrency,
+                    intervals=intervals,
+                )
+                LOGGER.info(
+                    "Recent candle refresh phase: intervals=%s requests=%d received=%d "
+                    "selected=%d accepted=%d duplicates=%d failures=%d duration_seconds=%.1f",
+                    ",".join(intervals),
+                    result["requests"],
+                    result["candles_received"],
+                    result["candles_selected"],
+                    result["accepted"],
+                    result["duplicates"],
+                    result["failures"],
+                    time.monotonic() - phase_started,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                LOGGER.error(
+                    "Recent candle refresh phase failed: intervals=%s error_type=%s duration_seconds=%.1f",
+                    ",".join(intervals), type(exc).__name__, time.monotonic() - phase_started,
+                )
+
+        LOGGER.info(
+            "Recent candle refresh cycle finished: duration_seconds=%.1f next_slow_refresh_in_seconds=%.1f",
+            time.monotonic() - cycle_started,
+            max(0.0, next_slow_refresh - time.monotonic()),
+        )
+        if stop_event.is_set():
+            break
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=interval_seconds)
         except TimeoutError:
