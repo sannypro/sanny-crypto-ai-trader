@@ -114,21 +114,29 @@ class HistoricalBackfillWorker:
         # Backfill every enabled, normally trading pair with orders not suspended,
         # including low-turnover/wide-spread pairs. The scanner sorts eligible pairs
         # first, so the bounded task budget still prioritizes trade candidates.
-        history_candidates = [
-            candidate for candidate in scan.candidates
-            if candidate.enabled
-            and candidate.exchange_status == "NORMAL"
-            and not any(reason in {
-                "pair_disabled",
-                "orders_suspended",
-                "buy_orders_suspended",
-                "sell_orders_suspended",
-            } for reason in candidate.rejection_reasons)
-        ]
+        history_candidates = sorted(
+            (
+                candidate for candidate in scan.candidates
+                if candidate.enabled
+                and candidate.exchange_status == "NORMAL"
+                and not any(reason in {
+                    "pair_disabled",
+                    "orders_suspended",
+                    "buy_orders_suspended",
+                    "sell_orders_suspended",
+                } for reason in candidate.rejection_reasons)
+            ),
+            key=lambda candidate: candidate.pair.lower(),
+        )
+        eligible_rank = {
+            candidate.pair.lower(): index
+            for index, candidate in enumerate(eligible)
+        }
         # The full 43-pair scan previously issued up to 129 sequential history
         # reads in one cycle and could starve the two-connection Supavisor pool.
         # Inspect a rotating four-pair window per five-minute cycle instead. The
-        # deterministic time bucket keeps rotation stable across process restarts.
+        # deterministic time bucket and stable pair ordering keep rotation fair
+        # across process restarts even when scanner ranks change between cycles.
         cycle_index = checked_at_ms // (self.interval_seconds * 1000)
         readiness_candidates = self.select_readiness_batch(
             history_candidates,
@@ -184,7 +192,12 @@ class HistoricalBackfillWorker:
         inspected = await asyncio.gather(
             *(needs_backfill(candidate) for candidate in readiness_candidates)
         )
-        backfill_pairs = [pair for pair in inspected if pair is not None]
+        # Preserve scanner priority among the pairs selected for this readiness
+        # window while keeping the readiness rotation itself independent of rank.
+        backfill_pairs = sorted(
+            (pair for pair in inspected if pair is not None),
+            key=lambda pair: (eligible_rank.get(pair, len(eligible_rank)), pair),
+        )
         tasks = build_backfill_tasks(
             backfill_pairs,
             today=utc_today,
