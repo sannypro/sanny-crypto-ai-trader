@@ -18,7 +18,10 @@ INTERVAL_MS: dict[str, int] = {
 REFRESH_INTERVALS: tuple[CandleInterval, ...] = ("1min", "5min", "15min")
 FAST_REFRESH_INTERVALS: tuple[CandleInterval, ...] = ("1min",)
 SLOW_REFRESH_INTERVALS: tuple[CandleInterval, ...] = ("5min", "15min")
-SLOW_REFRESH_INTERVAL_SECONDS = 300
+# 1m freshness is the strict five-minute selection gate. The larger 5m/15m
+# REST batch is slower, so run it every ten minutes instead of blocking the
+# next 1m refresh after every five-minute boundary.
+SLOW_REFRESH_INTERVAL_SECONDS = 600
 
 
 class CandleClient(Protocol):
@@ -167,7 +170,7 @@ async def run_candle_refresh_worker(
     priority_pairs: Sequence[str] = (),
     pair_concurrency: int = 4,
 ) -> None:
-    """Refresh 1m candles every cycle and 5m/15m candles every five minutes."""
+    """Refresh 1m candles every cycle and 5m/15m candles every ten minutes."""
     if interval_seconds < 30:
         raise ValueError("Candle refresh interval must be at least 30 seconds.")
 

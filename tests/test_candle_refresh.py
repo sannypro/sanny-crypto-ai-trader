@@ -239,3 +239,10 @@ async def test_refresh_rejects_empty_or_unsupported_interval_selection():
         await refresh_recent_candles(
             client, processor, ["btc_jpy"], intervals=("2min",), request_spacing_seconds=0
         )
+
+
+
+def test_slow_refresh_interval_protects_one_minute_freshness():
+    from sanny_crypto.market_data.candle_refresh import SLOW_REFRESH_INTERVAL_SECONDS
+
+    assert SLOW_REFRESH_INTERVAL_SECONDS == 600
