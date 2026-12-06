@@ -25,7 +25,7 @@ def test_bitbank_account_panel_is_separate_and_read_only():
         "separate from your paper account",
         "READ ONLY",
         "No orders or withdrawals are available here",
-        'bitbankAccount:"trading"',
+        '"bitbankAccount":"bitbank-account"',
     ):
         assert marker in dashboard
 

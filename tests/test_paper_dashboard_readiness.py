@@ -55,8 +55,8 @@ def test_market_data_health_uses_the_existing_endpoint_only_on_manual_click():
         '$("refreshReadinessBtn").addEventListener("click",refreshDataReadiness);'
         in dashboard
     )
-    assert 'dataReadiness:"overview"' in dashboard
-    assert 'target:"dataReadiness"' in dashboard
+    assert '"dataReadiness":"market-data"' in dashboard
+    assert 'page:"market-data"' in dashboard
 
     refresh_function = dashboard.split(
         "async function refreshDashboard(showNotice=false){", 1

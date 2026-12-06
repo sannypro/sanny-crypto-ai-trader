@@ -41,32 +41,52 @@ def test_dashboard_has_professional_categorized_sidebar_navigation():
         assert marker in dashboard
 
 
-def test_sidebar_navigation_targets_existing_dashboard_sections():
+def test_sidebar_uses_distinct_page_routes_instead_of_section_scrolling():
     dashboard = _dashboard_text()
 
-    for target in (
-        'target:"bot-overview"',
-        'target:"account"',
-        'target:"bitbankAccount"',
-        'target:"activity"',
-        'target:"portfolio"',
-        'target:"strategy"',
-        'target:"orders"',
-        'target:"schedulerPanel"',
-        'target:"bot-logs"',
-        'target:"decisions"',
-        'target:"research"',
-        'target:"flowGemini"',
-        'target:"guide"',
+    for page in (
+        "overview",
+        "market-data",
+        "account",
+        "bitbank-account",
+        "activity",
+        "portfolio",
+        "strategy",
+        "orders",
+        "scheduler",
+        "timeline",
+        "decisions",
+        "research",
+        "providers",
+        "guide",
     ):
-        assert target in dashboard
+        assert f'page:"{page}"' in dashboard
+        assert f'id:"{page}"' in dashboard
 
     for behavior in (
-        "const setActiveMenu=(category,targetId)=>",
-        "const closeMobileMenu=(restoreFocus=false)=>{",
+        'const routeFor=(page)=>"#/dashboard/"+page;',
+        'window.history.pushState({dashboardPage:page},"",routeFor(page))',
+        'window.addEventListener("popstate"',
+        'window.addEventListener("hashchange"',
+        'const pageFromLocation=()=>',
+        'view.hidden=id!==page;',
+        'button.setAttribute("aria-current","page")',
+    ):
+        assert behavior in dashboard
+
+    assert "scrollIntoView(" not in dashboard
+    assert 'tabs.hidden=true;' in dashboard
+
+
+def test_dashboard_pages_keep_mobile_menu_accessible():
+    dashboard = _dashboard_text()
+
+    for behavior in (
+        'const closeMobileMenu=(restoreFocus=false)=>{',
         'event.key==="Escape"',
         'mobileToggle.setAttribute("aria-expanded"',
-        'target.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"})',
+        'if(restoreFocus)mobileToggle.focus();',
+        'mobileToggle.setAttribute("aria-controls","dashboardSidebar")',
     ):
         assert behavior in dashboard
 

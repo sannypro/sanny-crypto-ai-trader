@@ -1933,27 +1933,30 @@ function setupDashboardCategories(){
   if(!root||!tabs||!viewsRoot||root.dataset.categoriesReady==="true")return;
 
   const definitions=[
-    {id:"overview",title:"Your bot at a glance",subtitle:"Latest cycle, paper account snapshot and market-data readiness."},
-    {id:"trading",title:"Paper account & trading activity",subtitle:"Balances, simulated fills, open positions and strategy performance."},
-    {id:"decisions",title:"Why each coin was or was not selected",subtitle:"Follow the scanner, AI review, Python checks and walk-forward selection."},
-    {id:"research",title:"What happened to skipped coins?",subtitle:"See how prices moved after a coin was skipped. These are hypothetical results, not real trades."},
-    {id:"system",title:"System status & guidance",subtitle:"AI providers, operational status and how to read this dashboard."}
+    {id:"overview",title:"Your bot at a glance",subtitle:"Latest cycle, paper account snapshot and key operating signals."},
+    {id:"market-data",title:"Market Data Health",subtitle:"Check candle freshness and history coverage before research."},
+    {id:"account",title:"Account Summary",subtitle:"Your paper account balance, equity and performance snapshot."},
+    {id:"bitbank-account",title:"Bitbank Account",subtitle:"Actual exchange balances in a separate read-only view."},
+    {id:"activity",title:"Trading Activity",subtitle:"Daily activity, results and paper-ledger performance."},
+    {id:"portfolio",title:"Portfolio",subtitle:"Open positions held in the paper account."},
+    {id:"strategy",title:"Strategy Performance",subtitle:"Realized paper-trading results grouped by strategy."},
+    {id:"orders",title:"Paper Orders",subtitle:"Recent simulated BUY and SELL fills."},
+    {id:"scheduler",title:"Scheduler Health",subtitle:"Latest automation cycle and scheduler status."},
+    {id:"timeline",title:"Position Timeline",subtitle:"Recent HOLD, SELL and position-management events."},
+    {id:"decisions",title:"Coin-wise Decisions",subtitle:"See where each coin passed or stopped in the decision process."},
+    {id:"research",title:"Skipped Coin Outcomes",subtitle:"Follow hypothetical price outcomes for coins the bot skipped."},
+    {id:"providers",title:"AI Providers",subtitle:"Understand the primary AI model and configured fallback sequence."},
+    {id:"guide",title:"User Guide",subtitle:"Plain-English explanations of the dashboard and its safety checks."}
   ];
   const views={};
   for(const item of definitions){
     const view=document.createElement("section");
-    view.className="dashboard-view";
-    view.id="dashboard-view-"+item.id;
-    view.dataset.categoryView=item.id;
-    view.setAttribute("role","tabpanel");
-    view.setAttribute("aria-labelledby","dashboard-tab-"+item.id);
+    view.className="dashboard-view page-view";
+    view.id="dashboard-page-"+item.id;
+    view.dataset.pageView=item.id;
+    view.setAttribute("role","region");
+    view.setAttribute("aria-label",item.title);
     view.hidden=item.id!=="overview";
-    const tab=tabs.querySelector('[data-category="'+item.id+'"]');
-    if(tab){
-      tab.id="dashboard-tab-"+item.id;
-      tab.setAttribute("aria-controls",view.id);
-      tab.tabIndex=item.id==="overview"?0:-1;
-    }
     const intro=document.createElement("div");
     intro.className="category-intro";
     const copy=document.createElement("div");
@@ -1973,14 +1976,20 @@ function setupDashboardCategories(){
 
   const providerCard=root.querySelector(".ai-flow");
   if(providerCard)providerCard.remove();
-  const markers={
-    dataReadiness:"overview",
-    account:"overview",
-    bitbankAccount:"trading",
-    activity:"trading",
-    "bot-logs":"decisions",
-    research:"research",
-    guide:"system"
+  const pageByTarget={
+    "bot-overview":"overview",
+    "dataReadiness":"market-data",
+    "account":"account",
+    "bitbankAccount":"bitbank-account",
+    "activity":"activity",
+    "strategy":"strategy",
+    "portfolio":"portfolio",
+    "orders":"orders",
+    "schedulerPanel":"scheduler",
+    "bot-logs":"timeline",
+    "decisions":"decisions",
+    "research":"research",
+    "guide":"guide"
   };
   const originalNodes=[...root.children].filter(node=>node!==tabs&&node!==viewsRoot);
 
@@ -2014,28 +2023,28 @@ function setupDashboardCategories(){
 
   const menuGroups=[
     {title:"WORKSPACE",items:[
-      {label:"Overview",detail:"Bot status & key metrics",icon:"◈",category:"overview",target:"bot-overview"},
-      {label:"Market Data Health",detail:"Candle freshness & history",icon:"⌁",category:"overview",target:"dataReadiness"}
+      {label:"Overview",detail:"Bot status & key metrics",icon:"◈",page:"overview"},
+      {label:"Market Data Health",detail:"Candle freshness & history",icon:"⌁",page:"market-data"}
     ]},
     {title:"TRADING",items:[
-      {label:"Account Summary",detail:"Balance & performance",icon:"¥",category:"overview",target:"account"},
-      {label:"Bitbank Account",detail:"Real exchange balances · read-only",icon:"◉",category:"trading",target:"bitbankAccount"},
-      {label:"Trading Activity",detail:"Daily activity & P&L",icon:"↗",category:"trading",target:"activity"},
-      {label:"Portfolio",detail:"Open positions",icon:"▣",category:"trading",target:"portfolio"},
-      {label:"Strategy Performance",detail:"Strategy-wise attribution",icon:"⌁",category:"trading",target:"strategy"},
-      {label:"Paper Orders",detail:"Filled BUY / SELL orders",icon:"⇄",category:"trading",target:"orders"},
-      {label:"Scheduler Health",detail:"Last cycle & job status",icon:"◷",category:"trading",target:"schedulerPanel"}
+      {label:"Account Summary",detail:"Balance & performance",icon:"¥",page:"account"},
+      {label:"Bitbank Account",detail:"Real exchange balances · read-only",icon:"◉",page:"bitbank-account"},
+      {label:"Trading Activity",detail:"Daily activity & P&L",icon:"↗",page:"activity"},
+      {label:"Portfolio",detail:"Open positions",icon:"▣",page:"portfolio"},
+      {label:"Strategy Performance",detail:"Strategy-wise attribution",icon:"⌁",page:"strategy"},
+      {label:"Paper Orders",detail:"Filled BUY / SELL orders",icon:"⇄",page:"orders"},
+      {label:"Scheduler Health",detail:"Last cycle & job status",icon:"◷",page:"scheduler"}
     ]},
     {title:"AI INTELLIGENCE",items:[
-      {label:"Position Timeline",detail:"HOLD / SELL management log",icon:"⌖",category:"decisions",target:"bot-logs"},
-      {label:"Coin-wise Decisions",detail:"AI, Python & risk gates",icon:"⌕",category:"decisions",target:"decisions"}
+      {label:"Position Timeline",detail:"HOLD / SELL management log",icon:"⌖",page:"timeline"},
+      {label:"Coin-wise Decisions",detail:"AI, Python & risk gates",icon:"⌕",page:"decisions"}
     ]},
     {title:"RESEARCH",items:[
-      {label:"Skipped Coin Outcomes",detail:"Price tracking for coins the bot skipped",icon:"◌",category:"research",target:"research"}
+      {label:"Skipped Coin Outcomes",detail:"Price tracking for coins the bot skipped",icon:"◌",page:"research"}
     ]},
     {title:"SYSTEM",items:[
-      {label:"AI Providers",detail:"Primary & fallback sequence",icon:"✧",category:"system",target:"flowGemini"},
-      {label:"User Guide",detail:"How to read this dashboard",icon:"?",category:"system",target:"guide"}
+      {label:"AI Providers",detail:"Primary & fallback sequence",icon:"✧",page:"providers"},
+      {label:"User Guide",detail:"How to read this dashboard",icon:"?",page:"guide"}
     ]}
   ];
   const menuButtons=[];
@@ -2050,8 +2059,7 @@ function setupDashboardCategories(){
       const button=document.createElement("button");
       button.type="button";
       button.className="menu-link";
-      button.dataset.category=item.category;
-      button.dataset.target=item.target;
+      button.dataset.page=item.page;
       button.innerHTML=
         '<span class="menu-icon" aria-hidden="true">'+item.icon+'</span>'+
         '<span class="menu-copy"><b>'+item.label+'</b><small>'+item.detail+'</small></span>';
@@ -2071,6 +2079,8 @@ function setupDashboardCategories(){
   backdrop.hidden=true;
   backdrop.setAttribute("aria-hidden","true");
 
+  tabs.hidden=true;
+  tabs.setAttribute("aria-hidden","true");
   root.appendChild(mobileBar);
   root.appendChild(layout);
   layout.appendChild(sidebar);
@@ -2080,12 +2090,26 @@ function setupDashboardCategories(){
   root.appendChild(backdrop);
 
   let current="overview";
+  const targetPage=(node)=>{
+    if(pageByTarget[node.id])return pageByTarget[node.id];
+    for(const [target,page] of Object.entries(pageByTarget)){
+      if(node.querySelector('[id="'+target+'"]'))return page;
+    }
+    return null;
+  };
   for(const node of originalNodes){
-    if(Object.prototype.hasOwnProperty.call(markers,node.id))current=markers[node.id];
+    const nextPage=targetPage(node);
+    if(nextPage)current=nextPage;
     if(node.id==="bot-overview")node.classList.add("single-card");
+    if(node.classList.contains("two-col")&&node.querySelector("#orders")&&node.querySelector("#schedulerPanel")){
+      const columns=[...node.children];
+      if(columns[0])views.orders.appendChild(columns[0]);
+      if(columns[1])views.scheduler.appendChild(columns[1]);
+      continue;
+    }
     views[current].appendChild(node);
   }
-  if(providerCard)views.system.insertBefore(providerCard,views.system.children[1]||null);
+  if(providerCard)views.providers.appendChild(providerCard);
 
   const closeMobileMenu=(restoreFocus=false)=>{
     layout.classList.remove("menu-open");
@@ -2093,57 +2117,52 @@ function setupDashboardCategories(){
     backdrop.hidden=true;
     if(restoreFocus)mobileToggle.focus();
   };
-  const setActiveMenu=(category,targetId)=>{
-    const firstForCategory=menuButtons.find(button=>button.dataset.category===category);
-    const selectedTarget=targetId||(firstForCategory?.dataset.target||"");
+  const routeFor=(page)=>"#/dashboard/"+page;
+  const pageFromLocation=()=>{
+    const match=window.location.hash.match(/^#\/(?:dashboard\/)?([a-z-]+)$/i);
+    const page=match?.[1]||"overview";
+    return views[page]?page:"overview";
+  };
+  const setActiveMenu=(page)=>{
     for(const button of menuButtons){
-      const active=button.dataset.category===category&&button.dataset.target===selectedTarget;
+      const active=button.dataset.page===page;
       button.classList.toggle("active",active);
       if(active)button.setAttribute("aria-current","page");
       else button.removeAttribute("aria-current");
     }
-    const selected=menuButtons.find(button=>button.dataset.target===selectedTarget);
+    const selected=menuButtons.find(button=>button.dataset.page===page);
     const currentLabel=selected?.querySelector("b")?.textContent||"Overview";
     $("mobileCurrentSection").textContent=currentLabel;
-    mobileToggle.setAttribute("aria-label","Open menu. Current section: "+currentLabel);
+    mobileToggle.setAttribute("aria-label","Open menu. Current page: "+currentLabel);
   };
-  const activate=(category,scroll=false,targetId=null)=>{
-    if(!views[category])return;
+  const activate=(page,updateHistory=true)=>{
+    if(!views[page])page="overview";
     for(const [id,view] of Object.entries(views)){
-      view.hidden=id!==category;
-      if(id===category){
+      view.hidden=id!==page;
+      if(id===page){
         view.classList.remove("view-enter");
         void view.offsetWidth;
         view.classList.add("view-enter");
         window.setTimeout(()=>view.classList.remove("view-enter"),900);
       }
     }
-    tabs.querySelectorAll("[data-category]").forEach(button=>{
-      const active=button.dataset.category===category;
-      button.classList.toggle("active",active);
-      button.setAttribute("aria-selected",active?"true":"false");
-      button.tabIndex=active?0:-1;
-    });
-    root.dataset.activeCategory=category;
-    setActiveMenu(category,targetId);
-    if(scroll||targetId){
-      const target=targetId?document.getElementById(targetId):root;
-      if(target){
-        const reduceMotion=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        window.setTimeout(()=>target.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"}),40);
-      }
+    current=page;
+    root.dataset.activePage=page;
+    root.dataset.activeCategory=page;
+    setActiveMenu(page);
+    if(updateHistory&&window.location.hash!==routeFor(page)){
+      window.history.pushState({dashboardPage:page},"",routeFor(page));
     }
+    mainColumn.scrollTop=0;
+    window.scrollTo({top:0,behavior:"auto"});
   };
 
   for(const button of menuButtons){
     button.addEventListener("click",()=>{
-      activate(button.dataset.category,false,button.dataset.target);
+      activate(button.dataset.page,true);
       closeMobileMenu(true);
     });
   }
-  tabs.querySelectorAll("[data-category]").forEach(button=>{
-    button.addEventListener("click",()=>activate(button.dataset.category));
-  });
   mobileToggle.addEventListener("click",()=>{
     const open=!layout.classList.contains("menu-open");
     layout.classList.toggle("menu-open",open);
@@ -2159,24 +2178,12 @@ function setupDashboardCategories(){
       closeMobileMenu(true);
     }
   });
-  tabs.addEventListener("keydown",event=>{
-    const selected=event.target.closest("[data-category]");
-    if(!selected)return;
-    const buttons=[...tabs.querySelectorAll("[data-category]")];
-    const index=buttons.indexOf(selected);
-    let next=index;
-    if(event.key==="ArrowRight")next=(index+1)%buttons.length;
-    else if(event.key==="ArrowLeft")next=(index-1+buttons.length)%buttons.length;
-    else if(event.key==="Home")next=0;
-    else if(event.key==="End")next=buttons.length-1;
-    else return;
-    event.preventDefault();
-    const target=buttons[next];
-    activate(target.dataset.category);
-    target.focus();
-  });
+  window.addEventListener("popstate",()=>activate(pageFromLocation(),false));
+  window.addEventListener("hashchange",()=>activate(pageFromLocation(),false));
 
-  activate("overview",false,null);
+  const initialPage=pageFromLocation();
+  if(!window.location.hash)window.history.replaceState({dashboardPage:initialPage},"",routeFor(initialPage));
+  activate(initialPage,false);
   root.dataset.categoriesReady="true";
 }
 async function restoreSession(){
