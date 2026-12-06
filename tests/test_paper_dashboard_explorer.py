@@ -160,7 +160,7 @@ def test_manual_run_button_is_part_of_authenticated_overview():
 
 
 
-def test_dashboard_uses_simple_category_tabs_instead_of_a_long_single_page():
+def test_dashboard_uses_distinct_hash_routed_pages_instead_of_category_tabs():
     dashboard = (
         Path(__file__).parents[1]
         / "src"
@@ -169,24 +169,41 @@ def test_dashboard_uses_simple_category_tabs_instead_of_a_long_single_page():
         / "paper_dashboard.html"
     ).read_text(encoding="utf-8")
 
-    for category in ("overview", "trading", "decisions", "research", "system"):
-        assert f'data-category="{category}"' in dashboard
-    assert "view.dataset.categoryView=item.id" in dashboard
+    for page in (
+        "overview",
+        "market-data",
+        "account",
+        "bitbank-account",
+        "activity",
+        "portfolio",
+        "strategy",
+        "orders",
+        "scheduler",
+        "timeline",
+        "decisions",
+        "research",
+        "providers",
+        "guide",
+    ):
+        assert f'page:"{page}"' in dashboard
+        assert f'id:"{page}"' in dashboard
 
     for feature in (
         'id="dashboardCategoryTabs"',
         'id="dashboardCategoryViews"',
         "function setupDashboardCategories()",
-        '"bot-logs":"decisions"',
-        'account:"overview"',
-        'activity:"trading"',
-        'research:"research"',
-        'guide:"system"',
+        'const routeFor=(page)=>"#/dashboard/"+page;',
+        'window.history.pushState({dashboardPage:page},"",routeFor(page))',
+        'window.addEventListener("popstate"',
+        'window.addEventListener("hashchange"',
+        '"bitbankAccount":"bitbank-account"',
+        '"dataReadiness":"market-data"',
         'providerCard.remove()',
-        'root.dataset.activeCategory=category',
+        'root.dataset.activePage=page',
+        'tabs.hidden=true;',
     ):
         assert feature in dashboard
 
+    assert "scrollIntoView(" not in dashboard
     assert 'class="dashboard-nav"' not in dashboard
     assert "dashboard-view[hidden]{display:none!important}" in dashboard
-    assert "category-tab.active" in dashboard
