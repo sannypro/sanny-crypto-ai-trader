@@ -2309,11 +2309,12 @@ function setupDashboardCategories(){
     }
     const selected=menuButtons.find(button=>button.dataset.page===page);
     const currentLabel=selected?.querySelector("b")?.textContent||"Overview";
-    const activeGroup=selected?.closest(".menu-group");
-    if(activeGroup){
-      activeGroup.classList.remove("is-collapsed");
-      activeGroup.querySelector(".menu-group-title")?.setAttribute("aria-expanded","true");
+    for(const group of menuGroupsByKey.values()){
+      group.classList.remove("has-active");
+      group.querySelector(".menu-group-title")?.setAttribute("aria-expanded","false");
     }
+    const activeGroup=selected?.closest(".menu-group");
+    if(activeGroup)activeGroup.classList.add("has-active");
     $("mobileCurrentSection").textContent=currentLabel;
     mobileToggle.setAttribute("aria-label","Open menu. Current page: "+currentLabel);
   };
