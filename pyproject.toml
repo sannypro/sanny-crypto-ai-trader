@@ -51,4 +51,4 @@ target-version = "py311"
 select = ["E4", "E7", "E9", "F"]
 
 [tool.setuptools.package-data]
-sanny_crypto = ["static/*.html"]
+sanny_crypto = ["static/*.html", "static/*.css"]
