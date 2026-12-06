@@ -50,6 +50,16 @@
 - App-only `pg_stat_statements` (excluding MCP/admin-query comments) shows the candle-history ORM read as the main repeated data query: 8,489 calls, ~392 ms mean, 31.8 s max, ~23.8 million rows returned cumulatively. The loader was requesting 3× its per-timeframe candle limit even though SQL already deduplicates revisions before applying LIMIT, and it fetched three timeframes concurrently. The current reliability change reduces each request to the exact requested limit and serializes the three timeframe reads; background backfill and refresh concurrency are being made configurable with a conservative default of 1. This is a measured code-load reduction, not yet a production-verified QueuePool fix.
 - `market_events` was ~260 MB / ~479,700 live rows at the inspected snapshot. Keep future diagnostics bounded; several very slow aggregate SQL requests had `POST /mcp` tags and were diagnostic queries, not application queries.
 
+### Stage 9 runtime evidence — 2026-12-06 01:22 UTC
+
+- A bounded 8-day SQL coverage snapshot found 43 pairs with candle history. Only 19 met the raw minimum counts (9,600 × 1m, 1,920 × 5m, 640 × 15m); 24 were short. None of the 19 history-qualified pairs had a fresh 1m candle (freshness threshold 6 minutes); their 1m candles were about 95–104 minutes old. This is a data-ingestion/freshness blocker, not a strategy rejection.
+- The Render logs show the worker's recent-candle refresh made 129 requests and selected 78,303 rows, all reported as duplicates with zero failures. Historical backfill also repeatedly fetched complete daily windows that were all duplicates. The app process then shut down at 23:54 UTC and did not start again until 01:22 UTC; the service is on Render Free. This is consistent with the free-service idle sleep window, but treat that as a likely explanation pending a dedicated uptime check. During the sleep, data naturally becomes stale; do not bypass the freshness gate.
+- Stage 9 API code originally ran up to four readiness inspections concurrently despite the shared three-connection Supavisor pool. The next change adds a separate bounded `MARKET_DATA_API_READINESS_CONCURRENCY` setting (default 1) and tests that the market-wide readiness endpoint honours it.
+- Existing readiness evaluation already checks per-pair 1m/5m/15m counts, closed candles, monotonic timestamps, large gaps, common overlap, and latest 1m freshness. Current production result means no pair should be passed to strategy analysis until fresh data resumes.
+- Stage 8.1 recovered the stale scheduler row without manual edits: the new run started at 23:46:26 UTC, wrote a `no_trade` audit evaluating 2 of 19 eligible pairs, and finalized the job at 23:52:24 UTC with `last_state=no_trade`, `last_error=NULL`; the shared lease was later released/expired. This verifies one stale-row recovery path, not a full restart/load acceptance test.
+- Stage 8.3 liveness/readiness routes merged in `0b131ec` and are deployed; main CI passed (Ruff + pytest). Render still has an empty service `healthCheckPath`, and the read-only Render connector cannot change this setting. Keep `/api/v1/health` as the Render liveness path; `/api/v1/ready` is the separate DB-aware probe.
+- Post-Stage-8.2 timeout logs had no QueuePool matches in the inspected window, but the observation period was short; no claim of full resolution.
+
 ### Important interpretation
 The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
 
@@ -177,11 +187,12 @@ Start here, not with new features:
 1. **Stage 7.1 (still open):** Resolve branch protection/required checks, verify secret-scanning state, inspect exposure/rotation evidence, and verify Bitbank key permission mode. Do not execute the destructive history rewrite without separate explicit authorization.
 2. **Stage 7.2 (complete):** Dashboard first-time setup token enforcement merged/deployed in `a718df2`; do not re-open setup or reset production credentials.
 3. **Stage 8.1 (in progress):** Confirm the currently reclaimed `autonomous-paper-entry` run reaches completed/error and writes an audit; continue restart/recovery integration testing.
-4. **Stage 8.2 (in progress):** Merge/deploy the reduced historical-read and worker-concurrency patch; observe pool timeouts and app-only query latency under normal use before calling this fixed.
-5. **Stage 8.3:** Verify health/readiness endpoints, versioned migrations, and backup/restore drill.
-6. **Stage 9.1:** Produce exact per-pair candle readiness diagnostics and fix freshness/backfill fairness.
-7. **Stage 10.1:** Verify Bitbank Read-Only account API using Render-stored credentials; never request secrets in chat.
-8. Then build decision visibility and genuine paper lifecycle evidence.
+4. **Stage 8.2 (deployed, observation open):** Reduced candle-history reads and background concurrency are deployed in `5bc1074`; observe pool timeouts/query latency over a longer normal-use window.
+5. **Stage 8.3 (deployed, setting open):** Liveness `/api/v1/health` and DB readiness `/api/v1/ready` are deployed in `0b131ec`; set Render service healthCheckPath to `/api/v1/health` in the dashboard, then verify it.
+6. **Stage 9.1 (in progress):** Market-wide readiness endpoint now must use pool-friendly bounded concurrency; production snapshot showed 19/43 pairs history-qualified but 0/19 fresh on 1m. Investigate Render Free idle sleep/data resumption; keep stale-data gates closed.
+7. **Stage 9.2:** Add a per-pair readiness matrix with timestamps, counts, gap count, and clear PENDING_DATA / STALE_DATA / DATA_GAP / READY classification; verify fair backfill across all supported pairs.
+8. **Stage 10.1:** Verify Bitbank Read-Only account API using Render-stored credentials; never request secrets in chat.
+9. Then build decision visibility and genuine paper lifecycle evidence.
 
 ## 5. Rules for future ChatGPT sessions
 
