@@ -79,10 +79,14 @@ def test_readiness_blocks_candle_gaps_and_stale_latest_data():
 
 
 def test_readiness_rejects_future_5m_and_15m_latest_candles():
+    from sanny_crypto.backtest.engine import INTERVAL_MS
+
     for interval in ("5min", "15min"):
         frames = complete_frames()
+        # Move the latest bar just beyond its expected close time, but keep
+        # its spacing from the previous bar below the large-gap threshold.
         frames[interval][-1] = frames[interval][-1].model_copy(
-            update={"timestamp": NOW + 60_000}
+            update={"timestamp": NOW - INTERVAL_MS[interval] + 1}
         )
         result = SelectionDataReadiness().evaluate("btc_jpy", frames, now_ms=NOW)
         assert result.status == "stale_data"
