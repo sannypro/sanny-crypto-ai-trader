@@ -140,6 +140,11 @@ class BacktestService:
                             raise RuntimeError(
                                 "Candle history pagination did not advance its timestamp cursor."
                             )
+                        if (
+                            history_start is not None
+                            and next_end_timestamp_ms <= history_start
+                        ):
+                            break
                         end_timestamp_ms = next_end_timestamp_ms
                 else:
                     rows = await self.repository.list_candle_events(
