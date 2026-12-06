@@ -12,6 +12,8 @@ from sanny_crypto.database import create_database_engine, initialize_metadata
 from sanny_crypto.market_data.models import NormalizedMarketEvent
 
 
+CANDLE_COVERAGE_QUERY_TIMEOUT_MS = 15_000
+
 metadata = MetaData()
 market_events = Table(
     "market_events",
@@ -115,7 +117,7 @@ class SQLAlchemyMarketEventRepository:
         pairs: list[str],
         start_timestamp_ms: int,
         end_timestamp_ms: int,
-        statement_timeout_ms: int = 15_000,
+        statement_timeout_ms: int = CANDLE_COVERAGE_QUERY_TIMEOUT_MS,
     ) -> dict[tuple[str, str, int], int]:
         """Count persisted candle timestamps per pair/timeframe/UTC day in one query."""
         normalized_pairs = sorted({pair.strip().lower() for pair in pairs if pair.strip()})
