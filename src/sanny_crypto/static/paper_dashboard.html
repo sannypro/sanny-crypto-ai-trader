@@ -735,8 +735,8 @@ th{letter-spacing:.75px}
 
   <div class="section-head" id="account"><div><h2>Account Summary</h2><p>Calculated from the paper account ledger</p></div><span class="mini-pill">JPY · Japanese Yen</span></div>
   <div class="section-head" id="bitbankAccount"><div><h2>Bitbank account</h2><p>Actual exchange balances · separate from your paper account</p></div><span class="mini-pill">READ ONLY</span></div>
-  <section class="panel-card" id="bitbankAccountPanel" aria-live="polite">
-    <div class="panel-heading"><div><h3>Real exchange assets</h3><p>Private account data is requested only when you press refresh. No orders or withdrawals are available here.</p></div><button class="secondary-btn" type="button" id="refreshBitbankAccountBtn">↻ Refresh account</button></div>
+  <section class="panel rounded-2xl border-slate-700/70 shadow-terminal" id="bitbankAccountPanel" aria-live="polite">
+    <div class="panel-head"><div><div class="panel-title">Real exchange assets</div><div class="panel-sub">Private account data is requested only when you press refresh. No orders or withdrawals are available here.</div></div><button class="btn ghost" type="button" id="refreshBitbankAccountBtn">↻ Refresh account</button></div>
     <div class="decision-help" id="bitbankAccountStatus">Not loaded yet. Sign in, then refresh to securely read your Bitbank balances.</div>
     <div class="table-wrap" id="bitbankAccountAssets"><div class="empty">Your actual Bitbank assets will appear here. They are never included in paper-trading P&L.</div></div>
     <div class="metric-foot" id="bitbankAccountUpdated">This panel is read-only. Paper account balance remains separate.</div>
