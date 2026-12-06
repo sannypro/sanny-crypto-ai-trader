@@ -218,7 +218,7 @@ async def run_historical_backfill_cycle(
         content={
             "status": "accepted",
             "run_id": run_id,
-            "max_tasks_per_cycle": worker.max_tasks_per_cycle,
+            "max_tasks_per_cycle": getattr(worker, "max_tasks_per_cycle", 12),
         },
         headers={"Retry-After": "60"},
     )
