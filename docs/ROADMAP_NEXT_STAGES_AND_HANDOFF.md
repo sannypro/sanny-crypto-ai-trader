@@ -370,3 +370,49 @@ This is the newest operational snapshot. It supersedes the earlier 05:44 UTC Sta
 7. Finish Stage 13 after 24h shadow horizons mature and sufficient out-of-sample/forward evidence accumulates.
 8. Finish Stage 14 with verified backup/restore, retention/partitioning, alerts, rollback drill, and capacity/uptime plan. Render is on the Free plan and may sleep; do not claim guaranteed 24/7 service.
 
+## Live execution update — 2026-12-06 06:43 UTC
+
+This update supersedes the earlier operational snapshots above for the changes listed here. Production acceptance is deliberately separated from code merge/deployment.
+
+### Stage 7 — Supabase backend-table grants: COMPLETE
+- PR #63 (9007e958) revoked anon and authenticated table privileges from public.market_events.
+- PR #65 (54a24998) extended the private-by-default grants policy to all 16 backend-owned tables: market events, news articles, paper accounts, credentials, decision audits, orders/fills/ledger/positions, scheduler jobs, shadow outcomes and worker leases.
+- Production read-only verification: 16/16 tables have RLS enabled, 0/16 have any of the checked anon/authenticated SELECT/INSERT/UPDATE/DELETE grants, and the service role retains the SELECT privileges required by backend processing.
+- RLS-enabled tables without client policies are intentional for these backend-only data stores. Do not add public policies without an explicit product requirement and security review.
+
+### Stage 8.2 — DB/pool and load: OBSERVATION OPEN
+- PR #61 (05248a7b) added the five missing paper-ledger FK indexes; Supabase Performance Advisor no longer reports the prior missing-FK-index warnings.
+- The 06:36 UTC production Postgres log window recorded statement timeouts on:
+  - The Render application's candle-history query over market_events (window-function revision ranking for a pair/timeframe).
+  - Several Supabase postgres_exporter metrics queries against pg_stat_statements.
+- The SQL tool also intermittently returned connection timeouts during this period. Supabase project status still returned ACTIVE_HEALTHY; this is not evidence that all SQL workloads were healthy.
+- To reduce simultaneous market-data writes/refresh activity while investigating, the Render environment variable MARKET_DATA_CANDLE_REFRESH_PAIR_CONCURRENCY was changed from 2 to 1 (merged config change not required). The new Render deploy was still rolling at 06:43 UTC: the previous instance was returning health 200, and the new instance process had started but had not yet logged application startup complete. Re-check its startup preflight before accepting the change.
+- Do not increase database or refresh concurrency until representative query latency and pool measurements are stable.
+
+### Stage 8.3 — Supabase Cron backfill: CODE DEPLOYED, FIRST DELIVERY NOT VERIFIED
+- PR #67 merged as 252b97e6; CI passed (Ruff + pytest) and Render deployment dep-dcag2qoae00c73e04br0 became Live at 06:33 UTC.
+- The authenticated endpoint POST /api/v1/market-data/backfill/cycle accepts only the fixed {"source": "supabase-cron"} body with a five-minute timestamp window and HMAC-SHA256 signature. The raw BACKFILL_ADMIN_TOKEN is kept in Render and Supabase Vault; it is not sent as an HTTP header.
+- The endpoint runs one bounded cycle (at most 12 persisted pair/date/timeframe tasks) and uses the shared task claims plus an in-process cycle lock. Local in-process backfill loop is disabled when the external Cron token is configured.
+- Production Supabase migration 20261206063357_enable_supabase_cron_backfill_scheduler is applied. pg_cron 1.6.4, pg_net 0.20.4 and pgcrypto 1.3 are installed. Vault contains the two expected secret names (render_backfill_token and render_backfill_url); secret values were not read.
+- Cron job 1, sanny-crypto-historical-backfill, is recorded active on */5 * * * *.
+- The first observed run at 06:35 UTC failed with job startup timeout; there was no net._http_response row, so the signed HTTP endpoint has not yet been reached. No further start was present in the queried 06:39:30–06:42:30 Postgres log window.
+- At the inspected snapshot, cron.use_background_workers=off, cron.host=localhost, and max_worker_processes=6; the pg_cron launcher process was present. Do not change these postmaster settings or restart production Postgres without first verifying the supported managed-project configuration path and the available background-worker capacity.
+- Acceptance remains open until a scheduled invocation returns HTTP 200, Render logs show the authenticated endpoint call, and a bounded cycle summary plus persisted task changes are verified. Do not infer success from an active cron.job row alone.
+- PR #68 merged as c12ffc5c to place the exact already-applied migration filename in Git. PR and post-merge main CI passed.
+
+### Stage 9 — latest market-data coverage snapshot
+- The most recent bounded 8-day query before the current DB timeout window found all 43 JPY pairs fresh across the 1m/5m/15m checks.
+- 25/43 pairs met the minimum history counts (9,600 × 1m, 1,920 × 5m, 640 × 15m); 18/43 remain history-short. Continue backfill fairly across the active NORMAL pair universe, and keep all existing freshness/history gates unchanged.
+
+### Stage 13 — strategy-attributed shadow outcomes
+- PR #66 (8703c456) is merged and deployed. Newly evaluated Python-stage strategy rejections now create separately tagged shadow outcomes for each evaluated strategy candidate; existing untagged historical samples are not retroactively assigned a strategy.
+- Verify new tagged rows after a genuine autonomous evaluation cycle. These are hypothetical markouts, not paper fills or realized strategy P&L.
+
+### Current remaining acceptance gates
+1. Complete the rolling Render deploy and confirm its startup preflight reports candle refresh pair concurrency 1; watch for continued Postgres statement timeouts.
+2. Resolve the Supabase Cron job startup timeout with supported managed-Postgres configuration/host settings; do not change postmaster settings or reboot without a validated plan. Verify HMAC-signed HTTP delivery and persisted backfill task completion before closing Stage 8.3.
+3. Continue the full 43-pair history backfill; 18 pairs are still below the minimum history counts in the latest verified snapshot.
+4. Complete Bitbank private read-only account refresh using the dashboard's Trading → Bitbank Account → Refresh account action; independently verify API-key permissions are Read Only (参照). Never request secrets in chat.
+5. Complete Stage 12 only with genuine signal-qualified paper orders/fills/exits and ledger reconciliation. Current paper-only constraints remain; no synthetic fills and no gate relaxation.
+6. Continue Stage 13 horizon maturation and out-of-sample review; do not promote strategies from rejected-signal markouts or small samples.
+7. Finish Stage 7.1 (full reachable-history scan, native secret-scanning/branch ruleset state and Bitbank permission verification) and Stage 14 (backup restore drill, monitoring/alerts, rollback, retention/partitioning and capacity plan).
