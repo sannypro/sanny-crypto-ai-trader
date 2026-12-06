@@ -61,7 +61,7 @@ def test_sidebar_uses_distinct_page_routes_instead_of_section_scrolling():
         "guide",
     ):
         assert f'page:"{page}"' in dashboard
-        assert f'data-page-view="{page}"' in dashboard or f'id="dashboard-page-{page}"' in dashboard
+        assert f'id:"{page}"' in dashboard
 
     for behavior in (
         'const routeFor=(page)=>"#/dashboard/"+page;',
