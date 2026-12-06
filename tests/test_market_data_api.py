@@ -105,3 +105,82 @@ def test_market_wide_readiness_reports_scanner_and_candle_blockers():
         "turnover_below_minimum"
     ]
     assert backtest_service.max_active_reads == 1
+
+
+def test_supabase_cron_backfill_hmac_accepts_only_fresh_fixed_payload():
+    import hashlib
+    import hmac
+    import time
+
+    from sanny_crypto.api.market_data import verify_supabase_cron_backfill_request
+
+    secret = "test-backfill-secret-" + ("x" * 32)
+    timestamp = str(int(time.time()))
+    body = b'{"source": "supabase-cron"}'
+    signed_message = timestamp.encode() + b"." + body
+    signature = hmac.new(
+        secret.encode(), signed_message, hashlib.sha256
+    ).hexdigest()
+
+    assert verify_supabase_cron_backfill_request(
+        timestamp, signature, body, secret
+    )
+    assert not verify_supabase_cron_backfill_request(
+        str(int(timestamp) - 301), signature, body, secret
+    )
+    assert not verify_supabase_cron_backfill_request(
+        timestamp, signature, b'{"source": "github-actions"}', secret
+    )
+    assert not verify_supabase_cron_backfill_request(
+        timestamp, "0" * 64, body, secret
+    )
+
+
+def test_signed_supabase_cron_can_trigger_bounded_backfill_cycle():
+    import hashlib
+    import hmac
+    import time
+
+    from pydantic import SecretStr
+
+    class FakeBackfillWorker:
+        max_tasks_per_cycle = 4
+
+        async def run_cycle(self):
+            await asyncio.sleep(0)
+            return {
+                "tasks_attempted": 1,
+                "tasks_completed": 1,
+                "tasks_failed": 0,
+                "tasks_deferred": 0,
+            }
+
+    secret = "test-backfill-secret-" + ("x" * 32)
+    body = b'{"source": "supabase-cron"}'
+    timestamp = str(int(time.time()))
+    signature = hmac.new(
+        secret.encode(),
+        timestamp.encode() + b"." + body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    with TestClient(app) as client:
+        client.app.state.settings.backfill_github_actions_mode = False
+        client.app.state.settings.backfill_admin_token = SecretStr(secret)
+        client.app.state.market_data_backfill_worker = FakeBackfillWorker()
+        client.app.state.market_data_backfill_cycle_task = None
+        response = client.post(
+            "/api/v1/market-data/backfill/cycle",
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-Backfill-Timestamp": timestamp,
+                "X-Backfill-Signature": signature,
+            },
+        )
+
+    assert response.status_code == 202
+    assert response.json()["status"] == "accepted"
+    assert response.json()["trigger_source"] == "supabase-cron"
+    assert response.json()["run_id"] == f"supabase-cron:{timestamp}"
+    assert response.json()["max_tasks_per_cycle"] == 4

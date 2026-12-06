@@ -1,6 +1,9 @@
 """Read-only endpoints for stored, normalized market-data events."""
 
 import asyncio
+import hashlib
+import hmac
+import json
 import logging
 import time
 
@@ -71,6 +74,39 @@ async def _run_backfill_cycle_background(app_state, worker, run_id: str, cycle_i
             int(summary.get("tasks_deferred", 0) or 0),
         )
 
+
+
+def verify_supabase_cron_backfill_request(
+    timestamp_text: str,
+    signature: str,
+    body: bytes,
+    secret: str,
+    *,
+    now_seconds: int | None = None,
+) -> bool:
+    """Verify the narrowly scoped HMAC request emitted by Supabase pg_cron."""
+    if not timestamp_text.isascii() or not timestamp_text.isdecimal() or len(timestamp_text) > 12:
+        return False
+    if not signature or len(signature) != 64:
+        return False
+    if not secret or len(body) == 0 or len(body) > 128:
+        return False
+    try:
+        timestamp_seconds = int(timestamp_text)
+        payload = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        return False
+    current_seconds = int(time.time()) if now_seconds is None else int(now_seconds)
+    if abs(current_seconds - timestamp_seconds) > 300:
+        return False
+    # The scheduler is deliberately restricted to one constant payload. JSONB's
+    # textual representation uses spaces after separators; mirror it for the HMAC.
+    if payload != {"source": "supabase-cron"}:
+        return False
+    payload_text = json.dumps(payload, separators=(", ", ": "), ensure_ascii=False)
+    signed_message = f"{timestamp_text}.{payload_text}".encode("utf-8")
+    expected = hmac.new(secret.encode("utf-8"), signed_message, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature.lower())
 
 async def verify_github_actions_backfill_run(run_id: str, token: str) -> bool:
     """Verify the short-lived repository-scoped GitHub Actions token and run."""
@@ -150,19 +186,48 @@ async def run_historical_backfill_cycle(
     request: Request,
     x_github_run_id: str | None = Header(default=None, alias="X-GitHub-Run-ID"),
     x_github_token: str | None = Header(default=None, alias="X-GitHub-Token"),
+    x_backfill_timestamp: str | None = Header(default=None, alias="X-Backfill-Timestamp"),
+    x_backfill_signature: str | None = Header(default=None, alias="X-Backfill-Signature"),
 ):
-    """Run one bounded batch only from the approved repository workflow."""
+    """Run one bounded batch from an approved GitHub workflow or signed Supabase Cron."""
     settings = request.app.state.settings
-    if not settings.backfill_github_actions_mode:
+    body = await request.body()
+    secret = (
+        settings.backfill_admin_token.get_secret_value()
+        if settings.backfill_admin_token
+        else ""
+    )
+    supabase_cron_authenticated = bool(
+        x_backfill_timestamp
+        and x_backfill_signature
+        and verify_supabase_cron_backfill_request(
+            x_backfill_timestamp, x_backfill_signature, body, secret
+        )
+    )
+
+    github_run_authenticated = False
+    if settings.backfill_github_actions_mode and x_github_run_id and x_github_token:
+        github_run_authenticated = await verify_github_actions_backfill_run(
+            x_github_run_id, x_github_token
+        )
+
+    if not settings.backfill_github_actions_mode and not secret:
         raise HTTPException(
             status_code=503,
-            detail="GitHub Actions backfill trigger is not enabled.",
+            detail="No approved historical backfill trigger is configured.",
         )
-    if not x_github_run_id or not x_github_token:
-        raise HTTPException(status_code=403, detail="Missing GitHub Actions run credentials.")
-    if not await verify_github_actions_backfill_run(x_github_run_id, x_github_token):
-        raise HTTPException(status_code=403, detail="Unverified GitHub Actions run.")
+    if not supabase_cron_authenticated and not github_run_authenticated:
+        raise HTTPException(
+            status_code=403,
+            detail="Missing or invalid historical backfill authentication.",
+        )
 
+    trigger_source = "supabase-cron" if supabase_cron_authenticated else "github-actions"
+    run_id = (
+        x_github_run_id
+        if github_run_authenticated and x_github_run_id
+        else f"supabase-cron:{x_backfill_timestamp}"
+    )
     worker = getattr(request.app.state, "market_data_backfill_worker", None)
     if worker is None:
         raise HTTPException(status_code=503, detail="Historical backfill worker is unavailable.")
@@ -186,13 +251,14 @@ async def run_historical_backfill_cycle(
     cycle_id = str(started_at_ms)
     request.app.state.market_data_backfill_cycle_status = {
         "status": "running",
-        "run_id": x_github_run_id,
+        "run_id": run_id,
         "cycle_id": cycle_id,
+        "trigger_source": trigger_source,
         "started_at_ms": started_at_ms,
     }
     task = asyncio.create_task(
         _run_backfill_cycle_background(
-            request.app.state, worker, x_github_run_id, cycle_id, started_at_ms
+            request.app.state, worker, run_id, cycle_id, started_at_ms
         ),
         name="verified-github-actions-backfill-cycle",
     )
@@ -201,8 +267,9 @@ async def run_historical_backfill_cycle(
         status_code=202,
         content={
             "status": "accepted",
-            "run_id": x_github_run_id,
+            "run_id": run_id,
             "cycle_id": cycle_id,
+            "trigger_source": trigger_source,
             "max_tasks_per_cycle": getattr(worker, "max_tasks_per_cycle", 12),
         },
         headers={"Retry-After": "60"},
