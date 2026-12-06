@@ -473,11 +473,35 @@ th{letter-spacing:.75px}
 .menu-link:focus-visible,.menu-group-title:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .sidebar-footer{margin-top:14px;padding:12px 9px 3px}
 @media(max-width:1050px){.dashboard-layout{grid-template-columns:238px minmax(0,1fr);gap:14px}}
+.sidebar-close{display:none}
 @media(max-width:760px){
- .dashboard-sidebar{position:fixed;top:66px;left:10px;right:10px;bottom:12px;max-height:none;padding:15px 13px 18px}
+ body.menu-drawer-open{overflow:hidden;touch-action:none}
+ .dashboard-sidebar{
+   position:fixed;top:66px;left:10px;right:auto;bottom:12px;
+   width:min(330px,calc(100vw - 56px));max-height:none;padding:15px 13px 18px;
+   transform:translateX(calc(-100% - 18px));visibility:hidden;
+   transition:transform .24s cubic-bezier(.2,.75,.25,1),visibility .24s;
+   will-change:transform
+ }
+ .dashboard-layout.menu-open .dashboard-sidebar{transform:translateX(0);visibility:visible}
+ .sidebar-brand{padding-right:2px}
+ .sidebar-close{
+   display:grid;place-items:center;gap:0;flex:0 0 auto;margin-left:auto;
+   width:38px;height:38px;border:1px solid #3a506e;border-radius:11px;
+   background:#17263a;color:#eaf3ff;cursor:pointer;
+   font-size:22px;line-height:1;transition:background .16s,border-color .16s,transform .16s
+ }
+ .sidebar-close small{font-size:8px;font-weight:800;line-height:1;letter-spacing:.25px}
+ .sidebar-close:hover{background:#223751;border-color:#5b789d}
+ .sidebar-close:active{transform:scale(.94)}
+ .dashboard-sidebar-backdrop{background:rgba(1,5,12,.42);backdrop-filter:blur(1px)}
  .menu-search-box input{font-size:13px}
  .menu-group{margin-bottom:10px}
  .menu-link{min-height:48px}
+}
+@media(prefers-reduced-motion:reduce){
+ .dashboard-sidebar{transition:none}
+ .sidebar-close{transition:none}
 }
 @media(prefers-reduced-motion:reduce){
  .menu-group-chevron,.menu-item-arrow,.menu-search-box{transition:none}
@@ -2078,6 +2102,13 @@ function setupDashboardCategories(){
     '<div class="sidebar-mode"><i class="dot"></i> PAPER ENVIRONMENT · LIVE OFF</div>'+
     '<div class="menu-search-wrap"><label class="menu-search-label" for="menuSearch">QUICK NAVIGATION</label><div class="menu-search-box"><span aria-hidden="true">⌕</span><input id="menuSearch" type="search" placeholder="Find a page..." autocomplete="off" aria-label="Search dashboard pages"><kbd>Ctrl K</kbd></div><div class="menu-search-foot"><span>Jump to any workspace</span><span id="menuSearchCount">14 pages</span></div></div>';
 
+  const sidebarCloseButton=document.createElement("button");
+  sidebarCloseButton.type="button";
+  sidebarCloseButton.className="sidebar-close";
+  sidebarCloseButton.setAttribute("aria-label","Close navigation menu");
+  sidebarCloseButton.innerHTML='<span aria-hidden="true">×</span><small>Close</small>';
+  sidebar.querySelector(".sidebar-brand").appendChild(sidebarCloseButton);
+
   const menuGroups=[
     {title:"WORKSPACE",items:[
       {label:"Overview",detail:"Bot status & key metrics",icon:"◈",page:"overview"},
@@ -2217,10 +2248,14 @@ function setupDashboardCategories(){
 
   const closeMobileMenu=(restoreFocus=false)=>{
     layout.classList.remove("menu-open");
+    document.body.classList.remove("menu-drawer-open");
     mobileToggle.setAttribute("aria-expanded","false");
+    mobileToggle.setAttribute("aria-label","Open dashboard menu");
     backdrop.hidden=true;
+    backdrop.setAttribute("aria-hidden","true");
     if(restoreFocus)mobileToggle.focus();
   };
+  sidebarCloseButton.addEventListener("click",()=>closeMobileMenu(true));
   const routeFor=(page)=>"#/dashboard/"+page;
   const pageFromLocation=()=>{
     const match=window.location.hash.match(/^#\/(?:dashboard\/)?([a-z-]+)$/i);
@@ -2275,8 +2310,11 @@ function setupDashboardCategories(){
   mobileToggle.addEventListener("click",()=>{
     const open=!layout.classList.contains("menu-open");
     layout.classList.toggle("menu-open",open);
+    document.body.classList.toggle("menu-drawer-open",open);
     mobileToggle.setAttribute("aria-expanded",open?"true":"false");
+    mobileToggle.setAttribute("aria-label",open?"Close dashboard menu":"Open dashboard menu");
     backdrop.hidden=!open;
+    backdrop.setAttribute("aria-hidden",open?"false":"true");
   });
   backdrop.addEventListener("click",()=>closeMobileMenu(true));
   document.addEventListener("keydown",event=>{
