@@ -11,7 +11,11 @@ from sanny_crypto.paper.runner import (
     parse_backfill_task_job_name,
     run_resumable_backfill_tasks,
 )
-from sanny_crypto.selection.coverage import SelectionDataReadiness, requires_historical_backfill
+from sanny_crypto.selection.coverage import (
+    REQUIRED_COUNTS,
+    SelectionDataReadiness,
+    requires_historical_backfill,
+)
 
 LOGGER = logging.getLogger("uvicorn.error")
 
@@ -166,6 +170,8 @@ class HistoricalBackfillWorker:
                     candidate.pair,
                     limit=settings.paper_auto_entry_candle_limit,
                     now_ms=checked_at_ms,
+                    interval_limits=REQUIRED_COUNTS,
+                    log_progress=True,
                 )
                 readiness = SelectionDataReadiness().evaluate(
                     candidate.pair, frames, now_ms=checked_at_ms
