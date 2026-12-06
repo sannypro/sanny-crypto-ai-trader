@@ -65,7 +65,7 @@ def backfill_task_job_name(pair: str, task_date, interval: str) -> str:
 def parse_backfill_task_job_name(job_name: str) -> tuple[str, date, str] | None:
     """Recover an exact previously scheduled pair/day/timeframe from its stable key."""
     match = re.fullmatch(
-        r"candle-bf-([a-z0-9]+(?:-[a-z0-9]+)*)-(\\d{8})-(1min|5min|15min)",
+        r"candle-bf-([a-z0-9]+(?:-[a-z0-9]+)*)-(\d{8})-(1min|5min|15min)",
         str(job_name),
     )
     if match is None:
