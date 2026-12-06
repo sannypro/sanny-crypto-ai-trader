@@ -250,6 +250,7 @@ def test_verified_backfill_webhook_acknowledges_immediately_and_deduplicates_act
         assert second.status_code == 202
         assert second.json()["status"] == "already_running"
         assert second.json()["run_id"] == first.json()["run_id"]
+        assert second.json()["cycle_id"] == first.json()["cycle_id"]
 
         time.sleep(0.2)
         assert worker.calls == 1
