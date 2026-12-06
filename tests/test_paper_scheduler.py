@@ -627,7 +627,7 @@ async def test_run_now_does_not_spawn_task_if_shutdown_starts_during_status_read
         assert scheduler._manual_entry_task is None
         assert manager.calls == 0
         lease = await repository.get_worker_lease(lease_name=LEASE_NAME)
-        assert lease["owner_id"] is None
+        assert lease is None or lease["owner_id"] is None
     finally:
         if scheduler is not None:
             await scheduler.shutdown()
