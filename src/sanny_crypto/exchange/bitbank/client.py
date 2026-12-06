@@ -265,18 +265,37 @@ class BitbankPublicClient:
             raise BitbankAPIError("Bitbank returned malformed transaction data.") from exc
 
     async def get_candlesticks(
-        self, pair: str, interval: CandleInterval, date: str | None = None,
+        self,
+        pair: str,
+        interval: CandleInterval,
+        date: str | None = None,
+        *,
+        lookback_seconds: int = 14_400,
+        now_utc: datetime | None = None,
     ) -> list[Candle]:
         pair = normalize_pair(pair)
-        today_utc = datetime.now(timezone.utc).date()
+        if lookback_seconds < 0:
+            raise ValueError("Candle lookback cannot be negative.")
+        now = now_utc or datetime.now(timezone.utc)
+        if now.tzinfo is None:
+            raise ValueError("now_utc must be timezone-aware.")
+        now = now.astimezone(timezone.utc)
+        today_utc = now.date()
         date_part = normalize_candle_date(
-            interval, date, timezone_name=self.settings.default_timezone
+            interval, date, timezone_name=self.settings.default_timezone, now_utc=now
         )
         request_dates = [date_part]
         current_date_text = today_utc.strftime("%Y%m%d")
-        # Recent refreshes need a rolling 4-hour window. Fetch the previous UTC
-        # day too, otherwise history appears to vanish at 00:00 UTC.
-        if date is None and interval in _SHORT_CANDLE_INTERVALS:
+        # Fetch yesterday only when the requested rolling lookback actually
+        # crosses UTC midnight. Outside that window, one REST call is enough.
+        seconds_since_midnight = (
+            now.hour * 3_600 + now.minute * 60 + now.second
+        )
+        if (
+            date is None
+            and interval in _SHORT_CANDLE_INTERVALS
+            and lookback_seconds > seconds_since_midnight
+        ):
             previous_utc_day = (today_utc - timedelta(days=1)).strftime("%Y%m%d")
             request_dates = [previous_utc_day, current_date_text]
 
