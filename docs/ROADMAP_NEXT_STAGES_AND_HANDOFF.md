@@ -101,6 +101,13 @@
 - OpenAI-compatible fallback parsing accepts both string content and text-part arrays, and records bounded shape/finish-reason/validation codes when a provider returns malformed structured output.
 - Provider order, configured models, risk gates, trade cadence, cash, paper-only mode and live-order permissions are unchanged. CI must pass before merge/deploy.
 
+### Stage 7.1 non-destructive secret-history audit — implementation pending CI
+
+- Repository metadata/branch-protection endpoints did not expose a definitive branch-protection or secret-scanning state to the available integration; do not claim either is enabled or disabled.
+- Add a separate Gitleaks workflow that checks out full Git history (`fetch-depth: 0`) and scans all commits reachable from the PR branch. It is non-destructive and does not print secret values.
+- If findings appear, review only redacted rule/file/commit metadata first, determine whether any credential is live, and rotate/revoke exposed credentials before considering any history rewrite.
+- The existing all-refs history-rewrite workflow remains manual and must not be run without separate informed authorization because it force-pushes every branch and tag.
+
 ### Important interpretation
 The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
 
