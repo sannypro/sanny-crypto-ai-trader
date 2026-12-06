@@ -38,9 +38,16 @@ Index("ix_market_events_exchange_timestamp", market_events.c.exchange, market_ev
 
 
 def _build_postgresql_candle_history_statement(*, pair: str, interval: str, limit: int, start_timestamp_ms: int | None = None, end_timestamp_ms: int | None = None):
-    """Build one-pass latest-revision history query for a fixed timeframe."""
-    return (
-        select(market_events)
+    """Build a narrow latest-revision selector, then fetch full candle rows.
+
+    Keeping JSON payload columns out of the DISTINCT ON sort reduces sort width
+    and temporary I/O while preserving the same newest-revision selection.
+    """
+    latest_revisions = (
+        select(
+            market_events.c.event_id,
+            market_events.c.event_timestamp_ms,
+        )
         .where(
             market_events.c.pair == pair.strip().lower(),
             market_events.c.event_type == "candle",
@@ -59,6 +66,12 @@ def _build_postgresql_candle_history_statement(*, pair: str, interval: str, limi
             market_events.c.event_id.desc(),
         )
         .limit(limit)
+        .subquery("latest_candle_revisions")
+    )
+    return (
+        select(market_events)
+        .join(latest_revisions, market_events.c.event_id == latest_revisions.c.event_id)
+        .order_by(latest_revisions.c.event_timestamp_ms.desc())
     )
 
 
