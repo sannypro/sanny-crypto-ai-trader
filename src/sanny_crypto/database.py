@@ -29,12 +29,12 @@ def create_database_engine(database_url: str):
     if connect_args:
         options["connect_args"] = connect_args
     if (url.host or "").endswith(".pooler.supabase.com"):
-        # Supavisor session capacity is shared by Render instances, scheduled
-        # GitHub Actions and other project workers. Keep the per-process pool
-        # Two sessions per process cap rolling-deploy overlap at four sessions.
-        # Let background tasks queue for longer rather than expanding Supavisor usage.
+        # Supavisor's session pool is shared across rolling Render instances and
+        # external workers. One connection per process caps a two-instance rolling
+        # deploy at two app sessions; concurrent tasks queue in SQLAlchemy instead
+        # of opening more server-side sessions and triggering ECHECKOUTTIMEOUT.
         options.update({
-            "pool_size": 2,
+            "pool_size": 1,
             "max_overflow": 0,
             "pool_timeout": 90,
             "pool_use_lifo": True,
