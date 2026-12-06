@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from sanny_crypto.api.bitbank_account import get_bitbank_account_assets
+from sanny_crypto.exchange.bitbank.client import BitbankAPIError
 
 
 class FakePrivateClient:
@@ -51,7 +52,7 @@ async def test_account_endpoint_marks_unsupported_public_pairs_unpriced():
 
     class Public:
         async def get_ticker(self, pair):
-            raise RuntimeError("pair not available")
+            raise BitbankAPIError("pair not available")
 
     request = SimpleNamespace(
         app=SimpleNamespace(
