@@ -62,6 +62,22 @@ def backfill_task_job_name(pair: str, task_date, interval: str) -> str:
     return job_name
 
 
+def parse_backfill_task_job_name(job_name: str) -> tuple[str, date, str] | None:
+    """Recover an exact previously scheduled pair/day/timeframe from its stable key."""
+    match = re.fullmatch(
+        r"candle-bf-([a-z0-9]+(?:-[a-z0-9]+)*)-(\d{8})-(1min|5min|15min)",
+        str(job_name),
+    )
+    if match is None:
+        return None
+    pair_token, date_token, interval = match.groups()
+    try:
+        task_date = datetime.strptime(date_token, "%Y%m%d").date()
+    except ValueError:
+        return None
+    return pair_token.replace("-", "_"), task_date, interval
+
+
 async def run_resumable_backfill_tasks(
     repository,
     bitbank_client,
