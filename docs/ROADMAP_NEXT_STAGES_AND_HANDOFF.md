@@ -496,3 +496,28 @@ This is the latest production handoff and supersedes older operational snapshots
 3. Add bounded per-cycle database work and recovery tests so repeated query timeouts cannot starve the app pool or abort all candidates.
 4. Keep production settings MARKET_DATA_CANDLE_REFRESH_ENABLED=false and PAPER_POSITION_SCHEDULER_AUTOSTART=false unchanged unless the operator explicitly asks to re-enable them.
 5. After any code deployment, verify health, database pool behavior, scheduler/backfill availability, and paper ledger invariants. Keep live trading disabled.
+
+
+## Live execution update — 2026-12-06 12:43 UTC
+
+### Stage 8.12 — paginated historical candle readiness reads: MERGED AND DEPLOYED
+- PR #104 merged to main as commit `33df82358fc1374ba1491fb04ed9f5977843608a`.
+- Added timestamp-bounded, newest-first candle history pages with latest-revision selection and exclusive page cursors. Backtest/readiness history reads now request pages of at most 1,000 rows, release the DB connection between pages, retain the 15-second per-page PostgreSQL timeout, and stop at the requested history floor.
+- Regression coverage includes non-overlapping SQLite pages, PostgreSQL cursor bounds, and paginated readiness loading/timeout behavior. PR CI passed: Ruff, pytest, GitGuardian and Git history security scan.
+- Render deploy `dep-dcalfmbbc2fs73ekpmig` reached `live` at 12:42:22 UTC. New instance `srv-dc992o7lk1mc73e6o2og-nrnbt` completed startup and returned repeated `/api/v1/health` HTTP 200 responses. The previous instance shut down cleanly; no warning/error application logs were seen in the inspected 12:40–12:44 UTC window.
+- Startup preflight still reports `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, `MARKET_DATA_CANDLE_REFRESH_ENABLED=false`, and `PAPER_POSITION_SCHEDULER_AUTOSTART=false`. The authenticated backfill-cycle endpoint returned HTTP 503 because the worker is not initialized under these controls. Do not silently change them.
+
+### Stage 8.13 — production query performance audit: IN PROGRESS
+- Read-only database snapshot: `market_events` estimated 630,608 live rows, 1,714 dead rows, approximately 415 MB total (200 MB heap).
+- The closed-candle partial index `ix_market_events_pair_interval_closed_ts_v2` is present (74 MB). A bounded EXPLAIN (without ANALYZE) for `sky_jpy`/1min selects this index and estimates 84 rows; a bounded source breakdown shows 15,106 stored rows and 15,105 distinct timestamps for that pair/timeframe, so planner cardinality is materially underestimated. This is a planner-statistics/estimation lead, not yet a proven root cause.
+- `pg_stat_statements` shows 195 calls for the current `DISTINCT ON` candle-history query shape, about 8,197.7 ms mean execution time and 1,598,541.8 ms cumulative execution time (stats are cumulative and may include pre-deploy calls). Older batched readiness aggregation also has high observed latency; separate those query IDs from the ORM history-read query before attributing the bottleneck.
+- The candle-history index has 142 scans / 801,523 tuples read / 780,457 heap tuples fetched in the inspected stats snapshot. The table had recent auto-analyze and autovacuum; dead tuples were low relative to live rows.
+- Critical acceptance limitation: Stage 8.12 pagination has not yet been exercised by the production backfill/readiness worker because candle refresh is disabled and the worker is unavailable. Do not claim production latency improvement until a permitted, bounded worker run or an equivalent safe measurement is available.
+- Next: compare bounded page query latency and buffer behavior when safely executable; investigate expression/extended statistics and estimate quality; inspect per-page timings and connection checkout/hold duration. Avoid full-table EXPLAIN ANALYZE, heavy scans, speculative indexes, schema changes, or concurrency increases without measured evidence.
+- Preserve latest-revision ordering, closed-candle filter, timestamp-exclusive cursor semantics, exact 9,600/1,920/640 thresholds, and fail-closed readiness. Do not weaken any strategy/data/risk gate.
+
+### Current production safety snapshot
+- Render service is healthy; `/api/v1/health` returned HTTP 200 on the new instance.
+- `TRADING_MODE=paper`; `LIVE_TRADING_ENABLED=false`.
+- Candle refresh and paper scheduler autostart remain disabled as operator-controlled settings.
+- Paper ledger was last verified at 0 orders, 0 fills and 0 positions in the 12:35 UTC snapshot; this was not re-queried during the 12:43 audit.
