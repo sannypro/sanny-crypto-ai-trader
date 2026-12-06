@@ -17,7 +17,7 @@ class FakeCandleClient:
         self.fail_on = fail_on
         self.calls: list[tuple[str, str]] = []
 
-    async def get_candlesticks(self, pair, interval, date=None):
+    async def get_candlesticks(self, pair, interval, date=None, **kwargs):
         self.calls.append((pair, interval))
         if self.fail_on == (pair, interval):
             raise RuntimeError("temporary provider failure")
@@ -100,13 +100,13 @@ async def test_refresh_prioritizes_configured_pairs_and_bounds_pair_concurrency(
     max_active = 0
     original_get = client.get_candlesticks
 
-    async def tracked_get(pair, interval, date=None):
+    async def tracked_get(pair, interval, date=None, **kwargs):
         nonlocal active, max_active
         active += 1
         max_active = max(max_active, active)
         try:
             await asyncio.sleep(0.01)
-            return await original_get(pair, interval, date)
+            return await original_get(pair, interval, date, **kwargs)
         finally:
             active -= 1
 
