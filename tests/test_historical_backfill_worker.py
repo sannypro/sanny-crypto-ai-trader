@@ -171,3 +171,45 @@ async def test_cycle_lock_skips_duplicate_backfill_triggers():
 
     assert summary["state"] == "already_running"
     assert summary["tasks_attempted"] == 0
+
+
+
+def test_readiness_batch_rotates_across_the_full_universe_without_duplicates():
+    candidates = [SimpleNamespace(pair=f"coin{i}_jpy") for i in range(11)]
+    seen = set()
+
+    for cycle_index in range(4):
+        batch = HistoricalBackfillWorker.select_readiness_batch(
+            candidates,
+            cycle_index=cycle_index,
+            batch_size=3,
+        )
+        pairs = [item.pair for item in batch]
+        assert len(pairs) == 3
+        assert len(set(pairs)) == 3
+        seen.update(pairs)
+
+    assert seen == {f"coin{i}_jpy" for i in range(11)}
+
+
+def test_readiness_batch_is_stable_across_restarts_and_handles_small_universes():
+    candidates = [SimpleNamespace(pair=f"coin{i}_jpy") for i in range(3)]
+    first = HistoricalBackfillWorker.select_readiness_batch(
+        candidates,
+        cycle_index=7,
+        batch_size=4,
+    )
+    second = HistoricalBackfillWorker.select_readiness_batch(
+        candidates,
+        cycle_index=7,
+        batch_size=4,
+    )
+
+    assert [item.pair for item in first] == [item.pair for item in second]
+    assert len(first) == 3
+    with pytest.raises(ValueError, match="at least one"):
+        HistoricalBackfillWorker.select_readiness_batch(
+            candidates,
+            cycle_index=0,
+            batch_size=0,
+        )

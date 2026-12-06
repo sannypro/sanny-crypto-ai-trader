@@ -2,7 +2,7 @@
 
 ## Current trigger
 
-The production backfill trigger is the dedicated public-repository GitHub Actions workflow. Its schedule is offset to minutes 2, 7, 12, 17, 22, 27, 32, 37, 42, 47, 52 and 57 UTC (every five minutes, avoiding the busiest top-of-hour minute):
+The production backfill trigger is the dedicated public-repository GitHub Actions workflow. Its schedule runs every five minutes using the standard GitHub cron expression:
 `.github/workflows/market-data-backfill.yml`
 
 It runs on a five-minute schedule and can also be run manually. The Render setting
@@ -27,7 +27,10 @@ short-lived and has only Actions-read and Contents-read permissions.
 ## Fast acknowledgement and execution
 
 A full 43-pair historical-readiness scan and exchange batch can outlast a webhook HTTP
-timeout. The signed endpoint therefore:
+timeout. Each five-minute cycle now inspects a deterministic rotating window of at most
+four eligible history candidates (with readiness concurrency one), so the 43-pair universe
+is covered over successive cycles without monopolizing the two-connection Supavisor pool.
+The signed endpoint therefore:
 
 1. Verifies the GitHub run and current backfill mode.
 2. Checks whether a local cycle is already active.
@@ -44,7 +47,7 @@ rolling deployment or another worker.
 
 ## Backfill safety
 
-- One cycle processes at most 12 pair/date/timeframe tasks.
+- One cycle inspects at most four rotating history candidates and processes at most 12 pair/date/timeframe tasks.
 - The task queue remains resumable and verifies exact persisted candle timestamps.
 - The universe includes all enabled, normally trading JPY pairs, even where a pair is
   rejected for trading because of turnover or spread.
