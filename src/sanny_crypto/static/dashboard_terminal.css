@@ -236,3 +236,86 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
+
+
+/* Navigation accessibility correction:
+   Preserve all 14 existing dashboard pages and the searchable grouped navigation.
+   The first redesign compressed the full menu into a horizontally scrolling strip,
+   hiding the search, group labels, footer, and mobile menu trigger. */
+@media(min-width:761px){
+  .dashboard-layout{
+    display:grid!important;
+    grid-template-columns:270px minmax(0,1fr)!important;
+    align-items:start;gap:18px!important;
+  }
+  .dashboard-sidebar{
+    position:sticky!important;top:12px!important;z-index:30;
+    display:block!important;width:auto!important;height:calc(100vh - 24px)!important;
+    max-height:calc(100vh - 24px)!important;overflow-y:auto!important;overflow-x:hidden!important;
+    margin:0!important;padding:16px!important;
+    border:1px solid rgba(76,101,135,.64)!important;border-radius:18px!important;
+    background:linear-gradient(180deg,rgba(12,22,38,.98),rgba(8,15,27,.98))!important;
+    box-shadow:0 18px 45px rgba(0,0,0,.28)!important;
+    backdrop-filter:blur(18px);scrollbar-width:thin;
+  }
+  .sidebar-brand{display:flex!important;align-items:center!important;gap:10px!important;margin-bottom:13px!important}
+  .sidebar-mode{display:block!important;margin:0 0 14px!important;padding:8px 10px!important}
+  .menu-search-wrap{display:block!important;margin:0 0 16px!important}
+  .menu-search-label{display:block!important}
+  .menu-search-box{display:flex!important}
+  .menu-search-foot{display:flex!important}
+  .menu-group{
+    display:block!important;flex:initial!important;gap:0!important;
+    margin:0 0 12px!important;padding:0!important;border:0!important;
+  }
+  .menu-group-title{display:flex!important;width:100%!important;margin:0 0 5px!important}
+  .menu-group-items{display:grid!important;align-items:stretch!important;gap:3px!important;overflow:hidden!important}
+  .menu-link{
+    display:flex!important;flex:initial!important;width:100%!important;
+    min-height:44px!important;margin:0!important;padding:7px 9px!important;
+    border:1px solid transparent!important;border-radius:10px!important;
+    background:transparent!important;
+  }
+  .menu-icon{width:29px!important;height:29px!important;flex:0 0 29px}
+  .menu-copy{display:block!important;min-width:0!important}
+  .menu-copy b{display:block!important;font-size:10px!important}
+  .menu-copy small{display:block!important;font-size:9px!important}
+  .menu-item-arrow{display:block!important}
+  .sidebar-footer{display:block!important;margin-top:14px!important;padding:12px 9px 3px!important;border-top:1px solid var(--line2)}
+  .dashboard-mobile-bar{display:none!important}
+}
+@media(max-width:760px){
+  .dashboard-layout{display:block!important;margin-top:7px!important}
+  .dashboard-mobile-bar{
+    position:sticky!important;top:7px!important;z-index:65!important;
+    display:flex!important;align-items:center!important;gap:10px!important;
+    margin:8px 0 9px!important;padding:5px!important;
+    border:1px solid rgba(71,93,122,.65)!important;border-radius:15px!important;
+    background:rgba(8,15,27,.94)!important;backdrop-filter:blur(16px);
+  }
+  .dashboard-mobile-toggle{display:flex!important;width:100%;align-items:center!important}
+  .dashboard-sidebar{
+    position:fixed!important;top:66px!important;left:10px!important;right:10px!important;
+    bottom:12px!important;z-index:90!important;display:none!important;
+    width:auto!important;height:auto!important;max-height:none!important;
+    overflow-y:auto!important;overflow-x:hidden!important;transform:none!important;
+    visibility:visible!important;margin:0!important;padding:15px 13px 18px!important;
+    border:1px solid rgba(76,101,135,.7)!important;border-radius:17px!important;
+    background:#0b1423!important;box-shadow:0 28px 90px rgba(0,0,0,.65)!important;
+  }
+  .dashboard-layout.menu-open .dashboard-sidebar{display:block!important}
+  .sidebar-brand{display:flex!important}
+  .sidebar-mode{display:block!important}
+  .menu-search-wrap{display:block!important}
+  .menu-search-label,.menu-search-box,.menu-search-foot{display:flex!important}
+  .menu-group{display:block!important;margin:0 0 12px!important;padding:0!important;border:0!important}
+  .menu-group-title{display:flex!important}
+  .menu-group-items{display:grid!important;gap:3px!important;overflow:hidden!important}
+  .menu-link{display:flex!important;width:100%!important;min-height:44px!important}
+  .menu-copy{display:block!important}
+  .menu-copy b,.menu-copy small{display:block!important}
+  .menu-item-arrow{display:block!important}
+  .sidebar-footer{display:block!important}
+  .sidebar-close{display:grid!important}
+  .dashboard-sidebar-backdrop[hidden]{display:none!important}
+}
