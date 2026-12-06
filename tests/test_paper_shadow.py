@@ -380,4 +380,4 @@ async def test_shadow_tracker_processes_pending_pairs_in_fair_bounded_batches():
 
     assert await tracker.process_pending(now_ms=NOW + 60_000) == 0
     second_batch = [call[0] for call in market.calls[4:]]
-    assert second_batch == ["sol_jpy", "xrp_jpy"]
+    assert second_batch == ["sol_jpy", "xrp_jpy", "ada_jpy", "btc_jpy"]
