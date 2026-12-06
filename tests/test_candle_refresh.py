@@ -165,6 +165,7 @@ async def test_refresh_worker_forwards_priority_and_concurrency_settings(monkeyp
 
     assert captured["priority_pairs"] == ["eth_jpy", "btc_jpy"]
     assert captured["pair_concurrency"] == 3
+    assert captured["intervals"] == ("1min",)
 
 
 @pytest.mark.asyncio
@@ -202,4 +203,39 @@ async def test_refresh_rejects_empty_pairs_and_too_short_lookback():
             ["btc_jpy"],
             lookback_seconds=3599,
             request_spacing_seconds=0,
+        )
+
+
+@pytest.mark.asyncio
+async def test_refresh_can_fetch_only_selected_intervals():
+    now_ms = 1_800_000_000_000
+    client = FakeCandleClient(now_ms)
+    processor = FakeCandleProcessor()
+
+    result = await refresh_recent_candles(
+        client,
+        processor,
+        ["btc_jpy", "eth_jpy"],
+        intervals=("1min",),
+        request_spacing_seconds=0,
+        now_ms=now_ms,
+    )
+
+    assert result["requests"] == 2
+    assert [interval for _, interval in client.calls] == ["1min", "1min"]
+    assert result["failures"] == 0
+
+
+@pytest.mark.asyncio
+async def test_refresh_rejects_empty_or_unsupported_interval_selection():
+    client = FakeCandleClient(1_800_000_000_000)
+    processor = FakeCandleProcessor()
+
+    with pytest.raises(ValueError, match="supported intervals"):
+        await refresh_recent_candles(
+            client, processor, ["btc_jpy"], intervals=(), request_spacing_seconds=0
+        )
+    with pytest.raises(ValueError, match="supported intervals"):
+        await refresh_recent_candles(
+            client, processor, ["btc_jpy"], intervals=("2min",), request_spacing_seconds=0
         )
