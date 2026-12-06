@@ -363,3 +363,146 @@ def test_parse_backfill_task_job_name_recovers_old_pair_and_date():
     ) == ("bat_jpy", date(2026, 11, 26), "5min")
     assert parse_backfill_task_job_name("candle-bf-bat-jpy-20260230-5min") is None
     assert parse_backfill_task_job_name("unrelated-job") is None
+
+
+@pytest.mark.asyncio
+async def test_backfill_coverage_counts_are_chunked_and_only_checked_for_completed_tasks():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    client = FlakyBitbankClient()
+    today = date(2026, 12, 4)
+    pairs = [
+        "ada_jpy", "avax_jpy", "btc_jpy", "doge_jpy",
+        "eth_jpy", "link_jpy", "xrp_jpy",
+    ]
+    tasks = [(pair, today - timedelta(days=1), "1min") for pair in pairs]
+    coverage_calls = []
+
+    class CoverageRepository:
+        async def count_candle_events_by_utc_day(
+            self, *, pairs, start_timestamp_ms, end_timestamp_ms
+        ):
+            coverage_calls.append((list(pairs), start_timestamp_ms, end_timestamp_ms))
+            day_bucket = (today - timedelta(days=1) - date(1970, 1, 1)).days
+            return {(pair, "1min", day_bucket): 1 for pair in pairs}
+
+        async def get_persisted_candle_timestamps(self, **kwargs):
+            raise AssertionError("exact timestamp check is unnecessary for completed tasks")
+
+    processor = FakeMarketDataProcessor()
+    processor.repository = CoverageRepository()
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        for task in tasks:
+            name = backfill_task_job_name(*task)
+            assert await repository.claim_scheduler_job(
+                job_name=name, now_ms=NOW, interval_ms=15 * 60 * 1000
+            )
+            await repository.complete_scheduler_job(
+                job_name=name, now_ms=NOW + 1, success=True, state="completed"
+            )
+
+        result = await run_resumable_backfill_tasks(
+            repository, client, processor, tasks, now_ms=NOW + 2, max_tasks=3
+        )
+
+        assert [call[0] for call in coverage_calls] == [
+            ["ada_jpy", "avax_jpy", "btc_jpy"],
+            ["doge_jpy", "eth_jpy", "link_jpy"],
+            ["xrp_jpy"],
+        ]
+        assert result["tasks_skipped_completed"] == 7
+        assert result["tasks_attempted"] == 0
+        assert client.calls == []
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_backfill_does_not_run_daily_coverage_aggregate_for_never_attempted_tasks():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    client = FlakyBitbankClient()
+    task_date = date(2026, 12, 3)
+    task = ("btc_jpy", task_date, "1min")
+    coverage_calls = []
+
+    class CoverageRepository:
+        async def count_candle_events_by_utc_day(self, **kwargs):
+            coverage_calls.append(kwargs)
+            return {}
+
+        async def get_persisted_candle_timestamps(self, **kwargs):
+            return set(kwargs["timestamps_ms"])
+
+    processor = FakeMarketDataProcessor()
+    processor.repository = CoverageRepository()
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        result = await run_resumable_backfill_tasks(
+            repository, client, processor, [task], now_ms=NOW + 1, max_tasks=1
+        )
+        assert coverage_calls == []
+        assert result["tasks_attempted"] == 1
+        assert result["tasks_completed"] == 1
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_backfill_coverage_batch_timeout_falls_back_to_exact_timestamp_verification():
+    from sqlalchemy.exc import OperationalError
+
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    client = FlakyBitbankClient()
+    processor = FakeMarketDataProcessor()
+    task_date = date(2026, 12, 3)
+    task = ("btc_jpy", task_date, "1min")
+    name = backfill_task_job_name(*task)
+
+    class CoverageRepository:
+        async def count_candle_events_by_utc_day(self, **kwargs):
+            raise OperationalError(
+                "coverage aggregate",
+                {},
+                RuntimeError("canceling statement due to statement timeout"),
+            )
+
+        async def get_persisted_candle_timestamps(self, *, timestamps_ms, **kwargs):
+            return set(timestamps_ms)
+
+    processor.repository = CoverageRepository()
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        assert await repository.claim_scheduler_job(
+            job_name=name, now_ms=NOW, interval_ms=15 * 60 * 1000
+        )
+        await repository.complete_scheduler_job(
+            job_name=name, now_ms=NOW + 1, success=True, state="completed"
+        )
+
+        result = await run_resumable_backfill_tasks(
+            repository, client, processor, [task], now_ms=NOW + 15 * 60 * 1000 + 2, max_tasks=1
+        )
+
+        assert result["tasks_attempted"] == 1
+        assert result["tasks_completed"] == 1
+        assert result["tasks_partial"] == 0
+        assert len(client.calls) == 1
+        status = await repository.get_scheduler_job_status(job_name=name)
+        assert status["last_state"] == "completed"
+    finally:
+        await repository.close()
