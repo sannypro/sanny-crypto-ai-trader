@@ -55,7 +55,7 @@ def test_toasts_cover_auth_refresh_and_paper_cycle_without_live_orders():
         'showToast(state==="filled"?"Paper trade filled"',
         'showToast("Paper cycle could not finish"',
         "if(showNotice)showToast(",
-        'addEventListener("click",()=>refreshDashboard(true))',
+        '$("refreshBtn").addEventListener("click",()=>refreshDashboard(true))',
         'request("scheduler/run-now"',
     ):
         assert marker in dashboard
