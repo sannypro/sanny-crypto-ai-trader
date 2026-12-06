@@ -279,3 +279,46 @@ When the user starts a new chat and says **"Crypto project continue"**, **"Next 
 7. Keep trading paper-only and all risk/data-quality gates intact.
 
 **Safe operating rule:** Never enable live trading, place real orders, or enable withdrawals. Any future live-trading proposal requires a separate, explicit user decision and independent safety review.
+
+
+## Execution update — 2026-12-06 05:44 UTC
+
+This section supersedes earlier snapshot statements above where newer live evidence is available.
+
+### Completed since the original 2026-12-05 audit
+- Dashboard polish PR #57 merged to `main` as `6e20cccbefc841c96b3fffe5adb0b6310e2d5b33`. Post-merge CI passed (Ruff + pytest), and Render deployment `dep-dcaf3b49v7es73fo6d20` is Live. Dashboard category navigation, copy, accessibility, Tailwind initialization, and UI regression coverage are complete.
+- Render service health check is now configured to `/api/v1/health`; the service configuration was re-read on 2026-12-06 and confirms this path.
+- Stage 8.1 scheduled-tick shutdown handling is present in `paper/scheduler.py`: the scheduled tick is tracked as a child task, cancellation persists an interrupted state, and the shared lease is released. Production acceptance is still open (see below).
+- Stage 8.4 CPU-heavy strategy and walk-forward evaluation is isolated from the event loop in the current mainline code.
+- Stage 9.3 stale-only historical backfill filtering is present in the deployed worker; it prevents freshness-only blockers from consuming old-history backfill task budget. Full 43-pair fairness acceptance remains open.
+- Stage 9.4 Market Data Health panel and Stage 9.5 recent-candle refresh improvements are in the deployed dashboard/worker code. The recent refresh now prioritizes freshness and operates with a four-hour window and pair concurrency two; do not loosen the freshness gate.
+- Stage 10.2 safe provider diagnostics are present in mainline; provider order and safety gates remain unchanged.
+
+### Latest production evidence — 2026-12-06 05:44 UTC
+- Render service `srv-dc992o7lk1mc73e6o2og` is Live on the Free plan, auto-deploys from `main`, uses one Virginia instance, and has healthCheckPath `/api/v1/health`. Free-plan sleeping remains a continuity limitation; do not promise guaranteed 24/7 monitoring.
+- A bounded 8-day candle query still finds 43 pairs with records, but only 19/43 meet the minimum history-count thresholds (9,600 1m / 1,920 5m / 640 15m). The remaining 24 are history-short. In the sampled rows, latest 1m bars were about 167 seconds old, while 5m bars were about 347–947 seconds old and 15m bars about 1,547 seconds old. Treat this as partial coverage, not full-universe readiness.
+- `autonomous-paper-entry` was observed in `running` state from 05:34:42 UTC, with last completion/success at 04:47:28 UTC and latest decision audit at 04:34:37 UTC. The shared paper-position-manager lease continued renewing (through 05:44:55 UTC at the latest check), so the worker appears active rather than abandoned. Recheck after the cycle/lease; do not manually edit scheduler rows or leases.
+- At the same snapshot, the paper ledger had 0 orders, 0 fills, and 0 open positions. Shadow tracking had 98 records, 0 fully resolved. Do not claim paper profitability or completed end-to-end execution proof.
+- The queried Render warning/error log window 05:20–05:43 UTC returned no entries. This is a short observation only, not proof that pool saturation is permanently resolved.
+- Supabase advisor returned no warning-level security/performance/health issues in the latest check.
+
+### Current Stage status and blockers
+- **Stage 7.1 — Security/release integrity: OPEN.** GitGuardian's PR check on the current Stage 10 branch reported no secrets in the four commits it scanned. This is not a full reachable-history clearance. The scheduled/full-history secret audit still needs a successful full-history run verified. The repository's `main` branch is not protected and required checks are not enforced; the connected GitHub integration cannot change administration-level protection settings. Configure a branch ruleset/branch protection in GitHub repository Settings, requiring CI and secret checks before merge. Native secret-scanning state is not confirmed. Bitbank key permission mode (Read Only / `参照`, with no trade/withdraw scopes) has not been independently verified. Do not run the destructive all-refs history rewrite without a separate informed authorization.
+- **Stage 7.2 — Dashboard bootstrap token: COMPLETE.** Do not reset production credentials or reopen first-time setup.
+- **Stage 8.1 — Scheduler restart acceptance: CODE COMPLETE, PRODUCTION ACCEPTANCE OPEN.** The current scheduled run is long-lived but has a renewing lease. Verify that it eventually finalizes an audit/state and that a subsequent process restart does not leave an orphaned `running` row.
+- **Stage 8.2 — DB pool/load: OBSERVATION OPEN.** The short latest log window is clean; continue observing normal dashboard + refresh + scheduler load. Do not increase DB concurrency without measured evidence.
+- **Stage 8.3 — Health endpoints/Render health check: COMPLETE.** Render now points to `/api/v1/health`; DB-aware `/api/v1/ready` remains separate.
+- **Stage 9 — Market-data readiness: IMPLEMENTATION MOSTLY COMPLETE, DATA ACCEPTANCE OPEN.** Per-pair readiness codes and the manual dashboard matrix are deployed. 24/43 pairs remain short of full history in the latest bounded snapshot. Only pairs passing the full per-timeframe history, gap, closed-bar, overlap, and freshness checks may enter strategy evaluation.
+- **Stage 10 — Bitbank account: IN PROGRESS.** The backend read-only private endpoint exists. PR #58 adds a separate real-account dashboard panel, authenticated manual refresh, stale/error states, best-effort public JPY marks, and monotonic unique private API nonces under concurrency. CI is pending for the latest PR head `71ed0be623a77eb6e2fc326eb2f68d2eb43303c7`. After merge/deploy, a successful authenticated production smoke test still requires the user's dashboard login and valid Bitbank credentials stored only in Render. Confirm Read Only permission in Bitbank settings; never paste credentials into chat.
+- **Stage 11 — Decision intelligence dashboard: BASE UI COMPLETE.** Five categories and decision/research explanations are deployed. The Stage 10 real-account panel is tracked separately and must not be mixed into paper metrics.
+- **Stage 12 — End-to-end paper proof: OPEN.** No real paper orders/fills/positions exist yet. Accumulate genuine eligible cycles and validate order/fill/exit/fee/ledger reconciliation; never force trades or insert synthetic ledger rows.
+- **Stage 13 — Strategy research: OPEN.** Resolve shadow horizons as their target times pass (98 pending at the latest snapshot), report out-of-sample and paper-forward evidence separately, and do not promote strategies on tiny samples.
+- **Stage 14 — Operations/capacity: OPEN.** Retention/partitioning, actionable alerts, verified backup restore, rollback drill, and honest uptime/capacity limits remain to be demonstrated.
+
+### Next execution order
+1. Finish PR #58 CI; fix any test/lint failures, merge only after all checks pass, then verify Render deployment and the authenticated read-only account path.
+2. Recheck the current scheduler run, lease renewal, decision audit, and post-restart recovery; collect a longer DB pool observation window.
+3. Continue 43-pair backfill fairness and per-pair history readiness until the full matrix is explicitly measured. Never bypass freshness/history blockers.
+4. Complete Stage 7.1 only through non-destructive scans, documented credential rotation if indicated, and user-configured branch protection/Bitbank permission verification. Do not rewrite history without explicit authorization.
+5. Begin Stage 12 genuine paper lifecycle proof; then Stage 13 research and Stage 14 operations.
+
