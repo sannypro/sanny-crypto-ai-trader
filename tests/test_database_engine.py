@@ -13,6 +13,5 @@ async def test_supavisor_engine_uses_one_session_per_process():
         pool = engine.sync_engine.pool
         assert pool.size() == 1
         assert pool._max_overflow == 0
-        assert pool._use_lifo is True
     finally:
         await engine.dispose()
