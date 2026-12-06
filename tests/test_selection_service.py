@@ -1,6 +1,10 @@
+import asyncio
+import time
+from decimal import Decimal
+from types import SimpleNamespace
+
 import pytest
 
-from decimal import Decimal
 from sanny_crypto.exchange.bitbank.catalog import BitbankPairInfo
 from sanny_crypto.selection.service import WalkForwardSelectionService
 
@@ -30,6 +34,48 @@ class FakeWalkForwardEngine:
             candidates, generated_at_ms=generated_at_ms,
             total_scanner_eligible_pairs=total_scanner_eligible_pairs,
         )
+
+
+
+@pytest.mark.asyncio
+async def test_cpu_bound_walk_forward_evaluation_does_not_block_event_loop(monkeypatch):
+    from sanny_crypto.selection.coverage import SelectionDataReadiness
+
+    monkeypatch.setattr(
+        SelectionDataReadiness,
+        "evaluate",
+        lambda self, pair, frames, *, now_ms: SimpleNamespace(
+            eligible_for_walk_forward=True,
+            blocking_reasons=[],
+        ),
+    )
+
+    class SlowEngine(FakeWalkForwardEngine):
+        def evaluate_pair(self, pair, frames, **kwargs):
+            time.sleep(0.08)
+            return super().evaluate_pair(pair, frames, **kwargs)
+
+    service = WalkForwardSelectionService(
+        FakeHistory(), SlowEngine(),
+        fallback_taker_fee_bps_per_side=Decimal("12"),
+        slippage_bps_per_side=Decimal("5"),
+        spread_cost_buffer_bps=Decimal("10"),
+        initial_capital_jpy=Decimal("100000"),
+    )
+    marker = asyncio.Event()
+
+    async def event_loop_marker():
+        await asyncio.sleep(0.01)
+        marker.set()
+
+    marker_task = asyncio.create_task(event_loop_marker())
+    await service.select(
+        ["btc_jpy"], pair_metadata={},
+        total_scanner_eligible_pairs=1,
+    )
+    assert marker.is_set()
+    await marker_task
+
 
 
 @pytest.mark.asyncio
