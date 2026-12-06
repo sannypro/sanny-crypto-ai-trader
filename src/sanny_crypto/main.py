@@ -416,8 +416,9 @@ async def lifespan(application: FastAPI):
                 await candle_refresh_task
             except asyncio.CancelledError:
                 pass
+        scheduler_stop_event.set()
+        await application.state.paper_position_scheduler.shutdown()
         if scheduler_task is not None:
-            scheduler_stop_event.set()
             await scheduler_task
         if stream_task is not None:
             stream_task.cancel()

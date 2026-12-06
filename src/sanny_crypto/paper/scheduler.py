@@ -57,6 +57,7 @@ class PaperPositionScheduler:
         self._pass_active = False
         self._shadow_task: asyncio.Task | None = None
         self._manual_entry_task: asyncio.Task | None = None
+        self._shutting_down = False
         # A process-local lock is required in addition to the shared DB lease:
         # multiple tasks in this worker share owner_id, so the DB lease alone
         # cannot distinguish overlapping passes from the same process.
@@ -247,14 +248,38 @@ class PaperPositionScheduler:
         coordinates tasks that share this scheduler's owner_id, preventing one
         task from releasing a lease while another task is still using it.
         """
+        if self._shutting_down:
+            return False
         async with self._pass_lock:
+            # A loop/manual task may have been waiting behind a manual run when
+            # shutdown began. Re-check after acquiring the lock so it cannot
+            # start fresh work during process teardown.
+            if self._shutting_down:
+                return False
             return await self._run_once_with_lease(
                 now_ms=now_ms,
                 force_auto_entry=force_auto_entry,
             )
 
+    async def shutdown(self) -> None:
+        """Stop accepting work and drain/cancel the detached manual paper-entry task."""
+        self._shutting_down = True
+        manual_task = self._manual_entry_task
+        if manual_task is not None:
+            if not manual_task.done():
+                manual_task.cancel()
+            await asyncio.gather(manual_task, return_exceptions=True)
+            if self._manual_entry_task is manual_task:
+                self._manual_entry_task = None
+
+        if self._shadow_task is not None and not self._shadow_task.done():
+            self._shadow_task.cancel()
+            await asyncio.gather(self._shadow_task, return_exceptions=True)
+
     async def run_auto_entry_now(self) -> dict:
         """Start an immediate paper cycle in the background and return without waiting for AI."""
+        if self._shutting_down:
+            raise RuntimeError("Paper scheduler is shutting down; manual entry is unavailable.")
         if not self.enabled or self.paper_auto_entry_service is None:
             raise RuntimeError("Autonomous paper entry is not enabled.")
         if self._manual_entry_task is not None and not self._manual_entry_task.done():
