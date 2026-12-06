@@ -393,6 +393,64 @@ async def test_invalid_primary_structured_output_falls_back_to_flash_lite():
     assert all(client.aio.closed and client.closed for client in clients)
 
 
+
+class _DetailedQuotaError(RuntimeError):
+    code = 429
+    details = {
+        "error": {
+            "message": "private provider message: quota exhausted",
+            "details": [
+                {
+                    "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                    "violations": [{
+                        "quotaMetric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+                        "quotaId": "GenerateRequestsPerDayPerModel-FreeTier",
+                        "quotaValue": "20",
+                        "quotaDimensions": {"model": "gemini-3.8-flash", "location": "global"},
+                    }],
+                },
+                {
+                    "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                    "retryDelay": "12.5s",
+                },
+            ],
+        }
+    }
+
+
+class _DetailedQuotaModels:
+    async def generate_content(self, *, model, contents, config):
+        raise _DetailedQuotaError("private provider message must not be retained")
+
+
+@pytest.mark.asyncio
+async def test_gemini_error_exposes_safe_quota_and_retry_metadata_only():
+    client = _FakePrimaryClient()
+    client.aio.models = _DetailedQuotaModels()
+    interpreter = GeminiMarketInterpreter(
+        SecretStr("not-a-real-key"),
+        model="gemini-3.8-flash",
+        fallback_model=None,
+        client_factory=lambda key: client,
+    )
+
+    with pytest.raises(GeminiInterpretationError) as caught:
+        await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    diagnostics = caught.value.provider_diagnostics
+    assert diagnostics == {
+        "failure_category": "daily_quota_exhausted",
+        "quota_id": "GenerateRequestsPerDayPerModel-FreeTier",
+        "quota_metric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+        "quota_value": 20,
+        "quota_model": "gemini-3.8-flash",
+        "quota_location": "global",
+        "retry_delay_seconds": 12.5,
+    }
+    assert "private provider message" not in repr(diagnostics)
+    assert "private provider message" not in str(caught.value)
+
+
 @pytest.mark.asyncio
 async def test_primary_client_uses_bounded_timeout_and_disables_nested_sdk_retries(monkeypatch):
     from google import genai
