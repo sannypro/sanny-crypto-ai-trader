@@ -453,3 +453,10 @@ This update supersedes the earlier Stage 8.2/8.3 operational snapshots above whe
 4. Supabase Cron job 1 is active again. Verify at least two more scheduled cycles complete without deployment interruption and that persisted task rows return to zero running/failed after stale recovery.
 5. Continue measuring the full 43-pair refresh cycle and keep an eye on Bitbank API failures and QueuePool timeouts.
 6. Keep all trading gates unchanged. No live orders, synthetic fills, or forced paper trades are authorized by these infrastructure improvements.
+
+
+### Follow-up observation — 2026-12-06 10:31 UTC
+- The 10:30 UTC Supabase Cron run also recorded `net.http_post` success and Render accepted a second authenticated `trigger_source=supabase-cron` cycle (`max_tasks=12`). This confirms repeated scheduled delivery, not just a one-off request.
+- The 10:25 cycle's interrupted task remains `running` pending stale-timeout reclaim; the 10:30 cycle has one task currently running. Latest task summary: 733 completed, 2 running, 0 failed. No manual task/lease edits were made.
+- The first 1m refresh at pair concurrency 2 completed in 121.5 seconds versus 253.5 seconds at concurrency 1, with zero REST failures. The subsequent 5m/15m phase was still progressing at the latest observation; its final duration remains to be measured.
+- Since the 10:26 deployment, the inspected Render warning/error log window remains empty.
