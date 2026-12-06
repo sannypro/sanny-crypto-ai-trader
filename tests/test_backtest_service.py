@@ -113,3 +113,36 @@ async def test_backtest_service_rejects_lookback_above_supported_history():
     service = BacktestService(FakeCandleRepository([]), ShortTermBacktestEngine())
     with pytest.raises(ValueError, match="12000"):
         await service.load_frames("btc_jpy", limit=12001)
+
+
+
+@pytest.mark.asyncio
+async def test_backtest_service_accepts_exact_per_interval_history_limits():
+    repository = FakeCandleRepository([])
+    service = BacktestService(repository, ShortTermBacktestEngine())
+
+    await service.load_frames(
+        "btc_jpy",
+        limit=12000,
+        interval_limits={"1min": 9600, "5min": 1920, "15min": 640},
+        log_progress=True,
+        now_ms=10_000_000,
+    )
+
+    assert repository.requested_limits == [
+        ("1min", 9600),
+        ("5min", 1920),
+        ("15min", 640),
+    ]
+    assert repository.max_active_reads == 1
+
+
+@pytest.mark.asyncio
+async def test_backtest_service_rejects_invalid_per_interval_history_limits():
+    service = BacktestService(FakeCandleRepository([]), ShortTermBacktestEngine())
+    with pytest.raises(ValueError, match="Per-interval"):
+        await service.load_frames(
+            "btc_jpy",
+            limit=12000,
+            interval_limits={"1min": 12001},
+        )

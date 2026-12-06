@@ -11,7 +11,11 @@ from sanny_crypto.paper.runner import (
     parse_backfill_task_job_name,
     run_resumable_backfill_tasks,
 )
-from sanny_crypto.selection.coverage import SelectionDataReadiness, requires_historical_backfill
+from sanny_crypto.selection.coverage import (
+    REQUIRED_COUNTS,
+    SelectionDataReadiness,
+    requires_historical_backfill,
+)
 
 LOGGER = logging.getLogger("uvicorn.error")
 
@@ -133,7 +137,7 @@ class HistoricalBackfillWorker:
             for index, candidate in enumerate(eligible)
         }
         # The full 43-pair scan previously issued up to 129 sequential history
-        # reads in one cycle and could starve the two-connection Supavisor pool.
+        # reads in one cycle and could monopolize the app's single Supavisor session.
         # Inspect a rotating four-pair window per five-minute cycle instead. The
         # deterministic time bucket and stable pair ordering keep rotation fair
         # across process restarts even when scanner ranks change between cycles.
@@ -166,6 +170,8 @@ class HistoricalBackfillWorker:
                     candidate.pair,
                     limit=settings.paper_auto_entry_candle_limit,
                     now_ms=checked_at_ms,
+                    interval_limits=REQUIRED_COUNTS,
+                    log_progress=True,
                 )
                 readiness = SelectionDataReadiness().evaluate(
                     candidate.pair, frames, now_ms=checked_at_ms

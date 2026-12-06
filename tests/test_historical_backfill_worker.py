@@ -60,8 +60,12 @@ async def test_backfill_worker_includes_active_pairs_even_when_not_trade_eligibl
             return SimpleNamespace(candidates=candidates, eligible_count=2, universe_count=len(pairs))
 
     class Backtest:
-        async def load_frames(self, pair, *, limit, now_ms):
+        async def load_frames(
+            self, pair, *, limit, now_ms, interval_limits=None, log_progress=False
+        ):
             assert limit == 12000
+            assert interval_limits == {"1min": 9600, "5min": 1920, "15min": 640}
+            assert log_progress is True
             return {}
 
     now_ms_expected = now_ms
