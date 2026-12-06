@@ -907,9 +907,21 @@ function showToast(title,message="",type="success",duration=4200){
     toast.classList.add("leaving");
     window.setTimeout(()=>toast.remove(),240);
   };
-  const timerId=window.setTimeout(remove,duration);
+  let remaining=duration;
+  let startedAt=Date.now();
+  let timerId=window.setTimeout(remove,remaining);
+  toast.addEventListener("mouseenter",()=>{
+    window.clearTimeout(timerId);
+    remaining=Math.max(0,remaining-(Date.now()-startedAt));
+    progress.style.animationPlayState="paused";
+  });
+  toast.addEventListener("mouseleave",()=>{
+    if(!toast.isConnected)return;
+    startedAt=Date.now();
+    progress.style.animationPlayState="running";
+    timerId=window.setTimeout(remove,remaining);
+  });
   close.addEventListener("click",()=>{window.clearTimeout(timerId);remove()},{once:true});
-  toast.addEventListener("mouseenter",()=>{window.clearTimeout(timerId);progress.style.animationPlayState="paused"},{once:true});
   return toast;
 }
 
@@ -1690,6 +1702,7 @@ async function refreshDashboard(showNotice=false){
   }
 }
 async function connect(){
+  const creatingPassword=passwordSetupRequired;
   const password=$("dashboardPassword").value;
   const setupToken=$("dashboardSetupToken").value.trim();
   if(!password){setText("authState","Enter your dashboard password.");return}
@@ -1705,7 +1718,7 @@ async function connect(){
     $("dashboardPassword").value="";
     if(passwordSetupRequired){passwordSetupRequired=false;$("dashboardSetupToken").value="";}
     connected=true;setAuthUI(true);setConnection("Authenticated","good");
-    showToast(passwordSetupRequired?"Password created":"Welcome back","Your secure paper-trading dashboard is connected.","success");
+    showToast(creatingPassword?"Password created":"Welcome back","Your secure paper-trading dashboard is connected.","success");
     await refreshDashboard();
     if(timer)clearInterval(timer);
     timer=setInterval(refreshDashboard,30000);
