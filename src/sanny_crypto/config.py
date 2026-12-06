@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     market_data_backfill_readiness_concurrency: int = Field(default=1, ge=1, le=4)
     market_data_api_readiness_concurrency: int = Field(default=1, ge=1, le=4)
     backfill_admin_token: SecretStr | None = None
+    backfill_github_actions_mode: bool = False
     paper_dashboard_token: SecretStr | None = None
     paper_dashboard_setup_token: SecretStr | None = None
     news_feeds: str = (
