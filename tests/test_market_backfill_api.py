@@ -157,3 +157,53 @@ def test_scheduled_backfill_cycle_uses_timestamped_hmac_without_sending_secret()
             },
         }
         assert worker.calls == 1
+
+
+class SlowHistoricalBackfillWorker:
+    max_tasks_per_cycle = 12
+
+    def __init__(self):
+        self.calls = 0
+
+    async def run_cycle(self):
+        self.calls += 1
+        await asyncio.sleep(0.2)
+        return {
+            "tasks_attempted": 12,
+            "tasks_completed": 12,
+            "tasks_failed": 0,
+            "tasks_deferred": 0,
+        }
+
+
+def test_signed_backfill_webhook_acknowledges_immediately_and_deduplicates_active_cycle():
+    with TestClient(app) as client:
+        worker = SlowHistoricalBackfillWorker()
+        client.app.state.market_data_backfill_worker = worker
+        token = "d" * 64
+        client.app.state.settings = Settings(backfill_admin_token=SecretStr(token))
+        url = "/api/v1/market-data/backfill/cycle"
+        body = b'{"source": "supabase-cron"}'
+        timestamp = str(int(time.time()))
+        headers = {
+            "Content-Type": "application/json",
+            "X-Backfill-Timestamp": timestamp,
+            "X-Backfill-Signature": make_signature(token, timestamp, body),
+        }
+
+        first = client.post(url, content=body, headers=headers)
+        assert first.status_code == 202
+        assert first.json()["status"] == "accepted"
+        assert first.json()["max_tasks_per_cycle"] == 12
+
+        second = client.post(url, content=body, headers=headers)
+        assert second.status_code == 202
+        assert second.json()["status"] == "already_running"
+        assert second.json()["run_id"] == first.json()["run_id"]
+
+        time.sleep(0.3)
+        assert worker.calls == 1
+        status = client.app.state.market_data_backfill_cycle_status
+        assert status["status"] == "completed"
+        assert status["run_id"] == first.json()["run_id"]
+        assert status["summary"]["tasks_completed"] == 12
