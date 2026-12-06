@@ -327,7 +327,10 @@ async def test_postgres_candle_history_uses_single_ordered_distinct_on_query():
     )
 
     assert rows == []
-    compiled = str(engine.connection.statement.compile(dialect=postgresql.dialect()))
+    compiled = str(engine.connection.statement.compile(
+        dialect=postgresql.dialect(),
+        compile_kwargs={"literal_binds": True},
+    ))
     assert "SELECT DISTINCT ON (market_events.event_timestamp_ms)" in compiled
     assert "ORDER BY market_events.event_timestamp_ms DESC" in compiled
     assert "market_events.received_at_ms DESC" in compiled
