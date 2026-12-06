@@ -205,8 +205,9 @@ class SQLAlchemyMarketEventRepository:
         if self.engine.dialect.name == "postgresql" and interval is not None:
             # PostgreSQL can use DISTINCT ON to keep the newest revision per candle.
             # With a fixed interval, event_timestamp_ms uniquely identifies the candle.
-            # The existing (pair, event_type, event_timestamp_ms, received_at_ms) index
-            # can satisfy this ordering without the full WindowAgg + Sort plan.
+            # The companion interval expression index (tracked in the migration below)
+            # aligns the timeframe filter with this ordering and avoids scanning every
+            # candle event for the pair before deduplicating revisions.
             latest_revisions = (
                 select(market_events.c.event_id)
                 .where(*filters)
