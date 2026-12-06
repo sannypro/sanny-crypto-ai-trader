@@ -180,16 +180,16 @@ async def test_github_run_verifier_checks_repository_workflow_and_event(monkeypa
 
         async def get(self, url, *, headers):
             assert url.endswith("/actions/runs/123456")
-            assert headers["Authorization"] == "Bearer ephemeral-token"
+            assert headers["Authorization"] == "Bearer ephemeral-github-token"
             assert headers["X-GitHub-Api-Version"] == "2022-11-28"
             return FakeResponse()
 
     monkeypatch.setattr(market_data.httpx, "AsyncClient", FakeClient)
     assert await market_data.verify_github_actions_backfill_run(
-        "123456", "ephemeral-token"
+        "123456", "ephemeral-github-token"
     )
 
     payload["path"] = ".github/workflows/ci.yml"
     assert not await market_data.verify_github_actions_backfill_run(
-        "123456", "ephemeral-token"
+        "123456", "ephemeral-github-token"
     )
