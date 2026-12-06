@@ -18,7 +18,7 @@ def test_dashboard_has_animated_section_transitions_and_reduced_motion_support()
         "@keyframes panelRise",
         ".dashboard-view.view-enter .metric-card",
         "view.classList.add(\"view-enter\")",
-        "window.setTimeout(()=>view.classList.remove(\"view-enter\"),900)",
+        "window.setTimeout(()=>view.classList.remove(\"view-enter\"),650)",
         "@media(prefers-reduced-motion:reduce)",
         "animation:none!important",
     ):
