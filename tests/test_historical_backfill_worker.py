@@ -92,6 +92,9 @@ async def test_backfill_worker_only_schedules_scanner_eligible_pairs_without_rea
         backfill_worker, "run_resumable_backfill_tasks", fake_backfill_runner
     )
 
+    async def empty_unfinished():
+        return []
+
     application = SimpleNamespace(
         state=SimpleNamespace(
             settings=SimpleNamespace(
@@ -102,7 +105,7 @@ async def test_backfill_worker_only_schedules_scanner_eligible_pairs_without_rea
             bitbank_public_client=MarketClient(),
             market_scanner_engine=Scanner(),
             backtest_service=Backtest(),
-            paper_ledger_repository=object(),
+            paper_ledger_repository=SimpleNamespace(list_unfinished_backfill_tasks=empty_unfinished),
             market_data_processor=object(),
         )
     )
