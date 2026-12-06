@@ -21,6 +21,7 @@ BACKFILL_TASK_RETRY_INTERVAL_MS = 15 * 60 * 1000
 BACKFILL_TASK_STALE_TIMEOUT_MS = 5 * 60 * 1000
 BACKFILL_LOOKBACK_DAYS = 9
 BACKFILL_TASKS_PER_CYCLE = 18
+BACKFILL_COVERAGE_PAIR_BATCH_SIZE = 3
 BACKFILL_INTERVALS = ("1min", "5min", "15min")
 MINIMUM_FRAME_COUNTS = dict(REQUIRED_COUNTS)
 
@@ -130,23 +131,55 @@ async def run_resumable_backfill_tasks(
     single_counter = getattr(
         data_repository, "count_candle_events_for_range", None
     )
+    existing_by_name = await repository.get_scheduler_job_statuses(
+        job_names=[item[4] for item in task_specs]
+    )
+    exact_timestamp_reader = getattr(
+        data_repository, "get_persisted_candle_timestamps", None
+    )
+    completed_specs = [
+        item for item in task_specs
+        if (
+            (existing_by_name.get(item[4]) or {}).get("last_state") == "completed"
+        )
+    ]
+    # Completed checkpoints need a cheap persisted-coverage check before they can
+    # be skipped. New tasks are verified by exact timestamps after ingestion, so
+    # do not scan their entire date range up front.
+    coverage_specs = (
+        completed_specs
+        if callable(exact_timestamp_reader)
+        else task_specs
+    )
     persisted_counts_by_day = None
-    if task_specs and callable(batch_counter):
-        first_day = min(item[2] for item in task_specs)
-        last_day = max(item[2] for item in task_specs)
-        range_start = datetime.combine(
-            first_day, datetime.min.time(), tzinfo=timezone.utc
-        )
-        range_end = datetime.combine(
-            last_day + timedelta(days=1),
-            datetime.min.time(),
-            tzinfo=timezone.utc,
-        )
-        persisted_counts_by_day = await batch_counter(
-            pairs=sorted({item[1] for item in task_specs}),
-            start_timestamp_ms=int(range_start.timestamp() * 1000),
-            end_timestamp_ms=int(range_end.timestamp() * 1000),
-        )
+    if coverage_specs and callable(batch_counter):
+        persisted_counts_by_day = {}
+        coverage_pairs = sorted({item[1] for item in coverage_specs})
+        for offset in range(0, len(coverage_pairs), BACKFILL_COVERAGE_PAIR_BATCH_SIZE):
+            pair_batch = coverage_pairs[
+                offset:offset + BACKFILL_COVERAGE_PAIR_BATCH_SIZE
+            ]
+            batch_specs = [
+                item for item in coverage_specs if item[1] in pair_batch
+            ]
+            first_day = min(item[2] for item in batch_specs)
+            last_day = max(item[2] for item in batch_specs)
+            range_start = datetime.combine(
+                first_day, datetime.min.time(), tzinfo=timezone.utc
+            )
+            range_end = datetime.combine(
+                last_day + timedelta(days=1),
+                datetime.min.time(),
+                tzinfo=timezone.utc,
+            )
+            # Keep each aggregate query small enough to stay comfortably below
+            # the 15-second PostgreSQL statement timeout on production data.
+            batch_counts = await batch_counter(
+                pairs=pair_batch,
+                start_timestamp_ms=int(range_start.timestamp() * 1000),
+                end_timestamp_ms=int(range_end.timestamp() * 1000),
+            )
+            persisted_counts_by_day.update(batch_counts)
 
     async def persisted_count_for_task(pair: str, task_date, interval: str) -> int | None:
         if persisted_counts_by_day is not None:
@@ -169,10 +202,6 @@ async def run_resumable_backfill_tasks(
     # Inspect all checkpoints in one database round-trip. A full universe can
     # create hundreds of pair/date/timeframe tasks; querying each key separately
     # adds avoidable latency before the bounded 18-task execution budget begins.
-    existing_by_name = await repository.get_scheduler_job_statuses(
-        job_names=[item[4] for item in task_specs]
-    )
-
     # Prioritize never-attempted tasks before retries. Otherwise a repeatedly
     # failing early task can consume every cycle's bounded budget and starve
     # later pairs/dates/timeframes indefinitely.
