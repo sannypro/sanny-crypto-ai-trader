@@ -63,3 +63,43 @@ def test_backfill_route_accepts_authorized_bounded_request():
             app.dependency_overrides.pop(get_bitbank_client, None)
         else:
             app.dependency_overrides[get_bitbank_client] = original_override
+
+
+class FakeHistoricalBackfillWorker:
+    def __init__(self):
+        self.calls = 0
+
+    async def run_cycle(self):
+        self.calls += 1
+        return {"tasks_attempted": 12, "tasks_completed": 12, "tasks_failed": 0}
+
+
+def test_scheduled_backfill_cycle_requires_admin_token_and_runs_one_bounded_batch():
+    with TestClient(app) as client:
+        worker = FakeHistoricalBackfillWorker()
+        client.app.state.market_data_backfill_worker = worker
+        url = "/api/v1/market-data/backfill/cycle"
+
+        client.app.state.settings = Settings()
+        disabled = client.post(url, headers={"X-Backfill-Token": "x" * 64})
+        assert disabled.status_code == 503
+
+        token = "c" * 64
+        client.app.state.settings = Settings(
+            backfill_admin_token=SecretStr(token)
+        )
+        denied = client.post(url, headers={"X-Backfill-Token": "wrong"})
+        assert denied.status_code == 403
+        assert worker.calls == 0
+
+        response = client.post(url, headers={"X-Backfill-Token": token})
+        assert response.status_code == 200
+        assert response.json() == {
+            "status": "completed",
+            "summary": {
+                "tasks_attempted": 12,
+                "tasks_completed": 12,
+                "tasks_failed": 0,
+            },
+        }
+        assert worker.calls == 1
