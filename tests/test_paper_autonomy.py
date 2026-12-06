@@ -393,17 +393,32 @@ async def test_auto_entry_fails_closed_when_gemini_is_not_configured():
 
 
 @pytest.mark.asyncio
-async def test_auto_entry_does_not_run_analysis_when_scanner_has_no_eligible_pairs():
+async def test_auto_entry_logs_scanner_rejection_reasons_when_no_pairs_are_eligible(caplog):
     service, gemini, selection, execution, market = make_service()
     service.scanner_engine.scan = lambda *args, **kwargs: SimpleNamespace(
-        candidates=[], eligible_count=0
+        candidates=[
+            SimpleNamespace(
+                pair="btc_jpy",
+                state="rejected",
+                rejection_reasons=["ticker_stale", "turnover_below_minimum"],
+            )
+        ],
+        eligible_count=0,
+        rejected_count=1,
+        universe_count=1,
+        ticker_count=1,
     )
 
-    result = await service.run_cycle(now_ms=NOW)
+    with caplog.at_level("WARNING"):
+        result = await service.run_cycle(now_ms=NOW)
 
     assert result.state == "no_eligible_candidates"
     assert gemini.calls == []
     assert execution.requests == []
+    assert "Paper auto-entry scanner found no eligible pairs" in caplog.text
+    assert "ticker_stale:1" in caplog.text
+    assert "turnover_below_minimum:1" in caplog.text
+    assert "btc_jpy=ticker_stale|turnover_below_minimum" in caplog.text
 
 
 def test_auto_entry_rejects_too_frequent_selector_cycles():
