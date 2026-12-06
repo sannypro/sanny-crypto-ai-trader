@@ -263,7 +263,11 @@ async def test_default_intraday_candles_merge_previous_and_current_utc_days():
 
     client, http_client = _client_with_handler(handler)
     try:
-        candles = await client.get_candlesticks("btc_jpy", "1min")
+        candles = await client.get_candlesticks(
+            "btc_jpy", "1min", now_utc=datetime.combine(
+                today, datetime.min.time(), tzinfo=timezone.utc
+            ).replace(hour=3)
+        )
         assert requested_paths == [
             f"/btc_jpy/candlestick/1min/{previous_date}",
             f"/btc_jpy/candlestick/1min/{current_date}",
@@ -295,7 +299,11 @@ async def test_current_utc_day_not_published_yet_uses_previous_day_history():
 
     client, http_client = _client_with_handler(handler)
     try:
-        candles = await client.get_candlesticks("btc_jpy", "1min")
+        candles = await client.get_candlesticks(
+            "btc_jpy", "1min", now_utc=datetime.combine(
+                today, datetime.min.time(), tzinfo=timezone.utc
+            ).replace(hour=3)
+        )
         assert requested_paths == [
             f"/btc_jpy/candlestick/1min/{previous_date}",
             f"/btc_jpy/candlestick/1min/{current_date}",
