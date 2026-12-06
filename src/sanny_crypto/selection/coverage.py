@@ -10,6 +10,26 @@ REQUIRED_COUNTS = {"1min": 9600, "5min": 1920, "15min": 640}
 MINIMUM_COMMON_COVERAGE_MINUTES = 9585
 MAX_GAP_MULTIPLIER = 3
 MAX_LATEST_1M_AGE_SECONDS = 300
+FRESHNESS_ONLY_BLOCKERS = frozenset({
+    "latest_1min_candle_is_stale",
+    "latest_1min_close_timestamp_is_in_the_future",
+    "latest_5min_close_timestamp_is_in_the_future",
+    "latest_15min_close_timestamp_is_in_the_future",
+})
+
+
+def requires_historical_backfill(readiness: SelectionDataReadinessResponse) -> bool:
+    """Return True only when missing/invalid history can be fixed by old-day backfill.
+
+    A latest-candle freshness/future-timestamp blocker belongs to the recent-candle
+    refresh path. Fetching old UTC days cannot make the latest candle newer.
+    If any independent history/count/gap/validation blocker exists, backfill remains
+    eligible even when a freshness blocker is also present.
+    """
+    return any(
+        reason not in FRESHNESS_ONLY_BLOCKERS
+        for reason in readiness.blocking_reasons
+    )
 
 
 class SelectionDataReadiness:

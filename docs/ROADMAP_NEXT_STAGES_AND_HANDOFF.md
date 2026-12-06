@@ -78,6 +78,14 @@
 - **Render health-check setting:** Render service remains Live but `healthCheckPath` is empty. The deployed liveness endpoint is `/api/v1/health`; DB-aware `/api/v1/ready` is separate. The available Render connection is read-only for this service setting, so configure `/api/v1/health` in the Render Dashboard and verify it manually.
 - **GitHub schedule and security blockers remain:** The five-minute `Crypto paper scheduler` workflow is enabled, but only five scheduled runs were returned in the inspected Dec 4–6 window; the latest completed successfully with Gemini primary 429/fallback and no paper fills. Branch protection remains off and secret-scanning state is not confirmed. Stage 7.1 is still open; never run the all-refs history rewrite without a separate explicit informed authorization.
 
+### Stage 9.3 stale-only backfill efficiency fix — implementation pending CI
+
+- Live candle coverage showed the recent-candle refresh worker already handles newest 1m/5m/15m bars, while the historical backfill worker and GitHub one-shot runner used full selector readiness (`eligible_for_walk_forward`) to decide whether to schedule nine old UTC days.
+- A pair with complete/continuous history but only a stale latest 1m candle therefore consumed old-day task budget, even though fetching previous dates cannot make the latest candle fresher.
+- A shared `requires_historical_backfill(readiness)` policy now excludes only freshness/future-latest-candle blockers (1m stale/future and 5m/15m future). It still schedules work for insufficient counts, gaps, invalid OHLC/closed bars and other historical-data blockers. Strategy eligibility remains based on the full, unchanged readiness gate.
+- The same filter is wired into the Render historical backfill worker and GitHub Actions runner. Tests cover stale-only, all three timeframe future-close blockers, empty reasons, and stale-plus-missing/gapped/invalid history.
+- Do not merge/deploy until both PR and main CI pass; then verify stale-only pairs stop appearing in historical task logs while recent-candle refresh continues to update them.
+
 ### Important interpretation
 The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
 
@@ -209,7 +217,7 @@ Start here, not with new features:
 5. **Stage 8.3 (deployed, setting open):** Liveness `/api/v1/health` and DB readiness `/api/v1/ready` are deployed in `0b131ec`; set Render service healthCheckPath to `/api/v1/health` in the dashboard, then verify it.
 6. **Stage 9.1 (deployed, data acceptance open):** Bounded market-wide readiness concurrency deployed in `4a4ce62`; monitor 43-pair history/freshness after Render idle windows. Keep stale-data gates closed.
 7. **Stage 9.2 (complete):** Explicit per-pair readiness codes and 1m/5m/15m latest timestamps/ages deployed in `9aac08b`; existing API fields and safety gates are preserved.
-8. **Stage 9.3 (implementation present, production monitoring open):** Exact persisted-timestamp verification, completed-task revalidation, and new-work-before-retry fairness are covered by tests; continue verifying progress across the full universe and prevent permanently starved pairs.
+8. **Stage 9.3 (in progress):** Exact persisted-timestamp verification, completed-task revalidation, and new-work-before-retry fairness are covered by tests. A new shared filter prevents freshness-only blockers from consuming old-day backfill budget; merge/deploy and verify it in Render logs before acceptance. Continue monitoring full-universe progress and starvation.
 9. **Stage 10.1:** Verify Bitbank Read-Only account API using Render-stored credentials; never request secrets in chat.
 10. Then build decision visibility and genuine paper lifecycle evidence.
 

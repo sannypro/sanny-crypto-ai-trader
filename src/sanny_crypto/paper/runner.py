@@ -10,7 +10,11 @@ from urllib.parse import quote
 
 from sqlalchemy.engine import make_url
 
-from sanny_crypto.selection.coverage import REQUIRED_COUNTS, SelectionDataReadiness
+from sanny_crypto.selection.coverage import (
+    REQUIRED_COUNTS,
+    SelectionDataReadiness,
+    requires_historical_backfill,
+)
 
 
 BACKFILL_TASK_RETRY_INTERVAL_MS = 15 * 60 * 1000
@@ -468,7 +472,10 @@ async def _refresh_market_data(application, *, now_ms: int) -> dict:
             limit=settings.paper_auto_entry_candle_limit,
             now_ms=now_ms,
         )
-        if not has_walk_forward_history(pair, frames, now_ms=now_ms):
+        readiness = SelectionDataReadiness().evaluate(
+            pair, frames, now_ms=now_ms
+        )
+        if requires_historical_backfill(readiness):
             backfill_pairs.append(pair)
 
     tasks = build_backfill_tasks(backfill_pairs, today=today)
