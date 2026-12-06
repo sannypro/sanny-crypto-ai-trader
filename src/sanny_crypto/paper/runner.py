@@ -2,11 +2,14 @@
 
 import asyncio
 import json
+import logging
 import os
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote
+
+from sqlalchemy.exc import SQLAlchemyError
 
 from sqlalchemy.engine import make_url
 
@@ -16,6 +19,8 @@ from sanny_crypto.selection.coverage import (
     requires_historical_backfill,
 )
 
+
+LOGGER = logging.getLogger(__name__)
 
 BACKFILL_TASK_RETRY_INTERVAL_MS = 15 * 60 * 1000
 BACKFILL_TASK_STALE_TIMEOUT_MS = 5 * 60 * 1000
@@ -174,11 +179,27 @@ async def run_resumable_backfill_tasks(
             )
             # Keep each aggregate query small enough to stay comfortably below
             # the 15-second PostgreSQL statement timeout on production data.
-            batch_counts = await batch_counter(
-                pairs=pair_batch,
-                start_timestamp_ms=int(range_start.timestamp() * 1000),
-                end_timestamp_ms=int(range_end.timestamp() * 1000),
-            )
+            try:
+                batch_counts = await batch_counter(
+                    pairs=pair_batch,
+                    start_timestamp_ms=int(range_start.timestamp() * 1000),
+                    end_timestamp_ms=int(range_end.timestamp() * 1000),
+                )
+            except SQLAlchemyError as exc:
+                if not callable(exact_timestamp_reader):
+                    raise
+                # A coverage aggregate is only a preflight optimization. If it
+                # times out, re-fetch completed tasks in this small batch and let
+                # exact timestamp verification decide whether the task is complete.
+                # This avoids aborting the entire cycle or treating unknown coverage
+                # as complete.
+                LOGGER.warning(
+                    "Backfill coverage batch failed; retrying with exact timestamp "
+                    "verification: pair_count=%d error_type=%s",
+                    len(pair_batch),
+                    type(exc).__name__,
+                )
+                batch_counts = {}
             persisted_counts_by_day.update(batch_counts)
 
     async def persisted_count_for_task(pair: str, task_date, interval: str) -> int | None:
