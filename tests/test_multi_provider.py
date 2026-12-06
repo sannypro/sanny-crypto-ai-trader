@@ -1,7 +1,12 @@
 import httpx
+import pytest
 from pydantic import SecretStr
 
-from sanny_crypto.intelligence.gemini import GeminiNotConfiguredError, GeminiPrimaryMarketAnalysis
+from sanny_crypto.intelligence.gemini import (
+    GeminiInterpretationError,
+    GeminiNotConfiguredError,
+    GeminiPrimaryMarketAnalysis,
+)
 from sanny_crypto.intelligence.multi_provider import MultiProviderMarketInterpreter
 
 
@@ -140,6 +145,74 @@ class _GeminiPrimaryAndLiteFailed:
             provider_error_type="ServerError",
             http_status_code=503,
         )
+
+
+
+class _ResponseWithBody(_Response):
+    def __init__(self, body):
+        self.body = body
+
+    def json(self):
+        return self.body
+
+
+class _BodyHttpClient(_HttpClient):
+    body = None
+
+    async def post(self, url, *, headers, json):
+        assert url.endswith("/chat/completions")
+        assert headers["Authorization"].startswith("Bearer test-")
+        return _ResponseWithBody(self.body)
+
+
+async def test_openrouter_accepts_text_parts_in_openai_compatible_content_arrays():
+    class ContentPartsClient(_BodyHttpClient):
+        body = {
+            "choices": [{
+                "message": {
+                    "content": [{"type": "text", "text": _valid_json()}],
+                },
+                "finish_reason": "stop",
+            }]
+        }
+
+    interpreter = MultiProviderMarketInterpreter(
+        gemini_interpreter=_GeminiPrimaryAndLiteFailed(),
+        openrouter_api_key=SecretStr("test-openrouter-key"),
+        http_client_factory=ContentPartsClient,
+    )
+
+    result = await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    assert result.market_bias == "bullish"
+    assert interpreter.last_provider_used == "openrouter"
+
+
+async def test_openrouter_empty_content_records_safe_failure_code():
+    class EmptyContentClient(_BodyHttpClient):
+        body = {
+            "choices": [{
+                "message": {"content": []},
+                "finish_reason": "content_filter",
+            }]
+        }
+
+    interpreter = MultiProviderMarketInterpreter(
+        gemini_interpreter=_GeminiPrimaryAndLiteFailed(),
+        openrouter_api_key=SecretStr("test-openrouter-key"),
+        http_client_factory=EmptyContentClient,
+    )
+
+    with pytest.raises(GeminiInterpretationError):
+        await interpreter.analyze_market({"pair": "btc_jpy"})
+
+    error = interpreter.last_provider_errors[-1]
+    assert error["provider"] == "openrouter"
+    assert error["failure_code"] == "empty_content"
+    assert error["content_type"] == "list"
+    assert error["finish_reason"] == "content_filter"
+
+
 
 
 async def test_openrouter_fallback_is_used_after_gemini_primary_and_lite_fail():
