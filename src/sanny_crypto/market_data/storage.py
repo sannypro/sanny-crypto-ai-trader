@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, func, or_, select
+from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, func, or_, select, text
 from sqlalchemy.dialects.postgresql import distinct_on, insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -206,8 +206,11 @@ class SQLAlchemyMarketEventRepository:
         pair: str,
         interval: str | None = None,
         limit: int = 12_000,
+        statement_timeout_ms: int | None = None,
     ) -> list[NormalizedMarketEvent]:
         """Return bounded candle history for one pair and optional timeframe."""
+        if statement_timeout_ms is not None and not 1 <= statement_timeout_ms <= 120_000:
+            raise ValueError("Candle history statement timeout must be between 1 and 120000 ms.")
         if not 1 <= limit <= 36_000:
             raise ValueError("Candle event query limit must be between 1 and 36000.")
         if interval is not None and interval not in {"1min", "5min", "15min"}:
@@ -265,6 +268,14 @@ class SQLAlchemyMarketEventRepository:
                 .limit(limit)
             )
         async with self.engine.connect() as connection:
+            if statement_timeout_ms is not None and self.engine.dialect.name == "postgresql":
+                # Keep an unexpectedly slow readiness query from monopolizing the
+                # app's single Supavisor session. SET LOCAL is scoped to this
+                # transaction and is automatically reset when the connection closes.
+                await connection.execute(
+                    text("SELECT set_config('statement_timeout', :timeout, true)"),
+                    {"timeout": f"{statement_timeout_ms}ms"},
+                )
             rows = (await connection.execute(statement)).mappings().all()
         return [NormalizedMarketEvent.model_validate(dict(row)) for row in rows]
 

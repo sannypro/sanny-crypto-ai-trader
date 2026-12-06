@@ -11,12 +11,14 @@ from sanny_crypto.strategy.models import StrategyName
 
 
 LOGGER = logging.getLogger("uvicorn.error")
+READINESS_QUERY_TIMEOUT_MS = 15_000
 
 
 class CandleEventRepository(Protocol):
     async def list_candle_events(
         self, *, pair: str, interval: str | None = None,
         limit: int = 12_000,
+        statement_timeout_ms: int | None = None,
     ) -> list[NormalizedMarketEvent]: ...
     async def list_events(
         self, *, limit: int = 100, pair: str | None = None,
@@ -88,6 +90,7 @@ class BacktestService:
                     pair=normalized_pair,
                     interval=interval,
                     limit=query_limit,
+                    statement_timeout_ms=READINESS_QUERY_TIMEOUT_MS if log_progress else None,
                 )
                 if log_progress:
                     LOGGER.info(

@@ -338,3 +338,26 @@ async def test_postgres_candle_history_uses_single_ordered_distinct_on_query():
     assert " JOIN " not in compiled
     assert compiled.count("FROM market_events") == 1
 
+
+
+
+@pytest.mark.asyncio
+async def test_candle_history_accepts_bounded_statement_timeout():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        rows = await repository.list_candle_events(
+            pair="btc_jpy",
+            interval="1min",
+            limit=60,
+            statement_timeout_ms=15_000,
+        )
+        assert rows == []
+        with pytest.raises(ValueError, match="statement timeout"):
+            await repository.list_candle_events(
+                pair="btc_jpy",
+                interval="1min",
+                statement_timeout_ms=0,
+            )
+    finally:
+        await repository.close()
