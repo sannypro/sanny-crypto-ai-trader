@@ -37,7 +37,7 @@ Index(
 Index("ix_market_events_exchange_timestamp", market_events.c.exchange, market_events.c.event_timestamp_ms)
 
 
-def _build_postgresql_candle_history_statement(*, pair: str, interval: str, limit: int, start_timestamp_ms: int | None = None):
+def _build_postgresql_candle_history_statement(*, pair: str, interval: str, limit: int, start_timestamp_ms: int | None = None, end_timestamp_ms: int | None = None):
     """Build one-pass latest-revision history query for a fixed timeframe."""
     return (
         select(market_events)
@@ -46,6 +46,7 @@ def _build_postgresql_candle_history_statement(*, pair: str, interval: str, limi
             market_events.c.event_type == "candle",
             market_events.c.payload["interval"].as_string() == interval,
             *([market_events.c.event_timestamp_ms >= start_timestamp_ms] if start_timestamp_ms is not None else []),
+            *([market_events.c.event_timestamp_ms < end_timestamp_ms] if end_timestamp_ms is not None else []),
             or_(
                 market_events.c.source == "rest_historical",
                 market_events.c.payload["is_closed"].as_boolean().is_(True),
@@ -222,12 +223,21 @@ class SQLAlchemyMarketEventRepository:
         limit: int = 12_000,
         statement_timeout_ms: int | None = None,
         start_timestamp_ms: int | None = None,
+        end_timestamp_ms: int | None = None,
     ) -> list[NormalizedMarketEvent]:
         """Return bounded candle history for one pair and optional timeframe."""
         if statement_timeout_ms is not None and not 1 <= statement_timeout_ms <= 120_000:
             raise ValueError("Candle history statement timeout must be between 1 and 120000 ms.")
         if start_timestamp_ms is not None and start_timestamp_ms < 0:
             raise ValueError("Candle history start timestamp cannot be negative.")
+        if end_timestamp_ms is not None and end_timestamp_ms < 0:
+            raise ValueError("Candle history end timestamp cannot be negative.")
+        if (
+            start_timestamp_ms is not None
+            and end_timestamp_ms is not None
+            and end_timestamp_ms <= start_timestamp_ms
+        ):
+            raise ValueError("Candle history end timestamp must be greater than its start timestamp.")
         if not 1 <= limit <= 36_000:
             raise ValueError("Candle event query limit must be between 1 and 36000.")
         if interval is not None and interval not in {"1min", "5min", "15min"}:
@@ -240,6 +250,8 @@ class SQLAlchemyMarketEventRepository:
             filters.append(market_events.c.payload["interval"].as_string() == interval)
         if start_timestamp_ms is not None:
             filters.append(market_events.c.event_timestamp_ms >= start_timestamp_ms)
+        if end_timestamp_ms is not None:
+            filters.append(market_events.c.event_timestamp_ms < end_timestamp_ms)
         # Old stream deployments may have stored many evolving open-candle snapshots.
         # Exclude those from historical queries before applying LIMIT, or they can crowd
         # valid closed bars out of a bounded result set.
@@ -256,6 +268,7 @@ class SQLAlchemyMarketEventRepository:
                 interval=interval,
                 limit=limit,
                 start_timestamp_ms=start_timestamp_ms,
+                end_timestamp_ms=end_timestamp_ms,
             )
         else:
             # Keep the portable window-function path for SQLite and unfiltered
@@ -298,6 +311,32 @@ class SQLAlchemyMarketEventRepository:
                 )
             rows = (await connection.execute(statement)).mappings().all()
         return [NormalizedMarketEvent.model_validate(dict(row)) for row in rows]
+
+    async def list_candle_events_page(
+        self,
+        *,
+        pair: str,
+        interval: str,
+        limit: int,
+        statement_timeout_ms: int | None = None,
+        start_timestamp_ms: int | None = None,
+        end_timestamp_ms: int | None = None,
+    ) -> list[NormalizedMarketEvent]:
+        """Read one bounded, revision-deduplicated candle page.
+
+        Pages are ordered newest-first. Pass the oldest timestamp from the previous
+        page as end_timestamp_ms to continue strictly before that timestamp.
+        """
+        if interval not in {"1min", "5min", "15min"}:
+            raise ValueError("Unsupported candle interval.")
+        return await self.list_candle_events(
+            pair=pair,
+            interval=interval,
+            limit=limit,
+            statement_timeout_ms=statement_timeout_ms,
+            start_timestamp_ms=start_timestamp_ms,
+            end_timestamp_ms=end_timestamp_ms,
+        )
 
     async def get_persisted_candle_timestamps(
         self,
