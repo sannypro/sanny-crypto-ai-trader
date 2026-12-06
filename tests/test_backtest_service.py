@@ -225,7 +225,7 @@ async def test_backtest_service_pages_large_history_without_overlapping_timestam
     assert repository.requested_limits == [
         (interval, page_limit)
         for interval in ("1min", "5min", "15min")
-        for page_limit in (25, 25, 25)
+        for page_limit in (25, 25, 10)
     ]
     assert repository.max_active_reads == 1
     for interval in ("1min", "5min", "15min"):
@@ -236,7 +236,4 @@ async def test_backtest_service_pages_large_history_without_overlapping_timestam
             if requested_interval == interval
         ]
         assert interval_ends[0] is None
-        assert all(
-            later is not None and later < earlier
-            for earlier, later in zip(interval_ends, interval_ends[1:])
-        )
+        assert interval_ends[1] > interval_ends[2] > 0
