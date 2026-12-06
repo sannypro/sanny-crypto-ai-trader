@@ -27,7 +27,8 @@ class HistoricalBackfillWorker:
         initial_delay_seconds: int = 60,
         max_tasks_per_cycle: int = 12,
         candidate_limit: int = 200,
-        readiness_concurrency: int = 4,
+        readiness_concurrency: int = 1,
+        readiness_candidates_per_cycle: int = 4,
     ) -> None:
         if interval_seconds < 60:
             raise ValueError("Historical backfill interval must be at least 60 seconds.")
@@ -35,7 +36,11 @@ class HistoricalBackfillWorker:
             raise ValueError("Historical backfill initial delay cannot be negative.")
         if not 1 <= max_tasks_per_cycle <= 18:
             raise ValueError("Historical backfill task budget must be between one and 18.")
-        if not 1 <= candidate_limit <= 200 or readiness_concurrency < 1:
+        if (
+            not 1 <= candidate_limit <= 200
+            or readiness_concurrency < 1
+            or not 1 <= readiness_candidates_per_cycle <= 200
+        ):
             raise ValueError("Historical backfill candidate limits are invalid.")
         self.application = application
         self.interval_seconds = interval_seconds
@@ -43,7 +48,22 @@ class HistoricalBackfillWorker:
         self.max_tasks_per_cycle = max_tasks_per_cycle
         self.candidate_limit = candidate_limit
         self.readiness_concurrency = readiness_concurrency
+        self.readiness_candidates_per_cycle = readiness_candidates_per_cycle
         self._cycle_lock = asyncio.Lock()
+
+    @staticmethod
+    def select_readiness_batch(candidates, *, cycle_index: int, batch_size: int):
+        """Select a deterministic rotating window so large universes are not rescanned at once."""
+        if batch_size < 1:
+            raise ValueError("Readiness batch size must be at least one.")
+        if not candidates:
+            return []
+        size = min(batch_size, len(candidates))
+        start = (max(0, int(cycle_index)) * size) % len(candidates)
+        return [
+            candidates[(start + offset) % len(candidates)]
+            for offset in range(size)
+        ]
 
     async def run_cycle(self, *, now_ms: int | None = None) -> dict:
         """Run one cycle, skipping duplicate triggers within this process."""
@@ -105,16 +125,29 @@ class HistoricalBackfillWorker:
                 "sell_orders_suspended",
             } for reason in candidate.rejection_reasons)
         ]
+        # The full 43-pair scan previously issued up to 129 sequential history
+        # reads in one cycle and could starve the two-connection Supavisor pool.
+        # Inspect a rotating four-pair window per five-minute cycle instead. The
+        # deterministic time bucket keeps rotation stable across process restarts.
+        cycle_index = checked_at_ms // (self.interval_seconds * 1000)
+        readiness_candidates = self.select_readiness_batch(
+            history_candidates,
+            cycle_index=cycle_index,
+            batch_size=self.readiness_candidates_per_cycle,
+        )
         semaphore = asyncio.Semaphore(self.readiness_concurrency)
         cycle_started = time.monotonic()
         checked_candidates = 0
         pairs_needing_history = 0
         LOGGER.info(
             "Historical backfill readiness scan started: universe=%d "
-            "scanner_eligible=%d history_candidates=%d concurrency=%d",
+            "scanner_eligible=%d history_candidates=%d readiness_batch=%d "
+            "cycle_index=%d concurrency=%d",
             scan.universe_count,
             len(eligible),
             len(history_candidates),
+            len(readiness_candidates),
+            cycle_index,
             self.readiness_concurrency,
         )
 
@@ -133,11 +166,15 @@ class HistoricalBackfillWorker:
                 checked_candidates += 1
                 if needs_history:
                     pairs_needing_history += 1
-                if checked_candidates % 5 == 0 or checked_candidates == len(history_candidates):
+                if (
+                    checked_candidates % 2 == 0
+                    or checked_candidates == len(readiness_candidates)
+                ):
                     LOGGER.info(
                         "Historical backfill readiness progress: checked=%d/%d "
-                        "pairs_needing_history=%d elapsed_seconds=%.1f",
+                        "universe=%d pairs_needing_history=%d elapsed_seconds=%.1f",
                         checked_candidates,
+                        len(readiness_candidates),
                         len(history_candidates),
                         pairs_needing_history,
                         time.monotonic() - cycle_started,
@@ -145,7 +182,7 @@ class HistoricalBackfillWorker:
                 return candidate.pair.lower() if needs_history else None
 
         inspected = await asyncio.gather(
-            *(needs_backfill(candidate) for candidate in history_candidates)
+            *(needs_backfill(candidate) for candidate in readiness_candidates)
         )
         backfill_pairs = [pair for pair in inspected if pair is not None]
         tasks = build_backfill_tasks(
