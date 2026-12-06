@@ -416,3 +416,40 @@ This update supersedes the earlier operational snapshots above for the changes l
 5. Complete Stage 12 only with genuine signal-qualified paper orders/fills/exits and ledger reconciliation. Current paper-only constraints remain; no synthetic fills and no gate relaxation.
 6. Continue Stage 13 horizon maturation and out-of-sample review; do not promote strategies from rejected-signal markouts or small samples.
 7. Finish Stage 7.1 (full reachable-history scan, native secret-scanning/branch ruleset state and Bitbank permission verification) and Stage 14 (backup restore drill, monitoring/alerts, rollback, retention/partitioning and capacity plan).
+
+
+## Live execution update — 2026-12-06 10:29 UTC
+
+This update supersedes the earlier Stage 8.2/8.3 operational snapshots above where they conflict. Production acceptance remains separate from code merge/deployment.
+
+### Stage 8.2 — database pool protection and candle-history indexing: IMPROVED, OBSERVATION OPEN
+- PR #89 merged the Supavisor-safe shared pool configuration: one SQLAlchemy connection per process, no overflow, 90-second pool wait.
+- Production later showed the actual starvation mechanism: a slow historical `SELECT DISTINCT ON` held the only app session long enough for Bitbank stream writes to hit QueuePool's 90-second timeout.
+- PR #91 reduced readiness history reads to the existing exact thresholds (9,600 × 1m, 1,920 × 5m, 640 × 15m), kept reads sequential, and added per-timeframe timing logs.
+- PR #94 added a 15-second PostgreSQL statement timeout to backfill-readiness reads only, using transaction-local `set_config(..., true)`. A timeout still fails closed; it cannot mark a pair ready or relax any trading gate.
+- Created and verified `ix_market_events_pair_interval_closed_ts_v2` (72 MB; `indisvalid=true`, `indisready=true`). It is a partial B-tree index on pair, JSON timeframe, timestamp, received time and event ID, covering only closed candle rows.
+- Actual PostgreSQL plans now use this index: 9,600 × 1m query 1.057 s; 1,920 × 5m query 195.7 ms; 640 × 15m query 66.1 ms. The 1m query plan showed an Index Scan, not a sequential table scan.
+- A bounded production readiness batch after deployment loaded each timeframe in about 2.8–4.6 seconds, below the 15-second cap. The observed post-deploy Render error window had no warning/error entries.
+- Keep long-run pool and query-latency observation open. Do not increase the SQLAlchemy pool beyond one session per process without a measured Supavisor capacity budget.
+
+### Stage 8.3 — authenticated Supabase Cron backfill: DELIVERY VERIFIED, CYCLE RESTART RECOVERY OBSERVATION OPEN
+- PR #93 extended the Market data backfill workflow path filters so relevant DB/backfill code changes trigger one bounded smoke cycle after deployment.
+- PR #94 deployed successfully; the matching GitHub Actions smoke returned `status=accepted` for a bounded 12-task cycle, and its readiness scan completed for a rotating four-pair window.
+- The Supabase Cron job `sanny-crypto-historical-backfill` (job 1, every five minutes) was re-enabled after the index became valid and the 15-second readiness timeout deployed.
+- At 10:25 UTC, Cron recorded a successful `net.http_post` invocation and Render logged `trigger_source=supabase-cron`, confirming the HMAC-signed endpoint delivery path is working.
+- That particular cycle was interrupted by the planned Render environment-variable deployment at 10:26 UTC. One task remains persisted as `running` (`candle-bf-mana-jpy-20261201-5min`); do not manually edit it. Let the existing stale-task timeout/reclaim logic retry it on a later cycle.
+- At the latest inspected snapshot, scheduler task rows were 732 completed, 1 running, 0 failed. Re-check after the next scheduled cycles before closing the recovery observation.
+
+### Stage 8.4 — Bitbank candle refresh throughput: IMPROVED, OBSERVATION OPEN
+- The 43-pair 1m refresh previously took 253.5 seconds with `MARKET_DATA_CANDLE_REFRESH_PAIR_CONCURRENCY=1`.
+- Changed the Render setting to 2 (within the app's validated 1–4 range); the new deployment is Live and startup preflight confirms `candle_refresh_pair_concurrency=2`.
+- First 43-pair 1m phase at concurrency 2 completed in 121.5 seconds: 43 requests, 26,978 candles received, 10,277 selected, 10,277 duplicates, 0 accepted, 0 failures. The zero accepted count means the selected bars were already persisted; it is not a refresh failure.
+- This is about a 52% reduction in observed phase duration, but it still exceeds the configured 60-second refresh interval. Measure the 5m/15m slow phase and additional cycles before considering any further concurrency change. The Bitbank client's shared REST limiter remains 0.30 seconds between request starts; do not bypass it.
+
+### Current operational state and next checks
+1. Main is at PR #94 merge commit `a68919d0f2104353af7f8945e315d77becbdf4eb`; CI, Ruff, pytest and security checks passed.
+2. Render service is Live on that commit. Startup preflight confirms paper mode, `live_trading_enabled=False`, Gemini key configured, stream enabled, candle refresh enabled, pair concurrency 2, readiness concurrency 1.
+3. Closed-candle index is valid/ready and being selected by PostgreSQL query plans.
+4. Supabase Cron job 1 is active again. Verify at least two more scheduled cycles complete without deployment interruption and that persisted task rows return to zero running/failed after stale recovery.
+5. Continue measuring the full 43-pair refresh cycle and keep an eye on Bitbank API failures and QueuePool timeouts.
+6. Keep all trading gates unchanged. No live orders, synthetic fills, or forced paper trades are authorized by these infrastructure improvements.
