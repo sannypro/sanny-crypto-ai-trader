@@ -303,3 +303,56 @@ async def test_current_utc_day_not_published_yet_uses_previous_day_history():
         assert len(candles) == 1
     finally:
         await http_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_intraday_candles_skip_previous_day_when_lookback_does_not_cross_utc_midnight():
+    requested_paths = []
+    now_utc = datetime(2026, 12, 6, 5, 0, tzinfo=timezone.utc)
+
+    async def handler(request):
+        requested_paths.append(request.url.path)
+        return httpx.Response(200, json={"success": 1, "data": {
+            "candlestick": [{
+                "type": "1min",
+                "ohlcv": [["1", "3", "0.5", "2", "7", 1_700_000_060_000]],
+            }],
+        }})
+
+    client, http_client = _client_with_handler(handler)
+    try:
+        await client.get_candlesticks(
+            "btc_jpy", "1min", lookback_seconds=14_400, now_utc=now_utc
+        )
+        assert requested_paths == [
+            "/btc_jpy/candlestick/1min/20261206",
+        ]
+    finally:
+        await http_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_intraday_candles_fetch_previous_day_when_lookback_crosses_utc_midnight():
+    requested_paths = []
+    now_utc = datetime(2026, 12, 6, 3, 0, tzinfo=timezone.utc)
+
+    async def handler(request):
+        requested_paths.append(request.url.path)
+        return httpx.Response(200, json={"success": 1, "data": {
+            "candlestick": [{
+                "type": "1min",
+                "ohlcv": [["1", "3", "0.5", "2", "7", 1_700_000_060_000]],
+            }],
+        }})
+
+    client, http_client = _client_with_handler(handler)
+    try:
+        await client.get_candlesticks(
+            "btc_jpy", "1min", lookback_seconds=14_400, now_utc=now_utc
+        )
+        assert requested_paths == [
+            "/btc_jpy/candlestick/1min/20261205",
+            "/btc_jpy/candlestick/1min/20261206",
+        ]
+    finally:
+        await http_client.aclose()
