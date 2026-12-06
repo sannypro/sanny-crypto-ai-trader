@@ -68,3 +68,11 @@ async def initialize_metadata(connection: AsyncConnection, metadata: MetaData) -
             await connection.execute(
                 text(f"ALTER TABLE {qualified_name} ENABLE ROW LEVEL SECURITY")
             )
+        # All public-schema tables are backend-only. RLS without policies is
+        # fail-closed, and revoking grants provides a second least-privilege layer.
+        await connection.execute(
+            text(
+                f"REVOKE ALL PRIVILEGES ON TABLE {qualified_name} "
+                "FROM anon, authenticated, PUBLIC"
+            )
+        )
