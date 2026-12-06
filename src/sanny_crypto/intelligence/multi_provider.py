@@ -10,7 +10,7 @@ import time
 from typing import Any
 
 import httpx
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from sanny_crypto.intelligence.gemini import (
     GeminiInterpretationError,
@@ -21,6 +21,37 @@ from sanny_crypto.intelligence.gemini import (
 GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
 OPENROUTER_CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
 LOGGER = logging.getLogger(__name__)
+
+
+class ProviderResponseError(ValueError):
+    """Safe response-shape failure without retaining provider content."""
+
+    def __init__(
+        self,
+        failure_code: str,
+        *,
+        content_type: str | None = None,
+        finish_reason: str | None = None,
+        validation_error_fields: list[dict[str, str]] | None = None,
+    ) -> None:
+        super().__init__(failure_code)
+        self.failure_code = failure_code
+        self.content_type = content_type
+        self.finish_reason = finish_reason
+        self.validation_error_fields = list(validation_error_fields or [])
+
+
+def _safe_validation_fields(exc: ValidationError) -> list[dict[str, str]]:
+    fields = []
+    for item in exc.errors(
+        include_url=False, include_context=False, include_input=False
+    )[:5]:
+        location = item.get("loc", ())
+        fields.append({
+            "field": (".".join(str(part) for part in location) or "$")[:100],
+            "error_type": str(item.get("type", "validation_error"))[:80],
+        })
+    return fields
 
 
 def _secret(value: SecretStr | str | None) -> str | None:
@@ -118,11 +149,62 @@ class MultiProviderMarketInterpreter:
         async with self.http_client_factory(timeout=self.timeout_seconds) as client:
             response = await client.post(endpoint, headers=headers, json=payload)
             response.raise_for_status()
-            body = response.json()
-        content = body["choices"][0]["message"]["content"]
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError("Provider returned empty structured content.")
-        result = GeminiPrimaryMarketAnalysis.model_validate_json(content)
+            try:
+                body = response.json()
+            except ValueError as exc:
+                raise ProviderResponseError("invalid_json_body") from exc
+
+        choices = body.get("choices") if isinstance(body, dict) else None
+        if not isinstance(choices, list) or not choices:
+            raise ProviderResponseError(
+                "missing_choices", content_type=type(choices).__name__
+            )
+        choice = choices[0]
+        finish_reason = (
+            choice.get("finish_reason")[:40]
+            if isinstance(choice, dict) and isinstance(choice.get("finish_reason"), str)
+            else None
+        )
+        message = choice.get("message") if isinstance(choice, dict) else None
+        if not isinstance(message, dict):
+            raise ProviderResponseError(
+                "missing_message",
+                content_type=type(message).__name__,
+                finish_reason=finish_reason,
+            )
+        raw_content = message.get("content")
+        if isinstance(raw_content, str):
+            content = raw_content
+        elif isinstance(raw_content, list):
+            text_parts = [
+                part.get("text")
+                for part in raw_content
+                if isinstance(part, dict)
+                and part.get("type") in {"text", "output_text"}
+                and isinstance(part.get("text"), str)
+            ]
+            content = "\n".join(text_parts)
+        else:
+            raise ProviderResponseError(
+                "content_not_text",
+                content_type=type(raw_content).__name__,
+                finish_reason=finish_reason,
+            )
+        if not content.strip():
+            raise ProviderResponseError(
+                "empty_content",
+                content_type=type(raw_content).__name__,
+                finish_reason=finish_reason,
+            )
+        try:
+            result = GeminiPrimaryMarketAnalysis.model_validate_json(content)
+        except ValidationError as exc:
+            raise ProviderResponseError(
+                "invalid_structured_output",
+                content_type=type(raw_content).__name__,
+                finish_reason=finish_reason,
+                validation_error_fields=_safe_validation_fields(exc),
+            ) from exc
         self.last_model_used = f"{provider}:{model}"
         self.last_provider_used = provider
         self.last_fallback_used = True
@@ -167,11 +249,21 @@ class MultiProviderMarketInterpreter:
             status = getattr(exc, "http_status_code", None)
             if status is None:
                 status = getattr(exc, "code", None)
-            self.last_provider_errors.append({
+            gemini_error = {
                 "provider": "gemini",
                 "error_type": type(exc).__name__,
                 "http_status_code": status if isinstance(status, int) else None,
-            })
+            }
+            diagnostics = getattr(exc, "provider_diagnostics", None)
+            if isinstance(diagnostics, dict):
+                gemini_error.update({
+                    key: value for key, value in diagnostics.items()
+                    if key in {
+                        "failure_category", "quota_id", "quota_metric", "quota_value",
+                        "quota_model", "quota_location", "retry_delay_seconds",
+                    }
+                })
+            self.last_provider_errors.append(gemini_error)
             LOGGER.warning(
                 "Market-analysis provider failed: provider=gemini error_type=%s "
                 "http_status=%s latency_ms=%d",
@@ -193,12 +285,20 @@ class MultiProviderMarketInterpreter:
                     )
                 except Exception as exc:
                     status = self._http_status(exc)
-                    self.last_provider_errors.append({
+                    error_record = {
                         "provider": "groq",
                         "model": model,
                         "error_type": type(exc).__name__,
                         "http_status_code": status if isinstance(status, int) else None,
-                    })
+                    }
+                    if isinstance(exc, ProviderResponseError):
+                        error_record.update({
+                            "failure_code": exc.failure_code,
+                            "content_type": exc.content_type,
+                            "finish_reason": exc.finish_reason,
+                            "validation_error_fields": exc.validation_error_fields,
+                        })
+                    self.last_provider_errors.append(error_record)
                     LOGGER.warning(
                         "Market-analysis provider failed: provider=groq model=%s "
                         "error_type=%s http_status=%s",
@@ -220,12 +320,20 @@ class MultiProviderMarketInterpreter:
             except Exception as exc:
                 # HTTPX keeps the status on exc.response.status_code, not exc.status_code.
                 status = self._http_status(exc)
-                self.last_provider_errors.append({
+                error_record = {
                     "provider": "openrouter",
                     "model": self.openrouter_model,
                     "error_type": type(exc).__name__,
                     "http_status_code": status if isinstance(status, int) else None,
-                })
+                }
+                if isinstance(exc, ProviderResponseError):
+                    error_record.update({
+                        "failure_code": exc.failure_code,
+                        "content_type": exc.content_type,
+                        "finish_reason": exc.finish_reason,
+                        "validation_error_fields": exc.validation_error_fields,
+                    })
+                self.last_provider_errors.append(error_record)
                 LOGGER.warning(
                     "Market-analysis provider failed: provider=openrouter model=%s "
                     "error_type=%s http_status=%s",
