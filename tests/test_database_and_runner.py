@@ -73,6 +73,43 @@ def test_walk_forward_history_does_not_ignore_large_timeframe_gaps():
     assert not has_walk_forward_history(pair, frames, now_ms=now_ms)
 
 
+def test_historical_backfill_skips_freshness_only_blockers():
+    from types import SimpleNamespace
+
+    from sanny_crypto.selection.coverage import requires_historical_backfill
+
+    for reason in (
+        "latest_1min_candle_is_stale",
+        "latest_1min_close_timestamp_is_in_the_future",
+        "latest_5min_close_timestamp_is_in_the_future",
+        "latest_15min_close_timestamp_is_in_the_future",
+    ):
+        assert not requires_historical_backfill(
+            SimpleNamespace(blocking_reasons=[reason])
+        )
+
+    assert not requires_historical_backfill(SimpleNamespace(blocking_reasons=[]))
+
+
+def test_historical_backfill_keeps_independent_history_and_gap_blockers():
+    from types import SimpleNamespace
+
+    from sanny_crypto.selection.coverage import requires_historical_backfill
+
+    assert requires_historical_backfill(SimpleNamespace(
+        blocking_reasons=[
+            "latest_1min_candle_is_stale",
+            "insufficient_15min_candles:100_of_640",
+        ]
+    ))
+    assert requires_historical_backfill(SimpleNamespace(
+        blocking_reasons=["large_5min_candle_gaps:3"]
+    ))
+    assert requires_historical_backfill(SimpleNamespace(
+        blocking_reasons=["invalid_ohlc_1min_candles"]
+    ))
+
+
 def test_database_diagnostics_identify_pooler_target_without_exposing_password():
     result = database_target_diagnostics(
         "postgresql://postgres.zseotgdiktzgidbuncjt:do-not-print@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres",
