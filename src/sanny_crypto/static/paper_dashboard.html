@@ -2228,8 +2228,8 @@ $("decisionSort").addEventListener("change",renderDecisionExplorer);
 $("expandDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=true));
 $("collapseDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=false));
 $("dashboardPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
-applyTailwindResponsiveLayout();
 setupDashboardCategories();
+applyTailwindResponsiveLayout();
 restoreSession();
 </script>
 </body>
