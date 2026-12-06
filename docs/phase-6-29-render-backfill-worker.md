@@ -6,18 +6,19 @@ The GitHub Actions scheduler remains a useful one-shot recovery path, but schedu
 
 ## Change
 
-The long-lived Render paper service now starts a bounded historical backfill worker when all of these are true:
+The long-lived Render paper service starts a bounded historical backfill worker when all of these are true:
 - paper scheduler is enabled;
 - scheduler autostart is enabled;
 - recent candle refresh is enabled.
 
 The worker waits 60 seconds after startup, then runs one cycle every five minutes. Each cycle:
 1. Refreshes the Bitbank JPY catalogue/status/tickers.
-2. Considers scanner-eligible pairs only.
-3. Checks full selector readiness; it does not use candle counts alone.
-4. Builds the existing nine-complete-UTC-day task plan for pairs still missing history.
-5. Processes at most 12 pair/date/timeframe tasks.
-6. Uses the existing `paper_scheduler_jobs` task claims, retry interval, stale recovery, and exact timestamp persistence verification.
+2. Inspects every enabled pair whose exchange status is NORMAL and whose buy/sell orders are not suspended.
+3. Prioritizes scanner-eligible pairs, but also backfills active pairs rejected only by market-quality filters such as low turnover or wide spread. Research data readiness is separate from trade eligibility.
+4. Checks full selector readiness; it does not use candle counts alone.
+5. Builds the existing nine-complete-UTC-day task plan for pairs still missing history.
+6. Processes at most 12 pair/date/timeframe tasks.
+7. Uses the existing `paper_scheduler_jobs` task claims, retry interval, stale recovery, and exact timestamp persistence verification.
 
 Readiness checks run with a concurrency limit of four. Backfill tasks themselves remain sequential and use public Bitbank GET requests only.
 
@@ -31,4 +32,8 @@ Readiness checks run with a concurrency limit of four. Backfill tasks themselves
 
 ## Verification
 
-Regression tests verify scanner eligibility filtering, selector-readiness filtering, nine-day task generation, and the bounded 12-task cycle budget.
+Regression tests verify:
+- Active normally trading pairs are included even when rejected by trade-eligibility liquidity/spread filters.
+- Disabled, halted, or order-suspended pairs are excluded from the backfill universe.
+- Selector-readiness filtering and nine-day task generation remain in place.
+- The bounded 12-task cycle budget is preserved.

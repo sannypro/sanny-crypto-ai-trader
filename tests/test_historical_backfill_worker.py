@@ -9,19 +9,40 @@ from sanny_crypto.selection.models import SelectionDataReadinessResponse
 
 
 @pytest.mark.asyncio
-async def test_backfill_worker_only_schedules_scanner_eligible_pairs_without_ready_history(
+async def test_backfill_worker_includes_active_pairs_even_when_not_trade_eligible(
     monkeypatch,
 ):
     now_ms = int(datetime(2026, 12, 5, 9, 0, tzinfo=timezone.utc).timestamp() * 1000)
     candidates = [
-        SimpleNamespace(pair="btc_jpy", state="eligible"),
-        SimpleNamespace(pair="eth_jpy", state="eligible"),
-        SimpleNamespace(pair="xrp_jpy", state="halted"),
+        SimpleNamespace(
+            pair="btc_jpy", state="eligible", enabled=True,
+            exchange_status="NORMAL", rejection_reasons=[],
+        ),
+        SimpleNamespace(
+            pair="eth_jpy", state="eligible", enabled=True,
+            exchange_status="NORMAL", rejection_reasons=[],
+        ),
+        SimpleNamespace(
+            pair="xrp_jpy", state="rejected", enabled=True,
+            exchange_status="HALT", rejection_reasons=["exchange_status_halt"],
+        ),
+        SimpleNamespace(
+            pair="lowliq_jpy", state="rejected", enabled=True,
+            exchange_status="NORMAL", rejection_reasons=["turnover_below_minimum"],
+        ),
+        SimpleNamespace(
+            pair="disabled_jpy", state="rejected", enabled=False,
+            exchange_status="NORMAL", rejection_reasons=["pair_disabled"],
+        ),
+        SimpleNamespace(
+            pair="suspended_jpy", state="rejected", enabled=True,
+            exchange_status="NORMAL", rejection_reasons=["orders_suspended"],
+        ),
     ]
 
     class Catalog:
         async def get_pairs(self):
-            return ["btc_jpy", "eth_jpy", "xrp_jpy"]
+            return ["btc_jpy", "eth_jpy", "xrp_jpy", "lowliq_jpy"]
 
         async def get_statuses(self):
             return []
@@ -68,7 +89,7 @@ async def test_backfill_worker_only_schedules_scanner_eligible_pairs_without_rea
     monkeypatch.setattr(
         backfill_worker,
         "requires_historical_backfill",
-        lambda readiness: readiness.pair == "btc_jpy",
+        lambda readiness: readiness.pair in {"btc_jpy", "lowliq_jpy"},
     )
     monkeypatch.setattr(
         backfill_worker.SelectionDataReadiness,
@@ -76,15 +97,15 @@ async def test_backfill_worker_only_schedules_scanner_eligible_pairs_without_rea
         lambda self, pair, frames, *, now_ms: SelectionDataReadinessResponse(
             pair=pair,
             generated_at_ms=now_ms,
-            status="insufficient_data" if pair == "btc_jpy" else "ready",
-            readiness_code="PENDING_DATA" if pair == "btc_jpy" else "READY",
-            eligible_for_walk_forward=pair == "eth_jpy",
+            status="insufficient_data" if pair in {"btc_jpy", "lowliq_jpy"} else "ready",
+            readiness_code="PENDING_DATA" if pair in {"btc_jpy", "lowliq_jpy"} else "READY",
+            eligible_for_walk_forward=pair not in {"btc_jpy", "lowliq_jpy"},
             observed_1m_candles=0,
             observed_5m_candles=0,
             observed_15m_candles=0,
             blocking_reasons=(
                 ["insufficient_15min_candles:0_of_640"]
-                if pair == "btc_jpy" else []
+                if pair in {"btc_jpy", "lowliq_jpy"} else []
             ),
         ),
     )
@@ -121,8 +142,8 @@ async def test_backfill_worker_only_schedules_scanner_eligible_pairs_without_rea
     assert summary["tasks_attempted"] == 12
     assert calls["now_ms"] == now_ms
     assert calls["max_tasks"] == 12
-    assert len(calls["tasks"]) == 27
-    assert {task[0] for task in calls["tasks"]} == {"btc_jpy"}
+    assert len(calls["tasks"]) == 54
+    assert {task[0] for task in calls["tasks"]} == {"btc_jpy", "lowliq_jpy"}
     assert {task[2] for task in calls["tasks"]} == {"1min", "5min", "15min"}
 
 
