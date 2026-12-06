@@ -66,6 +66,17 @@ async def refresh_recent_candles(
     ))
     normalized_pairs = prioritized + sorted(pair_set.difference(prioritized))
 
+    cycle_started = time.monotonic()
+    completed_pairs = 0
+    progress_interval = max(1, min(10, len(normalized_pairs)))
+    LOGGER.info(
+        "Recent candle refresh started: pairs=%d intervals=%d requests_planned=%d "
+        "lookback_seconds=%d pair_concurrency=%d",
+        len(normalized_pairs), len(REFRESH_INTERVALS),
+        len(normalized_pairs) * len(REFRESH_INTERVALS),
+        lookback_seconds, pair_concurrency,
+    )
+
     totals = {
         "requests": 0,
         "candles_received": 0,
@@ -76,6 +87,7 @@ async def refresh_recent_candles(
     }
 
     async def refresh_pair(pair: str) -> None:
+        nonlocal completed_pairs
         for interval in REFRESH_INTERVALS:
             totals["requests"] += 1
             try:
@@ -116,6 +128,14 @@ async def refresh_recent_candles(
                 )
             if request_spacing_seconds:
                 await asyncio.sleep(request_spacing_seconds)
+        completed_pairs += 1
+        if completed_pairs % progress_interval == 0 or completed_pairs == len(normalized_pairs):
+            LOGGER.info(
+                "Recent candle refresh progress: pairs_completed=%d pairs_total=%d "
+                "requests=%d failures=%d elapsed_seconds=%.1f",
+                completed_pairs, len(normalized_pairs), totals["requests"],
+                totals["failures"], time.monotonic() - cycle_started,
+            )
 
     pair_semaphore = asyncio.Semaphore(pair_concurrency)
 
@@ -145,6 +165,7 @@ async def run_candle_refresh_worker(
         raise ValueError("Candle refresh interval must be at least 30 seconds.")
 
     while not stop_event.is_set():
+        cycle_started = time.monotonic()
         try:
             result = await refresh_recent_candles(
                 client,
@@ -156,20 +177,21 @@ async def run_candle_refresh_worker(
             )
             LOGGER.info(
                 "Recent candle refresh: requests=%d received=%d selected=%d "
-                "accepted=%d duplicates=%d failures=%d",
+                "accepted=%d duplicates=%d failures=%d duration_seconds=%.1f",
                 result["requests"],
                 result["candles_received"],
                 result["candles_selected"],
                 result["accepted"],
                 result["duplicates"],
                 result["failures"],
+                time.monotonic() - cycle_started,
             )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             LOGGER.error(
-                "Recent candle refresh cycle failed: error_type=%s",
-                type(exc).__name__,
+                "Recent candle refresh cycle failed: error_type=%s duration_seconds=%.1f",
+                type(exc).__name__, time.monotonic() - cycle_started,
             )
 
         try:
