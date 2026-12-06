@@ -455,3 +455,54 @@ async def test_backfill_does_not_run_daily_coverage_aggregate_for_never_attempte
         assert result["tasks_completed"] == 1
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_backfill_coverage_batch_timeout_falls_back_to_exact_timestamp_verification():
+    from sqlalchemy.exc import OperationalError
+
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    client = FlakyBitbankClient()
+    processor = FakeMarketDataProcessor()
+    task_date = date(2026, 12, 3)
+    task = ("btc_jpy", task_date, "1min")
+    name = backfill_task_job_name(*task)
+
+    class CoverageRepository:
+        async def count_candle_events_by_utc_day(self, **kwargs):
+            raise OperationalError(
+                "coverage aggregate",
+                {},
+                RuntimeError("canceling statement due to statement timeout"),
+            )
+
+        async def get_persisted_candle_timestamps(self, *, timestamps_ms, **kwargs):
+            return set(timestamps_ms)
+
+    processor.repository = CoverageRepository()
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        assert await repository.claim_scheduler_job(
+            job_name=name, now_ms=NOW, interval_ms=15 * 60 * 1000
+        )
+        await repository.complete_scheduler_job(
+            job_name=name, now_ms=NOW + 1, success=True, state="completed"
+        )
+
+        result = await run_resumable_backfill_tasks(
+            repository, client, processor, [task], now_ms=NOW + 2, max_tasks=1
+        )
+
+        assert result["tasks_attempted"] == 1
+        assert result["tasks_completed"] == 1
+        assert result["tasks_partial"] == 0
+        assert len(client.calls) == 1
+        status = await repository.get_scheduler_job_status(job_name=name)
+        assert status["last_state"] == "completed"
+    finally:
+        await repository.close()
