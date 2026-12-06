@@ -356,6 +356,69 @@ th{letter-spacing:.75px}
 .empty{padding:26px 14px;line-height:1.6}
 @media(max-width:720px){.shell{padding-top:14px}.dashboard-layout{gap:10px}.dashboard-sidebar{border-radius:0 18px 18px 0}.category-intro h2{font-size:22px}.cycle-insight{padding:15px}}
 
+
+/* Motion, feedback and polished interaction layer */
+:root{--ease-out:cubic-bezier(.2,.75,.25,1);--toast-shadow:0 18px 55px rgba(0,0,0,.42)}
+.dashboard-view.view-enter .metric-card,
+.dashboard-view.view-enter .hero-card,
+.dashboard-view.view-enter .panel,
+.dashboard-view.view-enter .cycle-insight{
+  animation:panelRise .58s var(--ease-out) both;
+}
+.dashboard-view.view-enter .metric-card:nth-child(2){animation-delay:55ms}
+.dashboard-view.view-enter .metric-card:nth-child(3){animation-delay:100ms}
+.dashboard-view.view-enter .metric-card:nth-child(4){animation-delay:145ms}
+.dashboard-view.view-enter .panel:nth-of-type(2){animation-delay:65ms}
+.dashboard-view.view-enter .panel:nth-of-type(3){animation-delay:110ms}
+@keyframes panelRise{from{opacity:0;transform:translate3d(0,13px,0);filter:blur(2px)}to{opacity:1;transform:translate3d(0,0,0);filter:blur(0)}}
+@keyframes softPulse{0%,100%{box-shadow:0 0 0 0 rgba(86,224,176,0)}50%{box-shadow:0 0 0 5px rgba(86,224,176,.08)}}
+@keyframes toastEnter{from{opacity:0;transform:translate3d(24px,-8px,0) scale(.97);filter:blur(5px)}to{opacity:1;transform:translate3d(0,0,0) scale(1);filter:blur(0)}}
+@keyframes toastExit{to{opacity:0;transform:translate3d(18px,-5px,0) scale(.97)}}
+@keyframes toastProgress{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+@keyframes buttonSpin{to{transform:rotate(360deg)}}
+.dashboard-view{transform-origin:top center}
+.dashboard-view .section-head h2{transition:color .2s ease}
+.menu-link,.btn,.dashboard-mobile-toggle,.category-tab{transition:transform .2s var(--ease-out),border-color .2s ease,background .2s ease,box-shadow .2s ease}
+.menu-link:active,.btn:active,.dashboard-mobile-toggle:active,.category-tab:active{transform:scale(.975)}
+.metric-card{overflow:hidden}
+.metric-card:before{content:"";position:absolute;inset:0 auto 0 -120%;width:70%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.045),transparent);transform:skewX(-18deg);transition:left .65s var(--ease-out);pointer-events:none}
+.metric-card:hover:before{left:150%}
+.metric-icon{transition:transform .3s var(--ease-out),box-shadow .3s ease}
+.metric-card:hover .metric-icon{transform:translateY(-2px) rotate(-5deg);box-shadow:0 5px 18px rgba(86,224,176,.12)}
+.brand-mark{animation:softPulse 4.5s ease-in-out infinite}
+.btn.primary{box-shadow:0 7px 22px rgba(35,122,104,.18)}
+.btn.primary:hover{box-shadow:0 10px 28px rgba(35,122,104,.28)}
+#refreshBtn.is-loading{pointer-events:none;opacity:.8}
+#refreshBtn.is-loading:before{content:"";display:inline-block;width:10px;height:10px;margin-right:7px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-1px;animation:buttonSpin .7s linear infinite}
+#dashboardToastRegion{position:fixed;z-index:10000;top:max(16px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));display:grid;gap:10px;width:min(390px,calc(100vw - 28px));pointer-events:none}
+.dashboard-toast{position:relative;display:grid;grid-template-columns:34px minmax(0,1fr) 28px;gap:11px;align-items:start;overflow:hidden;padding:14px 13px 17px;border:1px solid rgba(130,157,190,.28);border-radius:17px;background:linear-gradient(135deg,rgba(20,34,54,.97),rgba(9,17,30,.97));box-shadow:var(--toast-shadow);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);pointer-events:auto;animation:toastEnter .34s var(--ease-out) both}
+.dashboard-toast.success{border-color:rgba(86,224,176,.42)}
+.dashboard-toast.warning{border-color:rgba(244,197,108,.42)}
+.dashboard-toast.error{border-color:rgba(255,130,146,.48)}
+.toast-icon{width:32px;height:32px;display:grid;place-items:center;border-radius:11px;background:rgba(86,224,176,.12);color:var(--mint);font-size:16px;font-weight:900}
+.dashboard-toast.warning .toast-icon{background:rgba(244,197,108,.13);color:var(--amber)}
+.dashboard-toast.error .toast-icon{background:rgba(255,130,146,.13);color:var(--red)}
+.toast-title{font-size:12px;font-weight:850;letter-spacing:.15px;color:var(--text);line-height:1.35}
+.toast-message{font-size:11px;color:var(--muted);line-height:1.5;margin-top:3px;overflow-wrap:anywhere}
+.toast-close{width:27px;height:27px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:18px;line-height:1}
+.toast-close:hover{background:rgba(255,255,255,.08);color:white}
+.toast-progress{position:absolute;bottom:0;left:0;width:100%;height:2px;background:rgba(255,255,255,.08);transform-origin:left}
+.toast-progress:after{content:"";display:block;height:100%;background:var(--mint);transform-origin:left;animation:toastProgress var(--toast-duration,4s) linear forwards}
+.dashboard-toast.warning .toast-progress:after{background:var(--amber)}
+.dashboard-toast.error .toast-progress:after{background:var(--red)}
+.dashboard-toast.leaving{animation:toastExit .22s ease forwards}
+@media(max-width:620px){
+ #dashboardToastRegion{top:auto;bottom:max(14px,env(safe-area-inset-bottom));left:14px;right:14px;width:auto}
+ .dashboard-toast{border-radius:15px;padding:12px}
+}
+@media(prefers-reduced-motion:reduce){
+ .dashboard-view.view-enter .metric-card,.dashboard-view.view-enter .hero-card,.dashboard-view.view-enter .panel,.dashboard-view.view-enter .cycle-insight,
+ .brand-mark,.dashboard-toast,.toast-progress:after,#refreshBtn.is-loading:before{animation:none!important}
+ .metric-card:before{display:none}
+ .metric-card,.metric-icon,.menu-link,.btn,.dashboard-mobile-toggle,.category-tab{transition:none!important}
+ .menu-link:active,.btn:active,.dashboard-mobile-toggle:active,.category-tab:active{transform:none}
+}
+
 </style>
 <script>
   tailwind.config = {
@@ -803,6 +866,53 @@ function explainReason(raw){
   if(s.includes("microstructure")||s.includes("order_book")||s.includes("slippage"))return "Order-book liquidity or slippage conditions were not acceptable.";
   return "A data, strategy, or safety check did not approve the trade.";
 }
+
+let toastRegion=null;
+function showToast(title,message="",type="success",duration=4200){
+  if(!toastRegion){
+    toastRegion=document.createElement("div");
+    toastRegion.id="dashboardToastRegion";
+    toastRegion.setAttribute("aria-label","Notifications");
+    toastRegion.setAttribute("aria-live","polite");
+    toastRegion.setAttribute("aria-relevant","additions");
+    document.body.appendChild(toastRegion);
+  }
+  const toast=document.createElement("div");
+  toast.className="dashboard-toast "+(type==="error"?"error":type==="warning"?"warning":"success");
+  toast.setAttribute("role",type==="error"?"alert":"status");
+  const icon=document.createElement("span");
+  icon.className="toast-icon";
+  icon.setAttribute("aria-hidden","true");
+  icon.textContent=type==="error"?"!":type==="warning"?"!":"✓";
+  const copy=document.createElement("div");
+  const heading=document.createElement("div");
+  heading.className="toast-title";
+  heading.textContent=String(title||"Notification");
+  const detail=document.createElement("div");
+  detail.className="toast-message";
+  detail.textContent=String(message||"");
+  copy.append(heading,detail);
+  const close=document.createElement("button");
+  close.type="button";
+  close.className="toast-close";
+  close.setAttribute("aria-label","Dismiss notification");
+  close.textContent="×";
+  const progress=document.createElement("span");
+  progress.className="toast-progress";
+  toast.style.setProperty("--toast-duration",Math.max(1800,duration)+"ms");
+  toast.append(icon,copy,close,progress);
+  toastRegion.appendChild(toast);
+  const remove=()=>{
+    if(!toast.isConnected)return;
+    toast.classList.add("leaving");
+    window.setTimeout(()=>toast.remove(),240);
+  };
+  const timerId=window.setTimeout(remove,duration);
+  close.addEventListener("click",()=>{window.clearTimeout(timerId);remove()},{once:true});
+  toast.addEventListener("mouseenter",()=>{window.clearTimeout(timerId);progress.style.animationPlayState="paused"},{once:true});
+  return toast;
+}
+
 async function request(path,options={}){
   const headers={...(options.headers||{})};
   if(options.body!==undefined)headers["Content-Type"]="application/json";
@@ -1496,6 +1606,7 @@ async function runAutoEntryNow(){
   button.dataset.running="true";
   updateRunNowControl();
   setText("runNowNote","Starting an immediate paper cycle. Risk and strategy gates remain unchanged.");
+  showToast("Paper cycle started","The bot is checking the market. All risk and safety rules remain active.","warning",5200);
   try{
     const before=await request("scheduler");
     const previousStartedAt=Number(before.last_auto_entry_started_at_ms)||0;
@@ -1506,6 +1617,7 @@ async function runAutoEntryNow(){
     const label=state==="filled"?"Paper BUY fill Details":state==="no_trade"?"Cycle Details · Details trade Details":state==="blocked"?"Safety gate trade Unknown":state==="error"?"Cycle error Details":"Cycle Details";
     setText("runNowNote",label+" · Reloading coin-level AI/Python decisions. Live trading remains disabled.");
     setConnection(label,state==="error"?"warn":"good");
+    showToast(state==="filled"?"Paper trade filled":state==="error"?"Paper cycle error":state==="blocked"?"Trade blocked by safety rules":"Paper cycle completed",state==="filled"?"A simulated paper order was recorded.":state==="error"?(completed.last_auto_entry_error||"Check scheduler details for the error."):"No live exchange order was sent.",state==="error"?"error":state==="blocked"?"warning":"success");
     await refreshDashboard();
     if(state==="error" && completed.last_auto_entry_error){
       setText("runNowNote",label+" · "+completed.last_auto_entry_error);
@@ -1513,17 +1625,19 @@ async function runAutoEntryNow(){
   }catch(error){
     if(error.status===429)manualRunCooldownUntil=Math.max(manualRunCooldownUntil,Date.now()+120000);
     setText("runNowNote",error.message);
+    showToast("Paper cycle could not finish",error.message,"error",6000);
     setConnection("Manual run Details",error.status===409||error.status===429?"warn":"bad");
   }finally{
     delete button.dataset.running;
     updateRunNowControl();
   }
 }
-async function refreshDashboard(){
+async function refreshDashboard(showNotice=false){
   if(!connected)return;
   if(refreshing){refreshPending=true;return}
   refreshing=true;
-  $("refreshBtn").textContent="↻ Loading";
+  $("refreshBtn").classList.add("is-loading");
+  $("refreshBtn").textContent="Refreshing";
   setConnection("Unknown","neutral");
   const [activity,performance,portfolio,scheduler,shadows]=await Promise.allSettled([
     request("activity?limit=100"),request("performance"),request("portfolio?limit=20"),request("scheduler"),request("shadow-trades?limit=100")
@@ -1566,8 +1680,10 @@ async function refreshDashboard(){
   const failed=[activity,performance,portfolio,scheduler,shadows].filter(x=>x.status==="rejected").length;
   setConnection(failed===0?"Connected · No records yet Details":failed+"Unknown load Details",failed===0?"good":"warn");
   setText("lastUpdated","Unknown: "+new Date().toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo"}));
+  $("refreshBtn").classList.remove("is-loading");
   $("refreshBtn").textContent="↻ Refresh";
   refreshing=false;
+  if(showNotice)showToast(failed===0?"Dashboard refreshed":"Dashboard partially refreshed",failed===0?"All dashboard data is up to date.":failed+" data source(s) could not be refreshed.",failed===0?"success":"warning");
   if(refreshPending&&connected){
     refreshPending=false;
     void refreshDashboard();
@@ -1589,11 +1705,13 @@ async function connect(){
     $("dashboardPassword").value="";
     if(passwordSetupRequired){passwordSetupRequired=false;$("dashboardSetupToken").value="";}
     connected=true;setAuthUI(true);setConnection("Authenticated","good");
+    showToast(passwordSetupRequired?"Password created":"Welcome back","Your secure paper-trading dashboard is connected.","success");
     await refreshDashboard();
     if(timer)clearInterval(timer);
     timer=setInterval(refreshDashboard,30000);
   }catch(error){
     connected=false;setText("authState",error.status===401?"Password Details":error.message);
+    showToast("Login failed",error.message,"error");
     setConnection("Login required","bad");
     $("activityList").innerHTML='<div class="error">'+safe(error.message)+'</div>';
   }finally{
@@ -1607,6 +1725,7 @@ async function logout(){
   timer=null;
   setAuthUI(false);
   setConnection("Logout Details","neutral");
+  showToast("Logged out","Your dashboard session has ended.","warning");
   $("activityList").innerHTML='<div class="empty">Log in with your dashboard password to view the private decision log.</div>';
 }
 function setupDashboardCategories(){
@@ -1767,7 +1886,15 @@ function setupDashboardCategories(){
   };
   const activate=(category,scroll=false,targetId=null)=>{
     if(!views[category])return;
-    for(const [id,view] of Object.entries(views))view.hidden=id!==category;
+    for(const [id,view] of Object.entries(views)){
+      view.hidden=id!==category;
+      if(id===category){
+        view.classList.remove("view-enter");
+        void view.offsetWidth;
+        view.classList.add("view-enter");
+        window.setTimeout(()=>view.classList.remove("view-enter"),900);
+      }
+    }
     tabs.querySelectorAll("[data-category]").forEach(button=>{
       const active=button.dataset.category===category;
       button.classList.toggle("active",active);
