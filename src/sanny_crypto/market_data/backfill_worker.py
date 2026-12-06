@@ -8,9 +8,9 @@ from datetime import datetime, timezone
 from sanny_crypto.paper.runner import (
     BACKFILL_LOOKBACK_DAYS,
     build_backfill_tasks,
-    has_walk_forward_history,
     run_resumable_backfill_tasks,
 )
+from sanny_crypto.selection.coverage import SelectionDataReadiness, requires_historical_backfill
 
 LOGGER = logging.getLogger(__name__)
 
@@ -80,9 +80,10 @@ class HistoricalBackfillWorker:
                     limit=settings.paper_auto_entry_candle_limit,
                     now_ms=checked_at_ms,
                 )
-                if has_walk_forward_history(
+                readiness = SelectionDataReadiness().evaluate(
                     candidate.pair, frames, now_ms=checked_at_ms
-                ):
+                )
+                if not requires_historical_backfill(readiness):
                     return None
                 return candidate.pair.lower()
 
