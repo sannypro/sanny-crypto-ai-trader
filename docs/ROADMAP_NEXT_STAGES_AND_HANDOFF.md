@@ -86,6 +86,13 @@
 - The same filter is wired into the Render historical backfill worker and GitHub Actions runner. Tests cover stale-only, all three timeframe future-close blockers, empty reasons, and stale-plus-missing/gapped/invalid history.
 - Do not merge/deploy until both PR and main CI pass; then verify stale-only pairs stop appearing in historical task logs while recent-candle refresh continues to update them.
 
+### Stage 10.2 provider diagnostics — implementation pending CI
+
+- The live scheduled paper run at 2026-12-05 21:37 UTC showed Gemini primary HTTP 429 followed by same-provider Lite fallback; the cycle completed without a paper fill. Render preflight confirms Gemini and OpenRouter credentials configured, while Groq is not configured there.
+- Existing main already has multi-provider order Gemini -> optional Groq -> OpenRouter and pair-level failure handling. The new change adds safe structured Gemini quota category/ID/metric/value/model/location and retry-delay metadata without persisting provider messages, response bodies, prompts or credentials.
+- OpenAI-compatible fallback parsing accepts both string content and text-part arrays, and records bounded shape/finish-reason/validation codes when a provider returns malformed structured output.
+- Provider order, configured models, risk gates, trade cadence, cash, paper-only mode and live-order permissions are unchanged. CI must pass before merge/deploy.
+
 ### Important interpretation
 The project has substantial modules (market ingestion, scanner, indicators, microstructure, news, Gemini analysis, Python strategy validation, walk-forward research, risk engine, paper ledger/execution, scheduler, shadow tracking, dashboard). However, feature presence and unit tests do not prove that the full production pipeline is reliable. No paper fills had been recorded in the inspected snapshot, so paper-forward performance was not yet established.
 
