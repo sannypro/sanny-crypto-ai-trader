@@ -9,6 +9,10 @@ from sanny_crypto.paper.models import PaperAutoEntryCycleResponse, PaperEntryReq
 
 LOGGER = logging.getLogger(__name__)
 MAX_LATEST_1M_CANDLE_AGE_MS = 300_000
+# Gemini only receives the most recent 60 bars per timeframe. Keep a small
+# buffer for the freshness/availability checks instead of reading 12,000 bars
+# for each candidate before the strategy stage has independently requested its own history.
+SNAPSHOT_CANDLE_LIMIT = 300
 
 
 class PaperAutoEntryService:
@@ -52,6 +56,7 @@ class PaperAutoEntryService:
         self.news_intelligence_service = news_intelligence_service
         self.max_pairs = max_pairs
         self.candle_limit = candle_limit
+        self.snapshot_candle_limit = min(candle_limit, SNAPSHOT_CANDLE_LIMIT)
         self.entry_interval_seconds = entry_interval_seconds
         self.enabled = enabled
         self.audit_repository = audit_repository
@@ -152,7 +157,7 @@ class PaperAutoEntryService:
 
     async def _build_market_snapshot(self, pair: str, ticker, *, now_ms: int):
         frames = await self.backtest_service.load_frames(
-            pair, limit=self.candle_limit, now_ms=now_ms
+            pair, limit=self.snapshot_candle_limit, now_ms=now_ms
         )
         required = ("1min", "5min", "15min")
         missing = [interval for interval in required if len(frames.get(interval, [])) < 60]

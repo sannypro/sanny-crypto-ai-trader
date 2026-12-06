@@ -343,3 +343,41 @@ async def test_shadow_analytics_aggregates_all_candidates_and_reports_bounded_re
         assert analytics["last_7d"]["total_candidates"] == 3
     finally:
         await repository.close()
+
+
+
+@pytest.mark.asyncio
+async def test_shadow_tracker_processes_pending_pairs_in_fair_bounded_batches():
+    pairs = ["btc_jpy", "eth_jpy", "xrp_jpy", "sol_jpy", "ada_jpy", "dot_jpy"]
+    rows = [
+        {
+            "shadow_id": f"shadow-{pair}",
+            "generated_at_ms": NOW,
+            "pair": pair,
+            "entry_price_jpy": "100",
+            "fee_bps_per_side": "12",
+            "slippage_bps_per_side": "5",
+            "spread_cost_bps": "10",
+            "reference_notional_jpy": "10000",
+            "horizon_results_json": {
+                horizon: {"status": "pending", "target_at_ms": NOW + offset}
+                for horizon, offset in HORIZONS_MS.items()
+            },
+        }
+        for pair in pairs
+    ]
+    market = FakeMarketData([])
+    tracker = PaperShadowTradeTracker(
+        paper_ledger_repository=FakeShadowLedger(rows),
+        market_data_repository=market,
+        check_interval_ms=60_000,
+        max_pairs_per_check=4,
+    )
+
+    assert await tracker.process_pending(now_ms=NOW) == 0
+    first_batch = [call[0] for call in market.calls]
+    assert first_batch == ["ada_jpy", "btc_jpy", "dot_jpy", "eth_jpy"]
+
+    assert await tracker.process_pending(now_ms=NOW + 60_000) == 0
+    second_batch = [call[0] for call in market.calls[4:]]
+    assert second_batch == ["sol_jpy", "xrp_jpy", "ada_jpy", "btc_jpy"]

@@ -3,7 +3,7 @@
 from typing import Any
 
 from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, func, or_, select
-from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.postgresql import distinct_on, insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -33,6 +33,29 @@ Index(
     market_events.c.event_timestamp_ms, market_events.c.received_at_ms,
 )
 Index("ix_market_events_exchange_timestamp", market_events.c.exchange, market_events.c.event_timestamp_ms)
+
+
+def _build_postgresql_candle_history_statement(*, pair: str, interval: str, limit: int):
+    """Build one-pass latest-revision history query for a fixed timeframe."""
+    return (
+        select(market_events)
+        .where(
+            market_events.c.pair == pair.strip().lower(),
+            market_events.c.event_type == "candle",
+            market_events.c.payload["interval"].as_string() == interval,
+            or_(
+                market_events.c.source == "rest_historical",
+                market_events.c.payload["is_closed"].as_boolean().is_(True),
+            ),
+        )
+        .ext(distinct_on(market_events.c.event_timestamp_ms))
+        .order_by(
+            market_events.c.event_timestamp_ms.desc(),
+            market_events.c.received_at_ms.desc(),
+            market_events.c.event_id.desc(),
+        )
+        .limit(limit)
+    )
 
 
 class SQLAlchemyMarketEventRepository:
@@ -203,42 +226,13 @@ class SQLAlchemyMarketEventRepository:
             market_events.c.payload["is_closed"].as_boolean().is_(True),
         ))
         if self.engine.dialect.name == "postgresql" and interval is not None:
-            # First find only the newest N distinct candle timestamps. This lets
-            # PostgreSQL stop its ordered index scan once the requested history
-            # window is covered, instead of deduplicating the pair's entire history.
-            recent_timestamps = (
-                select(market_events.c.event_timestamp_ms)
-                .where(*filters)
-                .distinct()
-                .order_by(market_events.c.event_timestamp_ms.desc())
-                .limit(limit)
-                .subquery()
-            )
-            # Revisions are then resolved only inside that bounded timestamp set.
-            # event_timestamp_ms is unique within a fixed pair/timeframe.
-            latest_revisions = (
-                select(market_events.c.event_id)
-                .join(
-                    recent_timestamps,
-                    market_events.c.event_timestamp_ms
-                    == recent_timestamps.c.event_timestamp_ms,
-                )
-                .where(*filters)
-                .distinct(market_events.c.event_timestamp_ms)
-                .order_by(
-                    market_events.c.event_timestamp_ms.asc(),
-                    market_events.c.received_at_ms.desc(),
-                    market_events.c.event_id.desc(),
-                )
-                .subquery()
-            )
-            statement = (
-                select(market_events)
-                .join(
-                    latest_revisions,
-                    market_events.c.event_id == latest_revisions.c.event_id,
-                )
-                .order_by(market_events.c.event_timestamp_ms.desc())
+            # DISTINCT ON selects the newest revision for each timestamp before
+            # LIMIT is applied. One ordered pass replaces the nested timestamp scan,
+            # second DISTINCT ON, and event_id rejoin.
+            statement = _build_postgresql_candle_history_statement(
+                pair=pair,
+                interval=interval,
+                limit=limit,
             )
         else:
             # Keep the portable window-function path for SQLite and unfiltered

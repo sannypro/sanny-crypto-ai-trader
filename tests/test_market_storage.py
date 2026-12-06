@@ -284,7 +284,7 @@ async def test_repository_verifies_exact_persisted_closed_candle_timestamps():
 
 
 @pytest.mark.asyncio
-async def test_postgres_candle_history_limits_timestamp_scan_before_revision_deduplication():
+async def test_postgres_candle_history_uses_single_ordered_distinct_on_query():
     class CaptureResult:
         def mappings(self):
             return self
@@ -327,10 +327,14 @@ async def test_postgres_candle_history_limits_timestamp_scan_before_revision_ded
     )
 
     assert rows == []
-    compiled = str(engine.connection.statement.compile(dialect=postgresql.dialect()))
+    compiled = str(engine.connection.statement.compile(
+        dialect=postgresql.dialect(),
+        compile_kwargs={"literal_binds": True},
+    ))
     assert "SELECT DISTINCT ON (market_events.event_timestamp_ms)" in compiled
-    assert "SELECT DISTINCT market_events.event_timestamp_ms" in compiled
-    assert compiled.count("LIMIT") == 1
-    # The limit belongs to the recent-timestamp subquery, before revision lookup.
-    assert compiled.index("LIMIT") < compiled.index(") AS anon_")
     assert "ORDER BY market_events.event_timestamp_ms DESC" in compiled
+    assert "market_events.received_at_ms DESC" in compiled
+    assert "LIMIT 12000" in compiled
+    assert " JOIN " not in compiled
+    assert compiled.count("FROM market_events") == 1
+
