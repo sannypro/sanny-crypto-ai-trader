@@ -83,6 +83,7 @@ class HistoricalBackfillWorker:
                 "tasks_failed": 0,
                 "tasks_deferred": 0,
                 "tasks_skipped_completed": 0,
+                "readiness_scan_failures": 0,
                 "budget_exhausted": False,
             }
         async with self._cycle_lock:
