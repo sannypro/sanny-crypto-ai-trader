@@ -13,7 +13,7 @@ from sanny_crypto.paper.runner import (
 )
 from sanny_crypto.selection.coverage import SelectionDataReadiness, requires_historical_backfill
 
-LOGGER = logging.getLogger(__name__)
+LOGGER = logging.getLogger("uvicorn.error")
 
 
 class HistoricalBackfillWorker:

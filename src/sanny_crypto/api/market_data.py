@@ -25,10 +25,10 @@ router = APIRouter(prefix="/market-data", tags=["normalized-market-data"])
 
 GITHUB_BACKFILL_REPOSITORY = "sannypro/sanny-crypto-ai-trader"
 GITHUB_BACKFILL_WORKFLOW_PATH = ".github/workflows/market-data-backfill.yml"
-LOGGER = logging.getLogger(__name__)
+LOGGER = logging.getLogger("uvicorn.error")
 
 
-async def _run_backfill_cycle_background(app_state, worker, run_id: str, cycle_id: str, started_at_ms: int) -> None:
+async def _run_backfill_cycle_background(app_state, worker, run_id: str, cycle_id: str, trigger_source: str, started_at_ms: int) -> None:
     """Run the bounded history batch after the signed workflow run has been acknowledged."""
     try:
         summary = await worker.run_cycle()
@@ -37,6 +37,7 @@ async def _run_backfill_cycle_background(app_state, worker, run_id: str, cycle_i
             "status": "interrupted",
             "run_id": run_id,
             "cycle_id": cycle_id,
+            "trigger_source": trigger_source,
             "started_at_ms": started_at_ms,
             "finished_at_ms": int(time.time() * 1000),
         }
@@ -47,6 +48,7 @@ async def _run_backfill_cycle_background(app_state, worker, run_id: str, cycle_i
             "status": "failed",
             "run_id": run_id,
             "cycle_id": cycle_id,
+            "trigger_source": trigger_source,
             "started_at_ms": started_at_ms,
             "finished_at_ms": int(time.time() * 1000),
             "error_type": type(exc).__name__,
@@ -60,6 +62,7 @@ async def _run_backfill_cycle_background(app_state, worker, run_id: str, cycle_i
             "status": state,
             "run_id": run_id,
             "cycle_id": cycle_id,
+            "trigger_source": trigger_source,
             "started_at_ms": started_at_ms,
             "finished_at_ms": int(time.time() * 1000),
             "summary": summary,
@@ -258,11 +261,17 @@ async def run_historical_backfill_cycle(
     }
     task = asyncio.create_task(
         _run_backfill_cycle_background(
-            request.app.state, worker, run_id, cycle_id, started_at_ms
+            request.app.state, worker, run_id, cycle_id, trigger_source, started_at_ms
         ),
         name="verified-github-actions-backfill-cycle",
     )
     request.app.state.market_data_backfill_cycle_task = task
+    LOGGER.info(
+        "Historical backfill cycle accepted: trigger_source=%s cycle_id=%s max_tasks=%d",
+        trigger_source,
+        cycle_id,
+        int(getattr(worker, "max_tasks_per_cycle", 12)),
+    )
     return JSONResponse(
         status_code=202,
         content={
@@ -274,6 +283,43 @@ async def run_historical_backfill_cycle(
         },
         headers={"Retry-After": "60"},
     )
+
+
+@router.get("/backfill/cycle/status")
+async def historical_backfill_cycle_status(request: Request) -> dict:
+    """Expose safe progress metadata for the latest bounded historical backfill cycle."""
+    current = getattr(
+        request.app.state, "market_data_backfill_cycle_status", {"status": "idle"}
+    )
+    task = getattr(request.app.state, "market_data_backfill_cycle_task", None)
+    summary = current.get("summary") if isinstance(current, dict) else None
+    summary_fields = (
+        "tasks_attempted",
+        "tasks_completed",
+        "tasks_partial",
+        "tasks_failed",
+        "tasks_empty",
+        "tasks_deferred",
+        "tasks_skipped_completed",
+        "budget_exhausted",
+        "unvisited_tasks",
+    )
+    safe_summary = (
+        {key: summary[key] for key in summary_fields if key in summary}
+        if isinstance(summary, dict)
+        else None
+    )
+    return {
+        "status": current.get("status", "idle"),
+        "is_running": bool(task is not None and not task.done()),
+        "trigger_source": current.get("trigger_source"),
+        "run_id": current.get("run_id"),
+        "cycle_id": current.get("cycle_id"),
+        "started_at_ms": current.get("started_at_ms"),
+        "finished_at_ms": current.get("finished_at_ms"),
+        "error_type": current.get("error_type"),
+        "summary": safe_summary,
+    }
 
 
 @router.get("/readiness/market-wide", response_model=MarketWideReadinessResponse)
