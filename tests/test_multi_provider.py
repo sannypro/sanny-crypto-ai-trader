@@ -1,7 +1,12 @@
 import httpx
+import pytest
 from pydantic import SecretStr
 
-from sanny_crypto.intelligence.gemini import GeminiNotConfiguredError, GeminiPrimaryMarketAnalysis
+from sanny_crypto.intelligence.gemini import (
+    GeminiInterpretationError,
+    GeminiNotConfiguredError,
+    GeminiPrimaryMarketAnalysis,
+)
 from sanny_crypto.intelligence.multi_provider import MultiProviderMarketInterpreter
 
 
