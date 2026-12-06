@@ -57,7 +57,7 @@ async def test_backfill_worker_includes_active_pairs_even_when_not_trade_eligibl
             assert quote_currency == "JPY"
             assert limit == 200
             assert now_ms == now_ms_expected
-            return SimpleNamespace(candidates=candidates, eligible_count=2)
+            return SimpleNamespace(candidates=candidates, eligible_count=2, universe_count=len(pairs))
 
     class Backtest:
         async def load_frames(self, pair, *, limit, now_ms):
@@ -155,3 +155,19 @@ async def test_backfill_worker_rejects_unbounded_cycle_configuration():
             application=application,
             max_tasks_per_cycle=19,
         )
+
+
+@pytest.mark.asyncio
+async def test_cycle_lock_skips_duplicate_backfill_triggers():
+    worker = HistoricalBackfillWorker(
+        application=SimpleNamespace(state=SimpleNamespace()),
+        interval_seconds=300,
+        initial_delay_seconds=0,
+        max_tasks_per_cycle=12,
+    )
+
+    async with worker._cycle_lock:
+        summary = await worker.run_cycle()
+
+    assert summary["state"] == "already_running"
+    assert summary["tasks_attempted"] == 0

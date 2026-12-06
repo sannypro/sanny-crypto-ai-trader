@@ -1,3 +1,7 @@
+import hashlib
+import hmac
+import time
+
 from pydantic import SecretStr
 from fastapi.testclient import TestClient
 
@@ -63,3 +67,93 @@ def test_backfill_route_accepts_authorized_bounded_request():
             app.dependency_overrides.pop(get_bitbank_client, None)
         else:
             app.dependency_overrides[get_bitbank_client] = original_override
+
+
+class FakeHistoricalBackfillWorker:
+    def __init__(self):
+        self.calls = 0
+
+    async def run_cycle(self):
+        self.calls += 1
+        return {"tasks_attempted": 12, "tasks_completed": 12, "tasks_failed": 0}
+
+
+def make_signature(token: str, timestamp: str, body: bytes) -> str:
+    message = timestamp.encode("ascii") + b"." + body
+    return hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def test_scheduled_backfill_cycle_uses_timestamped_hmac_without_sending_secret():
+    with TestClient(app) as client:
+        worker = FakeHistoricalBackfillWorker()
+        client.app.state.market_data_backfill_worker = worker
+        url = "/api/v1/market-data/backfill/cycle"
+        body = b'{"source": "supabase-cron"}'
+
+        client.app.state.settings = Settings()
+        disabled = client.post(url, content=body)
+        assert disabled.status_code == 503
+
+        token = "c" * 64
+        client.app.state.settings = Settings(backfill_admin_token=SecretStr(token))
+        timestamp = str(int(time.time()))
+        valid_signature = make_signature(token, timestamp, body)
+
+        denied = client.post(
+            url,
+            content=body,
+            headers={
+                "X-Backfill-Timestamp": timestamp,
+                "X-Backfill-Signature": "0" * 64,
+            },
+        )
+        assert denied.status_code == 403
+        assert worker.calls == 0
+
+        expired_timestamp = str(int(time.time()) - 301)
+        expired = client.post(
+            url,
+            content=body,
+            headers={
+                "X-Backfill-Timestamp": expired_timestamp,
+                "X-Backfill-Signature": make_signature(
+                    token, expired_timestamp, body
+                ),
+            },
+        )
+        assert expired.status_code == 403
+        assert worker.calls == 0
+
+        wrong_payload = b'{"source": "other"}'
+        rejected_payload = client.post(
+            url,
+            content=wrong_payload,
+            headers={
+                "X-Backfill-Timestamp": timestamp,
+                "X-Backfill-Signature": make_signature(
+                    token, timestamp, wrong_payload
+                ),
+            },
+        )
+        assert rejected_payload.status_code == 403
+        assert worker.calls == 0
+
+        response = client.post(
+            url,
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-Backfill-Timestamp": timestamp,
+                "X-Backfill-Signature": valid_signature,
+            },
+        )
+        assert response.status_code == 200
+        assert response.json() == {
+            "status": "completed",
+            "summary": {
+                "tasks_attempted": 12,
+                "tasks_completed": 12,
+                "tasks_failed": 0,
+            },
+        }
+        assert worker.calls == 1

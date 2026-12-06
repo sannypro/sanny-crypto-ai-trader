@@ -1,9 +1,12 @@
 """Read-only endpoints for stored, normalized market-data events."""
 
 import asyncio
+import hashlib
+import hmac
+import json
 import time
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 
 from sanny_crypto.exchange.bitbank.catalog import BitbankCatalogError
 from sanny_crypto.exchange.bitbank.client import BitbankAPIError
@@ -16,6 +19,10 @@ from sanny_crypto.selection.models import (
 
 
 router = APIRouter(prefix="/market-data", tags=["normalized-market-data"])
+
+BACKFILL_SIGNATURE_MAX_AGE_SECONDS = 300
+BACKFILL_SIGNATURE_BODY = {"source": "supabase-cron"}
+BACKFILL_SIGNATURE_MAX_BODY_BYTES = 128
 
 
 def get_processor(request: Request) -> MarketDataProcessor:
@@ -55,6 +62,84 @@ async def market_data_status(request: Request):
         "quality_metrics": processor.quality_status(),
     }
 
+
+@router.post("/backfill/cycle")
+async def run_historical_backfill_cycle(
+    request: Request,
+    x_backfill_timestamp: str | None = Header(
+        default=None, alias="X-Backfill-Timestamp"
+    ),
+    x_backfill_signature: str | None = Header(
+        default=None, alias="X-Backfill-Signature"
+    ),
+):
+    """Run one bounded historical batch authenticated by a short-lived HMAC signature."""
+    settings = request.app.state.settings
+    configured_token = settings.backfill_admin_token
+    if configured_token is None or not configured_token.get_secret_value():
+        raise HTTPException(
+            status_code=503,
+            detail="Scheduled historical backfill is not configured.",
+        )
+
+    # Keep the externally-triggered endpoint narrow: one tiny, fixed JSON body,
+    # a short timestamp window, and an HMAC signature. The shared secret itself
+    # never travels through pg_net's queued HTTP headers.
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > BACKFILL_SIGNATURE_MAX_BODY_BYTES:
+                raise HTTPException(status_code=413, detail="Backfill request body is too large.")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length.") from exc
+    raw_body = await request.body()
+    if len(raw_body) > BACKFILL_SIGNATURE_MAX_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Backfill request body is too large.")
+
+    try:
+        payload = json.loads(raw_body)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=403, detail="Invalid backfill schedule signature.") from exc
+    if payload != BACKFILL_SIGNATURE_BODY:
+        raise HTTPException(status_code=403, detail="Invalid backfill schedule signature.")
+
+    if (
+        not x_backfill_timestamp
+        or not x_backfill_timestamp.isascii()
+        or not x_backfill_timestamp.isdecimal()
+        or len(x_backfill_timestamp) > 12
+        or not x_backfill_signature
+        or len(x_backfill_signature) != 64
+    ):
+        raise HTTPException(status_code=403, detail="Invalid backfill schedule signature.")
+
+    timestamp_seconds = int(x_backfill_timestamp)
+    now_seconds = int(time.time())
+    if abs(now_seconds - timestamp_seconds) > BACKFILL_SIGNATURE_MAX_AGE_SECONDS:
+        raise HTTPException(status_code=403, detail="Expired backfill schedule signature.")
+
+    # PostgreSQL jsonb::text uses the same stable key ordering and whitespace as
+    # this canonical representation for the fixed ASCII payload above.
+    canonical_body = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    if raw_body != canonical_body:
+        raise HTTPException(status_code=403, detail="Invalid backfill schedule signature.")
+    signed_message = x_backfill_timestamp.encode("ascii") + b"." + canonical_body
+    expected_signature = hmac.new(
+        configured_token.get_secret_value().encode("utf-8"),
+        signed_message,
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(x_backfill_signature.lower(), expected_signature):
+        raise HTTPException(status_code=403, detail="Invalid backfill schedule signature.")
+
+    worker = getattr(request.app.state, "market_data_backfill_worker", None)
+    if worker is None:
+        raise HTTPException(status_code=503, detail="Historical backfill worker is unavailable.")
+    summary = await worker.run_cycle()
+    return {
+        "status": summary.get("state", "completed"),
+        "summary": summary,
+    }
 
 
 @router.get("/readiness/market-wide", response_model=MarketWideReadinessResponse)
