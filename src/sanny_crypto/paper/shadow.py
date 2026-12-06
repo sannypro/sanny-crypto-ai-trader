@@ -102,6 +102,9 @@ class PaperShadowTradeTracker:
                 grouped.setdefault(pair, []).append(row)
 
         pair_order = sorted(grouped)
+        if not pair_order:
+            self.last_pairs_inspected = ()
+            return 0
         start_index = 0
         if self._last_pair_cursor is not None:
             start_index = next(
