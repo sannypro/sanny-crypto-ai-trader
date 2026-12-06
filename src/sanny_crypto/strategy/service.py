@@ -1,4 +1,5 @@
 """Load closed multi-timeframe candles and current news-risk context."""
+import asyncio
 import time
 from typing import Protocol
 
@@ -148,7 +149,12 @@ class StrategyResearchService:
                 )[-limit:]
         articles = await self.news_repository.list_recent(limit=200)
         guard = self._news_guard(articles, now_ms=now)
-        return self.engine.evaluate(
-            normalized_pair, frames, news_guard=guard,
-            fee_bps_per_side=fee_bps_per_side, fee_source=fee_source, now_ms=now,
+        return await asyncio.to_thread(
+            self.engine.evaluate,
+            normalized_pair,
+            frames,
+            news_guard=guard,
+            fee_bps_per_side=fee_bps_per_side,
+            fee_source=fee_source,
+            now_ms=now,
         )
