@@ -31,12 +31,12 @@ def create_database_engine(database_url: str):
     if (url.host or "").endswith(".pooler.supabase.com"):
         # Supavisor session capacity is shared by Render instances, scheduled
         # GitHub Actions and other project workers. Keep the per-process pool
-        # bounded for rolling deploy overlap while allowing the paper scheduler,
-        # candle refresh and bounded backfill-readiness worker to make progress.
+        # Two sessions per process cap rolling-deploy overlap at four sessions.
+        # Let background tasks queue for longer rather than expanding Supavisor usage.
         options.update({
-            "pool_size": 3,
+            "pool_size": 2,
             "max_overflow": 0,
-            "pool_timeout": 30,
+            "pool_timeout": 90,
             "pool_use_lifo": True,
         })
     return create_async_engine(url, **options)
