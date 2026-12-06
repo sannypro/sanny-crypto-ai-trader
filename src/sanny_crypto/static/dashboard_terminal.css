@@ -331,6 +331,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
  .workspace-tab,.btn,.metric-card{transition:none!important}
 }
 
+.workspace-tab-label-mobile{display:none!important}
+
 /* iPhone / small-screen app experience: deliberate mobile layout, not a scaled desktop. */
 @media(max-width:760px){
   html,body{width:100%;min-width:0;overflow-x:hidden}
