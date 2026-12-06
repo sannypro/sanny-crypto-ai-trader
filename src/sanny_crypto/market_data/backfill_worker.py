@@ -137,7 +137,7 @@ class HistoricalBackfillWorker:
             for index, candidate in enumerate(eligible)
         }
         # The full 43-pair scan previously issued up to 129 sequential history
-        # reads in one cycle and could starve the two-connection Supavisor pool.
+        # reads in one cycle and could monopolize the app's single Supavisor session.
         # Inspect a rotating four-pair window per five-minute cycle instead. The
         # deterministic time bucket and stable pair ordering keep rotation fair
         # across process restarts even when scanner ranks change between cycles.
