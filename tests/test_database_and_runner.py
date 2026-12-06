@@ -172,9 +172,11 @@ async def test_postgres_metadata_initialization_revokes_client_grants_when_rls_e
         async def run_sync(self, callback, *args):
             self.calls.append(("run_sync", None, None))
 
+        scalar_values = [True, True]
+
         async def scalar(self, statement, params=None):
             self.calls.append(("scalar", str(statement), params))
-            return True
+            return self.scalar_values.pop(0)
 
         async def execute(self, statement, params=None):
             self.calls.append(("execute", str(statement), params))
@@ -186,14 +188,15 @@ async def test_postgres_metadata_initialization_revokes_client_grants_when_rls_e
     await initialize_metadata(connection, metadata)
 
     assert [kind for kind, _, _ in connection.calls] == [
-        "run_sync", "scalar", "execute"
+        "run_sync", "scalar", "scalar", "execute"
     ]
     assert connection.calls[1][2] == {
         "schema_name": "public",
         "table_name": "market_events",
     }
-    assert "REVOKE ALL PRIVILEGES" in connection.calls[2][1]
-    assert "FROM anon, authenticated, PUBLIC" in connection.calls[2][1]
+    assert "aclexplode" in connection.calls[2][1]
+    assert "REVOKE ALL PRIVILEGES" in connection.calls[3][1]
+    assert "FROM anon, authenticated, PUBLIC" in connection.calls[3][1]
 
 
 @pytest.mark.asyncio
@@ -212,9 +215,11 @@ async def test_postgres_metadata_initialization_enables_rls_when_missing():
         async def run_sync(self, callback, *args):
             self.calls.append(("run_sync", None, None))
 
+        scalar_values = [False, True]
+
         async def scalar(self, statement, params=None):
             self.calls.append(("scalar", str(statement), params))
-            return False
+            return self.scalar_values.pop(0)
 
         async def execute(self, statement, params=None):
             self.calls.append(("execute", str(statement), params))
@@ -226,11 +231,46 @@ async def test_postgres_metadata_initialization_enables_rls_when_missing():
     await initialize_metadata(connection, metadata)
 
     assert [kind for kind, _, _ in connection.calls] == [
-        "run_sync", "scalar", "execute", "execute"
+        "run_sync", "scalar", "execute", "scalar", "execute"
     ]
     assert "ALTER TABLE" in connection.calls[2][1]
     assert "ENABLE ROW LEVEL SECURITY" in connection.calls[2][1]
-    assert "REVOKE ALL PRIVILEGES" in connection.calls[3][1]
+    assert "REVOKE ALL PRIVILEGES" in connection.calls[4][1]
+
+
+@pytest.mark.asyncio
+async def test_postgres_metadata_initialization_skips_revoke_when_no_public_grants():
+    from sqlalchemy import Column, MetaData, String, Table
+    from sqlalchemy.dialects.postgresql.base import PGDialect
+
+    from sanny_crypto.database import initialize_metadata
+
+    class FakeConnection:
+        dialect = PGDialect()
+
+        def __init__(self):
+            self.calls = []
+            self.scalar_values = [True, False]
+
+        async def run_sync(self, callback, *args):
+            self.calls.append(("run_sync", None, None))
+
+        async def scalar(self, statement, params=None):
+            self.calls.append(("scalar", str(statement), params))
+            return self.scalar_values.pop(0)
+
+        async def execute(self, statement, params=None):
+            self.calls.append(("execute", str(statement), params))
+
+    metadata = MetaData()
+    Table("market_events", metadata, Column("event_id", String, primary_key=True))
+    connection = FakeConnection()
+
+    await initialize_metadata(connection, metadata)
+
+    assert [kind for kind, _, _ in connection.calls] == [
+        "run_sync", "scalar", "scalar"
+    ]
 
 
 @pytest.mark.asyncio
