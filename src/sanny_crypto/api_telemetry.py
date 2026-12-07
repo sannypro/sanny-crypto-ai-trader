@@ -29,13 +29,16 @@ class APIRequestTelemetryMiddleware:
         started_ns = perf_counter_ns()
         status_code = 500
         response_bytes = 0
+        response_complete = False
 
         async def measured_send(message: dict) -> None:
-            nonlocal status_code, response_bytes
+            nonlocal status_code, response_bytes, response_complete
             if message.get("type") == "http.response.start":
                 status_code = int(message.get("status", 500))
             elif message.get("type") == "http.response.body":
                 response_bytes += len(message.get("body", b""))
+                if not message.get("more_body", False):
+                    response_complete = True
             await send(message)
 
         try:
@@ -53,10 +56,11 @@ class APIRequestTelemetryMiddleware:
                 duration_ms = (perf_counter_ns() - started_ns) / 1_000_000
                 self.logger.info(
                     "api_request_telemetry method=%s route=%s status_code=%d "
-                    "duration_ms=%.2f response_bytes=%d",
+                    "duration_ms=%.2f response_bytes=%d response_complete=%s",
                     scope.get("method", "UNKNOWN"),
                     route_path,
                     status_code,
                     duration_ms,
                     response_bytes,
+                    response_complete,
                 )
