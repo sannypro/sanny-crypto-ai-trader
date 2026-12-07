@@ -81,3 +81,36 @@ def test_ticker_gets_service_after_bounded_transaction_burst():
         assert ticker.data["value"] == 500
 
     asyncio.run(scenario())
+
+
+
+def test_stream_queue_window_tracks_raw_enqueue_dequeue_and_backlog_age():
+    async def scenario():
+        stream = BitbankPublicStream(socket_client=FakeSocketClient(), queue_maxsize=2)
+        for value in range(3):
+            await stream._handle_message(message("transactions", "btc_jpy", value))
+        for value in range(3):
+            await stream._handle_message(message("ticker", "btc_jpy", value))
+
+        before_dequeue = stream.drain_queue_metrics_window()
+        assert before_dequeue["transactions_raw_received"] == 3
+        assert before_dequeue["transactions_queue_added"] == 3
+        assert before_dequeue["transactions_dropped"] == 1
+        assert before_dequeue["transactions_queue_high_water"] == 2
+        assert before_dequeue["ticker_raw_received"] == 3
+        assert before_dequeue["ticker_queue_added"] == 1
+        assert before_dequeue["ticker_coalesced"] == 2
+        assert before_dequeue["ticker_queue_high_water"] == 1
+        assert before_dequeue["transactions_oldest_pending_age_ms"] >= 0
+        assert before_dequeue["ticker_oldest_pending_age_ms"] >= 0
+
+        await stream.get_event()
+        await stream.get_event()
+        after_dequeue = stream.drain_queue_metrics_window()
+        assert after_dequeue["transactions_dequeued"] == 1
+        assert after_dequeue["ticker_dequeued"] == 1
+        assert after_dequeue["transactions_queue_high_water"] == 2
+        assert after_dequeue["ticker_queue_high_water"] == 1
+        assert stream.drain_queue_metrics_window()["transactions_queue_high_water"] == 0
+
+    asyncio.run(scenario())
