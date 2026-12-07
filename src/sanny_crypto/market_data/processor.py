@@ -76,9 +76,12 @@ class MarketDataProcessor:
             )
 
     def drain_stream_timing_window(self) -> dict[str, int]:
-        """Return and reset stream lock/write timings since the previous health snapshot."""
+        """Return and reset stream and repository write timings since the last health snapshot."""
         snapshot = dict(self._stream_timing_window)
         self._stream_timing_window.clear()
+        drain_repository = getattr(self.repository, "drain_write_timing_window", None)
+        if callable(drain_repository):
+            snapshot.update(drain_repository())
         return snapshot
 
     def _is_recent_historical_candle(
