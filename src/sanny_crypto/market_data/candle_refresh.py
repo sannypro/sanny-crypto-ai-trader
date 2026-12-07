@@ -27,7 +27,7 @@ SLOW_REFRESH_INTERVAL_SECONDS = 600
 class CandleClient(Protocol):
     async def get_candlesticks(
         self, pair: str, interval: CandleInterval, date: str | None = None,
-        *, lookback_seconds: int = 14_400,
+        *, lookback_seconds: int = 14_400, priority: bool = False,
     ) -> list[Candle]: ...
 
 
@@ -95,15 +95,25 @@ async def refresh_recent_candles(
         "duplicates": 0,
         "failures": 0,
     }
+    request_durations_ms: list[float] = []
 
     async def refresh_pair(pair: str) -> None:
         nonlocal completed_pairs
         for interval in selected_intervals:
             totals["requests"] += 1
             try:
-                candles = await client.get_candlesticks(
-                    pair, interval, lookback_seconds=lookback_seconds
-                )
+                request_started = time.monotonic()
+                try:
+                    candles = await client.get_candlesticks(
+                        pair,
+                        interval,
+                        lookback_seconds=lookback_seconds,
+                        priority=interval == "1min",
+                    )
+                finally:
+                    request_durations_ms.append(
+                        (time.monotonic() - request_started) * 1000
+                    )
                 totals["candles_received"] += len(candles)
                 duration_ms = INTERVAL_MS[interval]
                 recent_closed = [
@@ -156,6 +166,21 @@ async def refresh_recent_candles(
     # The public client applies one shared request-start limiter across these
     # tasks, so bounded parallelism does not create REST request bursts.
     await asyncio.gather(*(bounded_refresh(pair) for pair in normalized_pairs))
+    if request_durations_ms:
+        ordered_durations = sorted(request_durations_ms)
+        totals["request_ms_avg"] = round(
+            sum(ordered_durations) / len(ordered_durations)
+        )
+        p95_index = max(
+            0,
+            min(len(ordered_durations) - 1, int(len(ordered_durations) * 0.95 + 0.999999) - 1),
+        )
+        totals["request_ms_p95"] = round(ordered_durations[p95_index])
+        totals["request_ms_max"] = round(ordered_durations[-1])
+    else:
+        totals["request_ms_avg"] = 0
+        totals["request_ms_p95"] = 0
+        totals["request_ms_max"] = 0
     return totals
 
 
@@ -195,7 +220,8 @@ async def run_candle_refresh_worker(
                 )
                 LOGGER.info(
                     "Recent candle refresh phase: intervals=%s requests=%d received=%d "
-                    "selected=%d accepted=%d duplicates=%d failures=%d duration_seconds=%.1f",
+                    "selected=%d accepted=%d duplicates=%d failures=%d duration_seconds=%.1f "
+                    "request_ms_avg=%d request_ms_p95=%d request_ms_max=%d",
                     ",".join(intervals),
                     result["requests"],
                     result["candles_received"],
@@ -204,6 +230,9 @@ async def run_candle_refresh_worker(
                     result["duplicates"],
                     result["failures"],
                     time.monotonic() - phase_started,
+                    result.get("request_ms_avg", 0),
+                    result.get("request_ms_p95", 0),
+                    result.get("request_ms_max", 0),
                 )
             except asyncio.CancelledError:
                 raise
