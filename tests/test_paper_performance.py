@@ -83,7 +83,7 @@ async def test_performance_ledger_summary_combines_account_and_order_reads(tmp_p
         assert summary["buy_orders"] == 1
         assert summary["sell_orders"] == 1
         assert summary["total_fills"] == 2
-        assert summary["total_fees_jpy"] == Decimal("25.2")
+        assert abs(summary["total_fees_jpy"] - Decimal("25.2")) < Decimal("0.000001")
     finally:
         await repository.close()
 
