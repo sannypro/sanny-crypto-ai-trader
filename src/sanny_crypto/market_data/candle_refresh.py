@@ -177,10 +177,14 @@ async def run_candle_refresh_worker(
     next_slow_refresh = 0.0
     while not stop_event.is_set():
         cycle_started = time.monotonic()
-        refresh_sets = [FAST_REFRESH_INTERVALS]
+        refresh_sets = []
         if time.monotonic() >= next_slow_refresh:
+            # The slow 5m/15m REST batch can take several minutes across the
+            # full pair universe. Run it before 1m so it cannot age the strict
+            # five-minute entry-freshness gate immediately after the refresh.
             refresh_sets.append(SLOW_REFRESH_INTERVALS)
             next_slow_refresh = time.monotonic() + SLOW_REFRESH_INTERVAL_SECONDS
+        refresh_sets.append(FAST_REFRESH_INTERVALS)
 
         for intervals in refresh_sets:
             if stop_event.is_set():
