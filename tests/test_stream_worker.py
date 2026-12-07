@@ -1,4 +1,5 @@
 import logging
+from collections import Counter
 
 from sanny_crypto.exchange.bitbank.stream import PublicStreamEvent
 from sanny_crypto.market_data.stream_worker import BitbankStreamIngestor
@@ -16,18 +17,18 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     worker.connected = True
     class FakeProcessor:
         metrics = {
-        "stream_ticker_lock_wait_count": 2,
-        "stream_ticker_lock_wait_total_ms": 40,
-        "stream_ticker_lock_wait_max_ms": 30,
-        "stream_ticker_repository_write_count": 2,
-        "stream_ticker_repository_write_total_ms": 80,
-        "stream_ticker_repository_write_max_ms": 50,
-        "stream_transaction_lock_wait_count": 1,
-        "stream_transaction_lock_wait_total_ms": 15,
-        "stream_transaction_lock_wait_max_ms": 15,
-        "stream_transaction_repository_write_count": 1,
-        "stream_transaction_repository_write_total_ms": 90,
-        "stream_transaction_repository_write_max_ms": 90,
+            "stream_ticker_lock_wait_count": 2,
+            "stream_ticker_lock_wait_total_ms": 40,
+            "stream_ticker_lock_wait_max_ms": 30,
+            "stream_ticker_repository_write_count": 2,
+            "stream_ticker_repository_write_total_ms": 80,
+            "stream_ticker_repository_write_max_ms": 50,
+            "stream_transaction_lock_wait_count": 1,
+            "stream_transaction_lock_wait_total_ms": 15,
+            "stream_transaction_lock_wait_max_ms": 15,
+            "stream_transaction_repository_write_count": 1,
+            "stream_transaction_repository_write_total_ms": 90,
+            "stream_transaction_repository_write_max_ms": 90,
         }
         window = {
             "stream_ticker_lock_wait_count": 2,
@@ -51,7 +52,6 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
 
     worker.processor = FakeProcessor()
     worker.reconnect_count = 1
-    from collections import Counter
     worker.events_received = Counter()
     worker.last_event_received_at_ms = {}
     worker.last_event_timestamp_ms = {}
@@ -111,3 +111,14 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     assert "transaction_repository_write_window_samples=1" in message
     assert "transaction_repository_write_window_ms_avg=60" in message
     assert "ingest_failures=0" in message
+
+    with caplog.at_level(logging.INFO):
+        worker._log_health(FakeStream())
+
+    messages = [
+        record.message for record in caplog.records
+        if "Bitbank public stream health:" in record.message
+    ]
+    assert "ticker_lock_wait_window_samples=0" in messages[-1]
+    assert "ticker_lock_wait_window_ms_avg=0" in messages[-1]
+    assert "transaction_repository_write_window_samples=0" in messages[-1]
