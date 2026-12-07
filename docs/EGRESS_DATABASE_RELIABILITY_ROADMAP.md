@@ -652,7 +652,7 @@ A cumulative `pg_stat_statements` snapshot for the readiness query showed 557 ca
 
 ## Stage 3.1 — privacy-safe API request telemetry (implemented on branch; validation pending)
 
-Following the Stage 3 read-path inventory, a dedicated ASGI middleware emits one structured log event for each matched API route under the configured API prefix. The event contains only HTTP method, FastAPI route template, status code, elapsed milliseconds, and response-body byte count. Response bytes are counted as ASGI sends body chunks; the body is neither buffered nor logged.
+Following the Stage 3 read-path inventory, a dedicated ASGI middleware emits one structured log event for each matched API route under the configured API prefix. The event contains only HTTP method, FastAPI route template, status code, elapsed milliseconds, response-body byte count, and a response-complete flag. Response bytes are counted as ASGI sends body chunks; the body is neither buffered nor logged. The completion flag prevents an unhandled exception (whose 500 response is generated outside this middleware) from being misrepresented as a fully measured zero-byte response.
 
 Privacy and behavior boundaries:
 - Never log raw URL paths, query strings, request/response headers, cookies, authorization values, request bodies, response bodies, client IP addresses, or database parameters.
@@ -661,7 +661,7 @@ Privacy and behavior boundaries:
 - Do not change dashboard polling cadence, visibility handling, authentication, cache-control behavior, response payloads, database queries, or trading behavior.
 - Request response size is not a direct measurement of Supabase egress or database bytes.
 
-Deterministic tests cover successful responses and exact byte counts, HTTP 401 status capture, query/cookie secrecy, and exclusion of non-API/unmatched routes. The middleware is installed with the configured API prefix.
+Deterministic tests cover successful responses and exact byte counts, HTTP 401 status capture, query/cookie secrecy, exclusion of non-API/unmatched routes, and incomplete-response marking for unhandled 500 errors. The middleware is installed with the configured API prefix.
 
 **Acceptance pending:** CI must pass before this branch is considered validated. Production baseline collection requires a separately approved deployment and a bounded observation window. After deployment, aggregate events by route for request counts, status/error counts, duration distributions, and response-size distributions. Do not change polling, caching, endpoint composition, or SQL until the baseline is reviewed.
 
