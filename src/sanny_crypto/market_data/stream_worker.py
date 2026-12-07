@@ -41,6 +41,9 @@ class BitbankStreamIngestor:
         self.processing_duration_ms_total: Counter[str] = Counter()
         self.processing_duration_ms_max: Counter[str] = Counter()
         self.health_log_interval_seconds = STREAM_HEALTH_LOG_INTERVAL_SECONDS
+        self._last_health_received: Counter[str] = Counter()
+        self._last_health_processed: Counter[str] = Counter()
+        self._last_health_queue_depths: dict[str, int] | None = None
 
     def _record_event(self, event: PublicStreamEvent) -> None:
         key = f"{event.channel}:{event.pair}"
@@ -172,6 +175,50 @@ class BitbankStreamIngestor:
             *transaction_write_window,
             sum(self.ingest_failures.values()),
         )
+
+        queue_depths = {
+            "ticker": int(getattr(stream, "ticker_queue_size", -1)),
+            "transactions": int(getattr(stream, "transaction_queue_size", -1)),
+        }
+        previous_queues = self._last_health_queue_depths or queue_depths
+        throughput_fields: list[str] = []
+        for channel in ("ticker", "transactions"):
+            arrived = self.events_received[channel]
+            processed = self.events_processed[channel]
+            arrival_delta = arrived - self._last_health_received[channel]
+            processed_delta = processed - self._last_health_processed[channel]
+            throughput_fields.extend((
+                f"{channel}_arrived_window={arrival_delta}",
+                f"{channel}_processed_window={processed_delta}",
+                f"{channel}_queue_start={previous_queues[channel]}",
+                f"{channel}_queue_end={queue_depths[channel]}",
+            ))
+            self._last_health_received[channel] = arrived
+            self._last_health_processed[channel] = processed
+        self._last_health_queue_depths = queue_depths
+        logger.info("Bitbank stream throughput window: %s", " ".join(throughput_fields))
+
+        repository_phases = (
+            "repository_deduplication",
+            "repository_connection_acquire",
+            "repository_serialize",
+            "repository_statement_prepare",
+            "repository_sql_execute",
+            "repository_result_materialize",
+            "repository_transaction_complete",
+        )
+        repository_fields: list[str] = []
+        for phase in repository_phases:
+            samples = int(window_metrics.get(f"{phase}_count", 0))
+            total_ms = int(window_metrics.get(f"{phase}_total_ms", 0))
+            max_ms = int(window_metrics.get(f"{phase}_max_ms", 0))
+            average_ms = total_ms // samples if samples else 0
+            repository_fields.extend((
+                f"{phase}_samples={samples}",
+                f"{phase}_ms_avg={average_ms}",
+                f"{phase}_ms_max={max_ms}",
+            ))
+        logger.info("Bitbank repository write window: %s", " ".join(repository_fields))
 
     async def run(self, pairs: list[str]) -> None:
         valid_pairs = sorted({pair.strip().lower() for pair in pairs if pair.strip()})
