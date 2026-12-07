@@ -1375,7 +1375,17 @@ class SQLAlchemyPaperLedgerRepository:
             raise ValueError("Shadow-trade limit must be between 1 and 500.")
         async with self.engine.connect() as connection:
             rows = (await connection.execute(
-                select(paper_shadow_trade_outcomes)
+                select(
+                    paper_shadow_trade_outcomes.c.shadow_id,
+                    paper_shadow_trade_outcomes.c.audit_id,
+                    paper_shadow_trade_outcomes.c.generated_at_ms,
+                    paper_shadow_trade_outcomes.c.pair,
+                    paper_shadow_trade_outcomes.c.strategy,
+                    paper_shadow_trade_outcomes.c.blocked_stage,
+                    paper_shadow_trade_outcomes.c.rejection_reasons_json,
+                    paper_shadow_trade_outcomes.c.entry_price_jpy,
+                    paper_shadow_trade_outcomes.c.horizon_results_json,
+                )
                 .order_by(
                     paper_shadow_trade_outcomes.c.generated_at_ms.desc(),
                     paper_shadow_trade_outcomes.c.shadow_id.desc(),
