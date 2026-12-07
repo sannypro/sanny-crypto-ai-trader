@@ -1,5 +1,7 @@
 """Async SQL storage for normalized market events (SQLite or PostgreSQL)."""
 
+import logging
+import time
 from typing import Any
 
 from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, func, or_, select, text
@@ -13,6 +15,7 @@ from sanny_crypto.market_data.models import NormalizedMarketEvent
 
 
 CANDLE_COVERAGE_QUERY_TIMEOUT_MS = 15_000
+LOGGER = logging.getLogger(__name__)
 
 metadata = MetaData()
 market_events = Table(
@@ -366,18 +369,35 @@ class SQLAlchemyMarketEventRepository:
                 text("SELECT set_config('statement_timeout', :timeout, true)"),
                 {"timeout": f"{CANDLE_COVERAGE_QUERY_TIMEOUT_MS}ms"},
             )
-            rows = (
-                await connection.execute(
-                    statement,
-                    {
-                        "pair": normalized_pair,
-                        "now_ms": int(now_ms),
-                        "one_required": int(required_counts["1min"]),
-                        "five_required": int(required_counts["5min"]),
-                        "fifteen_required": int(required_counts["15min"]),
-                    },
+            query_started = time.perf_counter()
+            try:
+                rows = (
+                    await connection.execute(
+                        statement,
+                        {
+                            "pair": normalized_pair,
+                            "now_ms": int(now_ms),
+                            "one_required": int(required_counts["1min"]),
+                            "five_required": int(required_counts["5min"]),
+                            "fifteen_required": int(required_counts["15min"]),
+                        },
+                    )
+                ).mappings().all()
+            except Exception:
+                LOGGER.exception(
+                    "Candle readiness summary SQL failed: pair=%s duration_ms=%.1f",
+                    normalized_pair,
+                    (time.perf_counter() - query_started) * 1000,
                 )
-            ).mappings().all()
+                raise
+            LOGGER.info(
+                "Candle readiness summary SQL completed: pair=%s intervals=%d "
+                "rows=%d duration_ms=%.1f",
+                normalized_pair,
+                len(required_counts),
+                len(rows),
+                (time.perf_counter() - query_started) * 1000,
+            )
         return {
             str(row["interval_name"]): {
                 "candle_count": int(row["candle_count"] or 0),
