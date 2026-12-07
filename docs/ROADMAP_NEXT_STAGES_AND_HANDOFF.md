@@ -563,3 +563,25 @@ All runs below used read-only `EXPLAIN (ANALYZE, BUFFERS)` inside a transaction 
 - Supabase management SQL calls intermittently failed at connection checkout; a narrow projection was also explicitly canceled by its 15-second statement timeout. Treat these as limitations of the diagnostic session and not as application acceptance results.
 - **Stage 8.13 remains OPEN.** The production backfill/readiness worker is still unavailable because candle refresh remains operator-disabled (the authenticated cycle endpoint is expected to return HTTP 503 under this configuration). All measurements above are SQL-only. Do not claim production worker page timings, readiness improvement, full-universe history readiness, or end-to-end throughput until a permitted bounded worker run measures per-page duration, connection checkout/hold time, returned row counts, and fail-closed behavior.
 - Keep the existing 1,000-row page size, 15-second per-page timeout, exact 9,600 / 1,920 / 640 history thresholds, exclusive cursor semantics, latest-revision selection, closed-candle filtering, and all trading/data/risk gates unchanged. No orders, fills, or live-trading paths were exercised.
+
+
+## Stage 8.28 — Bitbank fee fidelity and independent candle refresh (2026-12-07, 01:20 UTC)
+
+### Verified code and deployment
+- Pair-specific Bitbank taker-fee metadata is passed from the pair catalogue into autonomous strategy research as `fee_bps_per_side` with a `fee_source`. The research service forwards both into `StrategyResearchEngine.evaluate`; candidate round-trip cost uses the selected fee on both sides plus configured slippage on both sides and the spread buffer. If metadata is absent, the configured fee assumption remains the fallback.
+- Compatibility test doubles were updated for the new fee arguments. GitHub Actions for the latest commit `6e5b8ea9f56e794cbc74c3527481195aa2c01035`: CI run 1002 succeeded; Tailwind build run 28 succeeded.
+- Latest Render deployment `dep-dcb0cc0jp5vs73ahqipg` for commit `6e5b8ea` is Live. The running service's health endpoint returned HTTP 200.
+- Candle refresh worker now runs independent bounded loops: 1m on the configured fast cadence, and 5m/15m on a 600-second cadence. This prevents a multi-minute slow-timeframe cycle from delaying the next 1m refresh. Production logs verified a 5m/15m cycle completed with 86 requests, 602 selected candles, zero failures (01:05:18 UTC), while the separate 1m loop continued and completed cycles with 43 requests and zero failures (including 01:09:43, 01:12:28, and 01:17:18 UTC).
+- Historical backfill cycle at 01:17:27 UTC reported scanner_eligible=19, history_universe=43, pairs_needing_history=1, readiness_query_failures=0, tasks_attempted=3, completed=3, partial=0, failed=0, deferred=0.
+- Strategy engine inspection confirms the supplied pair-specific fee is used in the round-trip cost hurdle; it is not merely a display field.
+
+### Production readiness snapshot (01:20 UTC)
+- Read-only candle-event aggregation: 43 pairs total; 27 met all three history thresholds (9,600 x 1m, 1,920 x 5m, 640 x 15m) and the 1m freshness gate; 33 had a fresh 1m candle (age <=300s); 11 remained below at least one full-history threshold. Do not claim full-universe readiness. Continue bounded backfill and recheck.
+- The latest persisted autonomous entry audit was still the 00:16:40 UTC record at the time of this check: state=no_trade, 19 eligible/evaluated pairs. Gemini used `gemini-3.5-flash-lite` fallback after primary 429/503 errors in that older audit. No newer persisted decision audit was present in the queried table at 01:20 UTC, so post-deploy Gemini primary/fallback behavior remains unverified.
+- Paper order count remains 0. Startup preflight confirms `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`. Keep live trading disabled; do not weaken entry, cost, backtest, walk-forward, or portfolio-risk gates to manufacture trades.
+
+### Next work
+1. Verify the next persisted auto-entry audit after the latest deployment, including Gemini primary/fallback model, per-pair fee source, Python rejection reasons, and whether walk-forward validation is reached.
+2. Continue checking the 11 below-threshold pairs and determine which are genuine historical gaps versus pairs with insufficient available listing history; preserve fail-closed readiness.
+3. Recheck 1m freshness across all pairs after repeated slow 5m/15m cycles. Keep the independent 600-second slow cadence unless production evidence shows a regression.
+4. Add/retain tests proving exact fee metadata reaches the strategy engine and changes the computed round-trip hurdle; never relax cost assumptions to force a candidate.
