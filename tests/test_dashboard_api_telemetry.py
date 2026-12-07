@@ -137,3 +137,63 @@ def test_dashboard_refresh_telemetry_does_not_count_body_rejected_by_downstream_
     )
     assert "status=200" in record.message
     assert "response_bytes=0" in record.message
+
+
+def test_dashboard_refresh_telemetry_sums_streamed_response_body_chunks(caplog):
+    import asyncio
+
+    async def app(scope, receive, send):
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 202,
+                "headers": [],
+            }
+        )
+        await send(
+            {
+                "type": "http.response.body",
+                "body": b"first-",
+                "more_body": True,
+            }
+        )
+        await send(
+            {
+                "type": "http.response.body",
+                "body": b"second",
+                "more_body": False,
+            }
+        )
+
+    async def run_request():
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            return None
+
+        middleware = DashboardRefreshTelemetryMiddleware(app)
+        await middleware(
+            {
+                "type": "http",
+                "method": "GET",
+                "path": "/api/v1/paper/activity",
+                "headers": [],
+                "query_string": b"",
+                "server": ("test", 80),
+                "client": ("127.0.0.1", 1234),
+                "scheme": "http",
+                "http_version": "1.1",
+            },
+            receive,
+            send,
+        )
+
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        asyncio.run(run_request())
+
+    record = next(
+        record for record in caplog.records if "dashboard_api_request" in record.message
+    )
+    assert "status=202" in record.message
+    assert "response_bytes=12" in record.message
