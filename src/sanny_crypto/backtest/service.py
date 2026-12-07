@@ -171,7 +171,7 @@ class BacktestService:
             # before the next one, allowing stream writes and health requests to run.
             events = []
             for interval in ("1min", "5min", "15min"):
-                query_limit = int(selected_limits.get(interval, limit))
+                query_limit = int(interval_limits.get(interval, limit))
                 history_start = (
                     now - INTERVAL_MS[interval] * query_limit * history_window_multiplier
                     if history_window_multiplier is not None else None
@@ -268,7 +268,7 @@ class BacktestService:
         frames: dict[str, list[AnalysisCandle]] = {}
         for interval in ("1min", "5min", "15min"):
             rows = [value[1] for key, value in revisions.items() if key[0] == interval]
-            frame_limit = int(selected_limits.get(interval, limit))
+            frame_limit = int(interval_limits.get(interval, limit))
             frames[interval] = sorted(rows, key=lambda item: item.timestamp)[-frame_limit:]
         return frames
 
