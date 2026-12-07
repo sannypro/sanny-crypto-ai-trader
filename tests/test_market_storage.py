@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
 
 import pytest
@@ -48,9 +49,19 @@ async def test_sqlite_repository_bulk_appends_events_and_deduplicates():
     try:
         first = _event()
         second = _event(timestamp=1_700_000_000_100)
+        statements = []
+
+        def record_statement(connection, cursor, statement, parameters, context, executemany):
+            if statement.lstrip().upper().startswith("INSERT INTO MARKET_EVENTS"):
+                statements.append(statement)
+
+        event.listen(repository.engine.sync_engine, "before_cursor_execute", record_statement)
         assert await repository.append_events([first, second, first]) == 2
         assert await repository.append_events([first, second]) == 0
+        event.remove(repository.engine.sync_engine, "before_cursor_execute", record_statement)
 
+        assert len(statements) == 2
+        assert all("), (" in statement for statement in statements)
         rows = await repository.list_events(limit=10)
         assert {row.event_id for row in rows} == {first.event_id, second.event_id}
     finally:
