@@ -474,3 +474,19 @@ async def test_candle_ingest_reports_write_lock_wait_and_repository_time():
     assert summary.repository_write_ms >= 15
     assert "write_lock_wait_ms" not in summary.model_dump()
     assert "repository_write_ms" not in summary.model_dump()
+
+
+def test_stream_timing_window_drains_without_resetting_cumulative_metrics():
+    processor = MarketDataProcessor(MemoryRepository())
+    processor._record_stream_timing("stream_ticker", "lock_wait", 10)
+    processor._record_stream_timing("stream_ticker", "lock_wait", 30)
+    processor._record_stream_timing("stream_ticker", "repository_write", 40)
+
+    first = processor.drain_stream_timing_window()
+    assert first["stream_ticker_lock_wait_count"] == 2
+    assert first["stream_ticker_lock_wait_total_ms"] == 40
+    assert first["stream_ticker_lock_wait_max_ms"] == 30
+    assert first["stream_ticker_repository_write_count"] == 1
+    assert processor.drain_stream_timing_window() == {}
+    assert processor.metrics["stream_ticker_lock_wait_count"] == 2
+    assert processor.metrics["stream_ticker_lock_wait_total_ms"] == 40

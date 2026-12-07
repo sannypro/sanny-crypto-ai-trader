@@ -64,6 +64,8 @@ class BitbankStreamIngestor:
     def _log_health(self, stream: BitbankPublicStream) -> None:
         now_ms = int(time.time() * 1000)
         processor_metrics = getattr(self.processor, "metrics", {})
+        drain_window = getattr(self.processor, "drain_stream_timing_window", None)
+        window_metrics = drain_window() if callable(drain_window) else {}
 
         def timing(prefix: str, phase: str) -> tuple[int, int]:
             key = f"{prefix}_{phase}"
@@ -72,10 +74,23 @@ class BitbankStreamIngestor:
             maximum = int(processor_metrics.get(f"{key}_max_ms", 0))
             return total // count, maximum
 
+        def window_timing(prefix: str, phase: str) -> tuple[int, int, int]:
+            key = f"{prefix}_{phase}"
+            count = int(window_metrics.get(f"{key}_count", 0))
+            if count <= 0:
+                return 0, 0, 0
+            total = int(window_metrics.get(f"{key}_total_ms", 0))
+            maximum = int(window_metrics.get(f"{key}_max_ms", 0))
+            return count, total // count, maximum
+
         ticker_lock_avg, ticker_lock_max = timing("stream_ticker", "lock_wait")
         ticker_write_avg, ticker_write_max = timing("stream_ticker", "repository_write")
         transaction_lock_avg, transaction_lock_max = timing("stream_transaction", "lock_wait")
         transaction_write_avg, transaction_write_max = timing("stream_transaction", "repository_write")
+        ticker_lock_window = window_timing("stream_ticker", "lock_wait")
+        ticker_write_window = window_timing("stream_ticker", "repository_write")
+        transaction_lock_window = window_timing("stream_transaction", "lock_wait")
+        transaction_write_window = window_timing("stream_transaction", "repository_write")
         channels: dict[str, dict[str, int]] = {}
         for channel in ("ticker", "transactions"):
             keys = [key for key in self.events_received if key.startswith(f"{channel}:")]
@@ -112,9 +127,13 @@ class BitbankStreamIngestor:
             "ticker_ingest_ms_avg=%d ticker_ingest_ms_max=%d "
             "ticker_lock_wait_ms_avg=%d ticker_lock_wait_ms_max=%d "
             "ticker_repository_write_ms_avg=%d ticker_repository_write_ms_max=%d "
+            "ticker_lock_wait_window_samples=%d ticker_lock_wait_window_ms_avg=%d ticker_lock_wait_window_ms_max=%d "
+            "ticker_repository_write_window_samples=%d ticker_repository_write_window_ms_avg=%d ticker_repository_write_window_ms_max=%d "
             "transaction_ingest_ms_avg=%d transaction_ingest_ms_max=%d "
             "transaction_lock_wait_ms_avg=%d transaction_lock_wait_ms_max=%d "
             "transaction_repository_write_ms_avg=%d transaction_repository_write_ms_max=%d "
+            "transaction_lock_wait_window_samples=%d transaction_lock_wait_window_ms_avg=%d transaction_lock_wait_window_ms_max=%d "
+            "transaction_repository_write_window_samples=%d transaction_repository_write_window_ms_avg=%d transaction_repository_write_window_ms_max=%d "
             "ingest_failures=%d",
             self.connected,
             self.reconnect_count,
@@ -141,12 +160,16 @@ class BitbankStreamIngestor:
             ticker_lock_max,
             ticker_write_avg,
             ticker_write_max,
+            *ticker_lock_window,
+            *ticker_write_window,
             self.processing_duration_ms_total["transactions"] // max(1, self.events_processed["transactions"]),
             self.processing_duration_ms_max["transactions"],
             transaction_lock_avg,
             transaction_lock_max,
             transaction_write_avg,
             transaction_write_max,
+            *transaction_lock_window,
+            *transaction_write_window,
             sum(self.ingest_failures.values()),
         )
 

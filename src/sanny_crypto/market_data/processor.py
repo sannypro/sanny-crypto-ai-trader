@@ -64,14 +64,22 @@ class MarketDataProcessor:
         self._recent_historical_candle_ids: OrderedDict[str, None] = OrderedDict()
         self._historical_candle_id_cache_capacity = HISTORICAL_CANDLE_ID_CACHE_CAPACITY
         self.metrics: Counter[str] = Counter()
+        self._stream_timing_window: Counter[str] = Counter()
 
     def _record_stream_timing(self, prefix: str, phase: str, duration_ms: int) -> None:
         key = f"{prefix}_{phase}"
-        self.metrics[f"{key}_count"] += 1
-        self.metrics[f"{key}_total_ms"] += duration_ms
-        self.metrics[f"{key}_max_ms"] = max(
-            self.metrics[f"{key}_max_ms"], duration_ms
-        )
+        for metrics in (self.metrics, self._stream_timing_window):
+            metrics[f"{key}_count"] += 1
+            metrics[f"{key}_total_ms"] += duration_ms
+            metrics[f"{key}_max_ms"] = max(
+                metrics[f"{key}_max_ms"], duration_ms
+            )
+
+    def drain_stream_timing_window(self) -> dict[str, int]:
+        """Return and reset stream lock/write timings since the previous health snapshot."""
+        snapshot = dict(self._stream_timing_window)
+        self._stream_timing_window.clear()
+        return snapshot
 
     def _is_recent_historical_candle(
         self, event: NormalizedMarketEvent, *, now_ms: int
