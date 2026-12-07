@@ -58,6 +58,11 @@ class BitbankPublicStream:
     def connected(self) -> bool:
         return bool(self._sio.connected)
 
+    @property
+    def queue_size(self) -> int:
+        """Current buffered event count, exposed for bounded-queue diagnostics."""
+        return self._queue.qsize()
+
     async def connect(self) -> None:
         if self.connected:
             return

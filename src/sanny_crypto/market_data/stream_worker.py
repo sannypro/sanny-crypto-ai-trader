@@ -2,15 +2,18 @@
 
 import asyncio
 import logging
+import time
+from collections import Counter
 from collections.abc import Callable
 
 from sanny_crypto.config import Settings
-from sanny_crypto.exchange.bitbank.stream import BitbankPublicStream
+from sanny_crypto.exchange.bitbank.stream import BitbankPublicStream, PublicStreamEvent
 from sanny_crypto.market_data.processor import MarketDataProcessor
 
 
 logger = logging.getLogger(__name__)
 StreamFactory = Callable[[str], BitbankPublicStream]
+STREAM_HEALTH_LOG_INTERVAL_SECONDS = 60.0
 
 
 class BitbankStreamIngestor:
@@ -30,6 +33,77 @@ class BitbankStreamIngestor:
         self.reconnect_delay_seconds = max(0.5, reconnect_delay_seconds)
         self.connected = False
         self.reconnect_count = 0
+        self.events_received: Counter[str] = Counter()
+        self.last_event_received_at_ms: dict[str, int] = {}
+        self.last_event_timestamp_ms: dict[str, int] = {}
+        self.ingest_failures: Counter[str] = Counter()
+        self.health_log_interval_seconds = STREAM_HEALTH_LOG_INTERVAL_SECONDS
+
+    def _record_event(self, event: PublicStreamEvent) -> None:
+        key = f"{event.channel}:{event.pair}"
+        self.events_received[key] += 1
+        self.last_event_received_at_ms[key] = event.received_at_ms
+        timestamp = event.data.get("timestamp")
+        if isinstance(timestamp, (int, float)):
+            self.last_event_timestamp_ms[key] = int(timestamp)
+        elif event.channel == "transactions":
+            transactions = event.data.get("transactions", [])
+            if isinstance(transactions, list):
+                times = [
+                    int(item["executed_at"])
+                    for item in transactions
+                    if isinstance(item, dict)
+                    and isinstance(item.get("executed_at"), (int, float))
+                ]
+                if times:
+                    self.last_event_timestamp_ms[key] = max(times)
+
+    def _log_health(self, stream: BitbankPublicStream) -> None:
+        now_ms = int(time.time() * 1000)
+        channels: dict[str, dict[str, int]] = {}
+        for channel in ("ticker", "transactions"):
+            keys = [key for key in self.events_received if key.startswith(f"{channel}:")]
+            last_received = [
+                self.last_event_received_at_ms[key]
+                for key in keys
+                if key in self.last_event_received_at_ms
+            ]
+            last_event = [
+                self.last_event_timestamp_ms[key]
+                for key in keys
+                if key in self.last_event_timestamp_ms
+            ]
+            channels[channel] = {
+                "pairs_seen": len(keys),
+                "events": sum(self.events_received[key] for key in keys),
+                "max_receive_age_seconds": (
+                    max(0, now_ms - min(last_received)) // 1000 if last_received else -1
+                ),
+                "max_exchange_event_age_seconds": (
+                    max(0, now_ms - min(last_event)) // 1000 if last_event else -1
+                ),
+            }
+        logger.info(
+            "Bitbank public stream health: connected=%s reconnects=%d "
+            "queue_size=%d dropped_messages=%d ticker_pairs=%d ticker_events=%d "
+            "ticker_max_receive_age_seconds=%d ticker_max_exchange_event_age_seconds=%d "
+            "transaction_pairs=%d transaction_events=%d "
+            "transaction_max_receive_age_seconds=%d transaction_max_exchange_event_age_seconds=%d "
+            "ingest_failures=%d",
+            self.connected,
+            self.reconnect_count,
+            getattr(stream, "queue_size", -1),
+            getattr(stream, "dropped_messages", 0),
+            channels["ticker"]["pairs_seen"],
+            channels["ticker"]["events"],
+            channels["ticker"]["max_receive_age_seconds"],
+            channels["ticker"]["max_exchange_event_age_seconds"],
+            channels["transactions"]["pairs_seen"],
+            channels["transactions"]["events"],
+            channels["transactions"]["max_receive_age_seconds"],
+            channels["transactions"]["max_exchange_event_age_seconds"],
+            sum(self.ingest_failures.values()),
+        )
 
     async def run(self, pairs: list[str]) -> None:
         valid_pairs = sorted({pair.strip().lower() for pair in pairs if pair.strip()})
@@ -45,9 +119,33 @@ class BitbankStreamIngestor:
                 await stream.connect()
                 self.connected = stream.connected
                 logger.info("Bitbank public stream connected for %d pairs", len(valid_pairs))
+                last_health_log = time.monotonic()
 
-                async for event in stream.iter_events():
-                    await self.processor.ingest_stream_event(event)
+                while True:
+                    try:
+                        event = await asyncio.wait_for(
+                            stream.get_event(),
+                            timeout=self.health_log_interval_seconds,
+                        )
+                    except TimeoutError:
+                        self._log_health(stream)
+                        last_health_log = time.monotonic()
+                        continue
+                    self._record_event(event)
+                    try:
+                        await self.processor.ingest_stream_event(event)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        self.ingest_failures[event.channel] += 1
+                        logger.exception(
+                            "Bitbank stream event ingestion failed: channel=%s pair=%s",
+                            event.channel,
+                            event.pair,
+                        )
+                    if time.monotonic() - last_health_log >= self.health_log_interval_seconds:
+                        self._log_health(stream)
+                        last_health_log = time.monotonic()
             except asyncio.CancelledError:
                 raise
             except Exception:
