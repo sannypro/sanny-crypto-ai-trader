@@ -1895,6 +1895,32 @@ class SQLAlchemyPaperLedgerRepository:
             open_position_pairs=[str(row["pair"]).lower() for row in positions],
         )
 
+    async def get_open_positions_for_valuation(
+        self,
+        *,
+        account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
+    ) -> list[dict[str, str | Decimal]]:
+        """Return only the open-position fields needed to mark paper performance."""
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(
+                select(
+                    paper_positions.c.pair,
+                    paper_positions.c.quantity,
+                    paper_positions.c.cost_basis_jpy,
+                ).where(
+                    paper_positions.c.account_id == account_id,
+                    paper_positions.c.quantity > 0,
+                ).order_by(paper_positions.c.pair.asc())
+            )).mappings().all()
+        return [
+            {
+                "pair": str(row["pair"]),
+                "quantity": Decimal(row["quantity"]),
+                "cost_basis_jpy": Decimal(row["cost_basis_jpy"]),
+            }
+            for row in rows
+        ]
+
     async def get_open_positions_for_management(
         self,
         *,
