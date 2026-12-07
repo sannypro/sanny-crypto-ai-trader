@@ -362,6 +362,10 @@ class SQLAlchemyMarketEventRepository:
             ORDER BY c.interval_ms
         """)
         async with self.engine.connect() as connection:
+            await connection.execute(
+                text("SELECT set_config('statement_timeout', :timeout, true)"),
+                {"timeout": f"{CANDLE_COVERAGE_QUERY_TIMEOUT_MS}ms"},
+            )
             rows = (
                 await connection.execute(
                     statement,

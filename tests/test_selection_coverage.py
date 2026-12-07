@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from sanny_crypto.analysis.models import AnalysisCandle
-from sanny_crypto.selection.coverage import SelectionDataReadiness
+from sanny_crypto.selection.coverage import REQUIRED_COUNTS, SelectionDataReadiness
 
 NOW = 1_800_000_000_000
 
