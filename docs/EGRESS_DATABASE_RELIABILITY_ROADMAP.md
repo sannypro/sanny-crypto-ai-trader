@@ -379,3 +379,46 @@ All three windows reported connected=True, reconnects=0, zero true ticker/transa
 5. Do not increase pool size or write concurrency until measurements prove checkout saturation and a safe capacity change is justified.
 
 **Acceptance criteria:** CI and security checks pass; Render remains paper-only with live trading disabled; three consecutive production windows show connection checkout, transaction begin, SQL execution, commit, and connection release separately; no drops or ingest failures are introduced.
+
+
+## Stage 2.29 — Separate connection checkout from transaction begin (implemented, merged, deployed; production acceptance complete)
+
+PR [#159](https://github.com/sannypro/sanny-crypto-ai-trader/pull/159) merged and deployed. CI passed Ruff, pytest, dashboard build, and secret-history checks. The implementation adds a shared async write-transaction context manager that times `engine.connect().__aenter__()` as connection checkout, `connection.begin().__aenter__()` as transaction begin, transaction exit as commit/rollback completion, and connection-context exit as release. Both single-event and batch write paths use it. Tests cover successful phase metrics, batch metrics, worker log fields, and a forced SQL execution failure followed by rollback, connection cleanup, and a successful retry. No schema, pool sizing, write concurrency, batching, queue/fairness, persistence, or trading behavior was changed.
+
+Render deployment `dep-dcbbeb29lscs73bjjoug` became Live. Replacement instance `srv-dc992o7lk1mc73e6o2og-2ltwl` completed startup, connected Bitbank for 43 pairs, returned repeated health HTTP 200 responses, and remained paper-only (`trading_mode=paper`, `live_trading_enabled=False`).
+
+### Production acceptance (2026-12-07)
+
+The initial health snapshot at 13:42:12 UTC measured connection checkout average 631 ms (41 samples; max 1,048 ms), transaction begin 0 ms rounded, SQL execution 464 ms (61 samples; max 872 ms), transaction completion 158 ms (41 samples; max 391 ms), and connection release 0 ms rounded. This initial window likely overlapped startup refresh work, so three later consecutive health windows were used for acceptance:
+
+| UTC snapshot | Checkout avg / max | Transaction begin avg / max | SQL execution avg / max | Transaction completion avg / max | Connection release avg / max |
+|---|---:|---:|---:|---:|---:|
+| 14:02:39 | 609 / 1,049 ms | 0 / 0 ms | 471 / 876 ms | 154 / 346 ms | 0 / 1 ms |
+| 14:03:40 | 603 / 905 ms | 0 / 0 ms | 461 / 754 ms | 150 / 153 ms | 0 / 1 ms |
+| 14:04:44 | 605 / 934 ms | 0 / 0 ms | 458 / 586 ms | 153 / 293 ms | 0 / 0 ms |
+
+Zero-millisecond values are timer rounding, not a claim that the operations take literally no time. The checkout measurement wraps `engine.connect().__aenter__()` and may include pool wait, pre-ping/validation, or physical connection establishment; it must not be interpreted as pure pool queue wait.
+
+Per-window stream throughput remained healthy:
+
+| UTC snapshot | Ticker arrived / processed | Transactions arrived / processed | Ticker queue start→end | Transaction queue start→end |
+|---|---:|---:|---:|---:|
+| 14:02:39 | 10 / 10 | 39 / 39 | 43→43 | 39→25 |
+| 14:03:40 | 7 / 7 | 28 / 28 | 43→41 | 25→16 |
+
+The 14:04:44 health snapshot additionally reported connected=True, reconnects=0, ticker queue 43, transaction queue 19, zero true ticker/transaction drops, and zero ingest failures; its per-window repository metrics were captured at the same timestamp. Candle refreshes completed 43/43 pairs in approximately 40 seconds with zero request or ingest failures. Across the observed windows there is no sustained transaction-queue growth.
+
+**Conclusion:** connection checkout is the largest measured subphase (~603–609 ms average), followed by SQL execution (~458–471 ms) and transaction completion (~150–154 ms). Transaction begin and connection release round to approximately zero milliseconds. Stage 2.29 production acceptance is complete. No performance optimization or database/pool configuration change was made.
+
+### Stage 2.30 — SQLAlchemy pool lifecycle diagnostics (next)
+
+**Goal:** explain the persistent ~0.60-second connection checkout duration without assuming that it is caused by pool saturation.
+
+**Scope:**
+1. Add bounded, low-overhead SQLAlchemy pool lifecycle instrumentation for connection creation, checkout, check-in, invalidation, and pre-ping/validation where the SQLAlchemy event hooks can reliably expose it.
+2. Correlate pool lifecycle events with the existing `repository_connection_acquire` timer. If a pool event cannot distinguish queue wait from pre-ping/validation, explicitly retain that ambiguity rather than infer a cause.
+3. Keep metrics per health window, with bounded counters/timers and no unbounded per-connection labels or high-cardinality logging.
+4. Add deterministic tests for event registration, metric aggregation/drain, and safe behavior when optional pool event details are unavailable.
+5. Preserve pool settings, `pool_pre_ping`, connection lifecycle, transaction boundaries, write concurrency, queue bounds/fairness, persistence semantics, schema, and trading behavior.
+
+**Acceptance criteria:** Ruff, pytest, dashboard build, and secret-history audit pass; Render remains paper-only with live trading disabled; production logs expose pool lifecycle metrics alongside checkout timing for at least three consecutive windows. No pool or concurrency tuning is included in this diagnostic stage. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
