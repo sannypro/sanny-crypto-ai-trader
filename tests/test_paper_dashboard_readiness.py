@@ -113,3 +113,17 @@ def test_dashboard_inline_javascript_has_valid_syntax():
             check=False,
         )
         assert result.returncode == 0, result.stderr
+
+
+def test_dashboard_pauses_background_polling_when_hidden_and_refreshes_on_return():
+    dashboard = _dashboard_text()
+
+    assert "function startDashboardPolling()" in dashboard
+    assert 'document.addEventListener("visibilitychange"' in dashboard
+    assert 'document.visibilityState==="hidden"' in dashboard
+    assert 'document.visibilityState==="visible"' in dashboard
+    assert "clearInterval(timer);timer=null;" in dashboard
+    assert "startDashboardPolling();" in dashboard
+    assert "void refreshDashboard();" in dashboard
+    assert "timer=setInterval(refreshDashboard,30000);" in dashboard
+    assert dashboard.count("startDashboardPolling();") >= 4
