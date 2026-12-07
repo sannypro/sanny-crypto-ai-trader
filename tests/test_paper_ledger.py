@@ -256,7 +256,7 @@ async def test_paper_risk_snapshot_uses_persistent_session_baseline_and_marked_e
         assert len(baseline_statements) == 4
         assert "paper_accounts.cash_balance_jpy" in baseline_statements[0]
         assert "paper_positions.pair" in baseline_statements[0]
-        assert "FOR UPDATE OF paper_accounts" not in baseline_statements[0].upper()
+        assert "FOR UPDATE" not in baseline_statements[0].upper()
         assert baseline.equity_jpy == Decimal("100000")
         assert baseline.day_start_equity_jpy == Decimal("100000")
         assert baseline.daily_pnl_jpy == 0
