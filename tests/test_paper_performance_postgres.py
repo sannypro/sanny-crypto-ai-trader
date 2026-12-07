@@ -58,6 +58,9 @@ async def test_postgres_performance_summary_combines_account_and_order_reads():
 
         assert len(statements) == 4
         assert "paper_order_counts" in statements[0]
+        assert "GROUP BY paper_fills.side" in statements[1]
+        assert "sum(paper_fills.notional_jpy)" in statements[1]
+        assert "sum(paper_fills.fee_jpy)" in statements[1]
         assert summary["initial_cash_jpy"] == Decimal("100000")
         assert summary["total_orders"] == 2
         assert summary["buy_orders"] == 1
