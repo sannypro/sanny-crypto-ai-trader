@@ -229,3 +229,76 @@ def test_github_actions_backfill_verification_accepts_workflow_path_with_ref(mon
             "47717518081", "t" * 40
         )
     )
+
+
+def test_market_wide_readiness_prefers_compact_summary_without_loading_frames():
+    from decimal import Decimal
+
+    from sanny_crypto.scanner.models import (
+        MarketCandidate,
+        MarketScannerResponse,
+        ScannerFilters,
+    )
+
+    class FakeCatalog:
+        async def get_pairs(self):
+            return []
+
+        async def get_statuses(self):
+            return []
+
+    class FakeMarketClient:
+        async def get_tickers(self, quote_currency=None):
+            return []
+
+    class FakeScanner:
+        def scan(self, pairs, statuses, tickers, *, quote_currency, limit, now_ms):
+            candidate = MarketCandidate(
+                pair="btc_jpy", base_asset="BTC", quote_asset="JPY",
+                enabled=True, minimum_order_amount=Decimal("0.0001"),
+                state="eligible", rank=1,
+            )
+            return MarketScannerResponse(
+                generated_at_ms=now_ms, quote_currency="JPY",
+                universe_count=1, ticker_count=1, eligible_count=1,
+                rejected_count=0,
+                filters=ScannerFilters(
+                    quote_currency="JPY",
+                    minimum_turnover_24h_jpy=Decimal("5000000"),
+                    maximum_spread_bps=Decimal("30"),
+                    maximum_ticker_age_seconds=90,
+                ),
+                candidates=[candidate],
+            )
+
+    class FakeBacktestService:
+        def __init__(self):
+            self.summary_calls = []
+            self.frame_calls = 0
+
+        async def get_readiness_summary(self, pair, *, now_ms, required_counts):
+            self.summary_calls.append((pair, now_ms, required_counts))
+            return {}
+
+        async def load_frames(self, pair, *, limit, now_ms):
+            self.frame_calls += 1
+            raise AssertionError("compact summary path must not load candle frames")
+
+    with TestClient(app) as client:
+        client.app.state.bitbank_catalog_client = FakeCatalog()
+        client.app.state.bitbank_public_client = FakeMarketClient()
+        client.app.state.market_scanner_engine = FakeScanner()
+        backtest_service = FakeBacktestService()
+        client.app.state.backtest_service = backtest_service
+        response = client.get("/api/v1/market-data/readiness/market-wide")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["scanner_eligible_count"] == 1
+    assert body["candidates"][0]["data_readiness"]["status"] == "insufficient_data"
+    assert len(backtest_service.summary_calls) == 1
+    pair, generated_at_ms, required_counts = backtest_service.summary_calls[0]
+    assert pair == "btc_jpy"
+    assert generated_at_ms > 0
+    assert required_counts == {"1min": 9600, "5min": 1920, "15min": 640}
+    assert backtest_service.frame_calls == 0
