@@ -1888,6 +1888,50 @@ class SQLAlchemyPaperLedgerRepository:
             )).mappings().first()
         return dict(row) if row is not None else None
 
+    async def get_scheduler_status_snapshot(
+        self,
+        *,
+        lease_name: str,
+        job_name: str,
+    ) -> dict[str, dict | None]:
+        """Read the scheduler lease and job checkpoint in one database round-trip."""
+        base_row = select(1).subquery()
+        status_from = base_row.outerjoin(
+            paper_worker_leases,
+            paper_worker_leases.c.lease_name == lease_name,
+        ).outerjoin(
+            paper_scheduler_jobs,
+            paper_scheduler_jobs.c.job_name == job_name,
+        )
+        async with self.engine.connect() as connection:
+            row = (await connection.execute(
+                select(
+                    paper_worker_leases.c.owner_id.label("lease_owner"),
+                    paper_worker_leases.c.lease_until_ms.label("lease_until_ms"),
+                    paper_scheduler_jobs.c.last_started_at_ms.label("job_started_at_ms"),
+                    paper_scheduler_jobs.c.last_completed_at_ms.label("job_completed_at_ms"),
+                    paper_scheduler_jobs.c.last_success_at_ms.label("job_success_at_ms"),
+                    paper_scheduler_jobs.c.last_state.label("job_state"),
+                    paper_scheduler_jobs.c.last_error.label("job_error"),
+                ).select_from(status_from)
+            )).mappings().one()
+        lease = None
+        if row["lease_until_ms"] is not None:
+            lease = {
+                "owner_id": row["lease_owner"],
+                "lease_until_ms": row["lease_until_ms"],
+            }
+        job = None
+        if row["job_state"] is not None:
+            job = {
+                "last_started_at_ms": row["job_started_at_ms"],
+                "last_completed_at_ms": row["job_completed_at_ms"],
+                "last_success_at_ms": row["job_success_at_ms"],
+                "last_state": row["job_state"],
+                "last_error": row["job_error"],
+            }
+        return {"lease": lease, "job": job}
+
     async def get_order_by_idempotency_key(
         self,
         idempotency_key: str,

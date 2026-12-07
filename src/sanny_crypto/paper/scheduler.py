@@ -382,12 +382,12 @@ class PaperPositionScheduler:
             LOGGER.info("Paper position scheduler stopped")
 
     async def status(self) -> PaperSchedulerStatus:
-        lease = await self.paper_ledger_repository.get_worker_lease(
+        status_snapshot = await self.paper_ledger_repository.get_scheduler_status_snapshot(
             lease_name=LEASE_NAME,
-        )
-        auto_job = await self.paper_ledger_repository.get_scheduler_job_status(
             job_name="autonomous-paper-entry",
         )
+        lease = status_snapshot["lease"]
+        auto_job = status_snapshot["job"]
         return PaperSchedulerStatus(
             enabled=self.enabled,
             running=self._running or self._pass_active,
