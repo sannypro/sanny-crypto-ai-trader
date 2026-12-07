@@ -457,6 +457,158 @@ class MarketDataProcessor:
             metrics_prefix="stream_transaction",
         )
 
+    async def ingest_transaction_events(
+        self, stream_events: list[PublicStreamEvent]
+    ) -> IngestSummary:
+        """Persist a bounded FIFO group of transaction envelopes in one repository batch.
+
+        Each trade keeps the receive timestamp of its own websocket envelope.
+        Envelope order is preserved, and a local per-pair timestamp cursor keeps
+        monotonicity checks correct before the batch is committed.
+        """
+        summary = IngestSummary()
+        if not stream_events:
+            return summary
+        if any(item.channel != "transactions" for item in stream_events):
+            raise ValueError("Transaction batch may contain only transaction events.")
+
+        append_batch = getattr(self.repository, "append_events_with_ids", None)
+        if not callable(append_batch):
+            for stream_event in stream_events:
+                result = await self.ingest_stream_event(stream_event)
+                for field in (
+                    "accepted", "duplicates", "stale",
+                    "future_timestamp", "out_of_order",
+                ):
+                    setattr(
+                        summary,
+                        field,
+                        getattr(summary, field) + getattr(result, field),
+                    )
+            return summary
+
+        accepted: list[
+            tuple[NormalizedMarketEvent, Transaction, str, int]
+        ] = []
+        batch_seen: set[str] = set()
+        batch_last_timestamp: dict[tuple[str, str, str], int] = {}
+        lock_wait_started = time.monotonic()
+
+        async with self._write_semaphore:
+            self._record_stream_timing(
+                "stream_transaction",
+                "lock_wait",
+                round((time.monotonic() - lock_wait_started) * 1000),
+            )
+            for stream_event in stream_events:
+                transactions_data: Any = stream_event.data.get("transactions", [])
+                if not isinstance(transactions_data, list):
+                    self.metrics["invalid_stream_payload"] += 1
+                    self.metrics["out_of_order"] += 1
+                    summary.out_of_order += 1
+                    continue
+
+                transactions = sorted(
+                    (Transaction.model_validate(item) for item in transactions_data),
+                    key=lambda item: (item.executed_at, item.transaction_id),
+                )
+                for transaction in transactions:
+                    event = trade_event(
+                        stream_event.pair,
+                        transaction,
+                        source="socketio",
+                        received_at_ms=stream_event.received_at_ms,
+                    )
+                    if event.event_id in batch_seen:
+                        self.metrics["duplicate"] += 1
+                        self._add_result(summary, "duplicate")
+                        continue
+
+                    decision = self.quality_gate.check(
+                        event,
+                        now_ms=stream_event.received_at_ms,
+                        commit=False,
+                    )
+                    if decision.status != "accepted":
+                        self.metrics[decision.status] += 1
+                        self._add_result(summary, decision.status)
+                        continue
+
+                    monotonic_key = (
+                        event.exchange, event.pair, event.event_type
+                    )
+                    last_timestamp = batch_last_timestamp.get(monotonic_key)
+                    if last_timestamp is None:
+                        last_timestamp = self.quality_gate.last_timestamp_for(event)
+                    if (
+                        last_timestamp is not None
+                        and event.event_timestamp_ms < last_timestamp
+                    ):
+                        self.metrics["out_of_order"] += 1
+                        self._add_result(summary, "out_of_order")
+                        continue
+
+                    batch_seen.add(event.event_id)
+                    batch_last_timestamp[monotonic_key] = max(
+                        event.event_timestamp_ms, last_timestamp or 0
+                    )
+                    accepted.append((
+                        event,
+                        transaction,
+                        stream_event.pair,
+                        stream_event.received_at_ms,
+                    ))
+
+            if not accepted:
+                return summary
+
+            repository_started = time.monotonic()
+            inserted_ids = await append_batch(
+                [event for event, _, _, _ in accepted]
+            )
+            self._record_stream_timing(
+                "stream_transaction",
+                "repository_write",
+                round((time.monotonic() - repository_started) * 1000),
+            )
+            # Commit quality state only after the entire repository batch succeeds.
+            for event, _, _, _ in accepted:
+                self.quality_gate.commit(event)
+
+        for event, transaction, pair, received_at_ms in accepted:
+            if event.event_id not in inserted_ids:
+                self.metrics["duplicate"] += 1
+                self._add_result(summary, "duplicate")
+                continue
+
+            self.metrics["accepted"] += 1
+            self._add_result(summary, "accepted")
+            candles = self.candle_aggregator.add_trade(
+                pair=pair,
+                price=transaction.price,
+                amount=transaction.amount,
+                timestamp_ms=transaction.executed_at,
+            )
+            for candle in candles:
+                if not candle.is_closed:
+                    self.metrics["unclosed_candle_updates_skipped"] += 1
+                    continue
+                candle_event = NormalizedMarketEvent(
+                    event_id=candle_event_id(candle),
+                    exchange=candle.exchange,
+                    pair=candle.pair,
+                    event_type="candle",
+                    source="aggregated_trade",
+                    event_timestamp_ms=candle.timestamp,
+                    received_at_ms=received_at_ms,
+                    payload=candle.model_dump(mode="json"),
+                )
+                candle_result = await self.ingest_event(candle_event)
+                if candle_result == "accepted":
+                    self.metrics["aggregated_candle_updates"] += 1
+
+        return summary
+
     async def list_events(
         self,
         *,
