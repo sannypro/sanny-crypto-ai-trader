@@ -100,7 +100,21 @@ async def test_sqlite_repository_tracks_read_path_rows_and_drains_metrics():
         assert metrics["repository_read_count_candle_events_by_utc_day_rows_total"] == 1
         assert metrics["repository_read_get_persisted_candle_timestamps_count"] == 1
         assert metrics["repository_read_get_persisted_candle_timestamps_rows_total"] == 1
-        assert all(key.endswith("_errors") is False or value == 0 for key, value in metrics.items())
+        for method in (
+            "list_events",
+            "list_candle_events",
+            "count_candle_events_for_range",
+            "count_candle_events_by_utc_day",
+            "get_persisted_candle_timestamps",
+        ):
+            assert metrics[f"repository_read_{method}_connection_acquire_count"] == 1
+            assert metrics[f"repository_read_{method}_connection_release_count"] == 1
+            assert metrics[f"repository_read_{method}_statement_execute_count"] == 1
+            assert metrics[f"repository_read_{method}_result_materialize_count"] == 1
+        assert all(
+            value == 0 for key, value in metrics.items()
+            if key.endswith("_errors") or key.endswith("_timeouts")
+        )
         assert repository.drain_read_timing_window() == {}
     finally:
         await repository.close()

@@ -26,11 +26,16 @@ class BitbankStreamIngestor:
         *,
         stream_factory: StreamFactory = BitbankPublicStream,
         reconnect_delay_seconds: float = 5.0,
+        shutdown_drain_timeout_seconds: float = 25.0,
     ) -> None:
         self.settings = settings
         self.processor = processor
         self.stream_factory = stream_factory
         self.reconnect_delay_seconds = max(0.5, reconnect_delay_seconds)
+        self.shutdown_drain_timeout_seconds = max(
+            0.1, float(shutdown_drain_timeout_seconds)
+        )
+        self.shutdown_drained_events = 0
         self.connected = False
         self.reconnect_count = 0
         self.events_received: Counter[str] = Counter()
@@ -130,6 +135,142 @@ class BitbankStreamIngestor:
         ):
             value = max(0, int(getattr(summary, outcome, 0) or 0))
             self._service_window[f"{channel}_ingest_{outcome}"] += value
+
+    async def _process_event_batch(self, events: list[PublicStreamEvent]) -> None:
+        if not events:
+            return
+        for event in events:
+            self._record_event(event)
+            self._record_service_dequeue(event)
+        channel = events[0].channel
+        transaction_batch = (
+            len(events) > 1
+            and channel == "transactions"
+            and all(event.channel == "transactions" for event in events)
+        )
+        processing_started = time.monotonic()
+        try:
+            if transaction_batch:
+                batch_ingest = getattr(
+                    self.processor, "ingest_transaction_events", None
+                )
+                if callable(batch_ingest):
+                    summary = await batch_ingest(events)
+                    self._record_ingest_outcomes(channel, summary)
+                    self.events_processed[channel] += len(events)
+                else:
+                    for event in events:
+                        summary = await self.processor.ingest_stream_event(event)
+                        self._record_ingest_outcomes(channel, summary)
+                        self.events_processed[channel] += 1
+            else:
+                for event in events:
+                    summary = await self.processor.ingest_stream_event(event)
+                    self._record_ingest_outcomes(event.channel, summary)
+                    self.events_processed[event.channel] += 1
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            self.ingest_failures[channel] += len(events)
+            self._service_window[f"{channel}_ingest_failures"] += len(events)
+            logger.exception(
+                "Bitbank stream event batch ingestion failed: channel=%s "
+                "batch_size=%d first_pair=%s",
+                channel,
+                len(events),
+                events[0].pair,
+            )
+        finally:
+            duration_ms = round((time.monotonic() - processing_started) * 1000)
+            self.processing_duration_ms_total[channel] += duration_ms
+            self.processing_duration_ms_max[channel] = max(
+                self.processing_duration_ms_max[channel], duration_ms
+            )
+            if transaction_batch:
+                self._record_service_batch_processing_duration(
+                    channel, duration_ms, len(events)
+                )
+            else:
+                self._record_service_processing_duration(channel, duration_ms)
+
+    async def _process_event_batch_safely(
+        self, events: list[PublicStreamEvent]
+    ) -> None:
+        """Finish an already-dequeued batch before honoring worker cancellation."""
+        batch_task = asyncio.create_task(self._process_event_batch(events))
+        try:
+            await asyncio.shield(batch_task)
+        except asyncio.CancelledError:
+            try:
+                await batch_task
+            except Exception:
+                logger.exception(
+                    "Bitbank stream batch failed while completing shutdown-safe processing"
+                )
+            raise
+
+    async def _drain_pending_events(self, stream) -> None:
+        """Stop the producer, then persist queued events within a bounded shutdown budget."""
+        disconnect = getattr(stream, "disconnect", None)
+        if callable(disconnect):
+            try:
+                await disconnect()
+            except Exception:
+                logger.exception(
+                    "Bitbank stream disconnect failed before shutdown queue drain"
+                )
+        self.connected = False
+
+        queue_size = getattr(stream, "queue_size", 0)
+        pending = int(queue_size() if callable(queue_size) else queue_size or 0)
+        if pending <= 0:
+            return
+
+        started = time.monotonic()
+        deadline = started + self.shutdown_drain_timeout_seconds
+        drained = 0
+        timed_out = False
+        logger.info(
+            "Bitbank stream shutdown queue drain started: pending_events=%d timeout_seconds=%.1f",
+            pending,
+            self.shutdown_drain_timeout_seconds,
+        )
+        get_event_batch = getattr(stream, "get_event_batch", None)
+        get_event = getattr(stream, "get_event", None)
+        while pending > 0:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            try:
+                if callable(get_event_batch):
+                    events = await asyncio.wait_for(
+                        get_event_batch(), timeout=remaining
+                    )
+                elif callable(get_event):
+                    events = [await asyncio.wait_for(get_event(), timeout=remaining)]
+                else:
+                    break
+            except TimeoutError:
+                timed_out = True
+                break
+            if not events:
+                break
+            await self._process_event_batch_safely(events)
+            drained += len(events)
+            queue_size = getattr(stream, "queue_size", 0)
+            pending = int(queue_size() if callable(queue_size) else queue_size or 0)
+
+        self.shutdown_drained_events += drained
+        elapsed = time.monotonic() - started
+        logger.info(
+            "Bitbank stream shutdown queue drain finished: drained_events=%d "
+            "pending_events=%d timed_out=%s elapsed_seconds=%.2f",
+            drained,
+            pending,
+            timed_out,
+            elapsed,
+        )
 
     def _log_health(self, stream: BitbankPublicStream) -> None:
         now_ms = int(time.time() * 1000)
@@ -346,6 +487,30 @@ class BitbankStreamIngestor:
                 f"{method}_errors={errors}",
                 f"{method}_timeouts={timeouts}",
             ))
+            for phase in (
+                "connection_acquire",
+                "statement_timeout_setup",
+                "statement_execute",
+                "result_materialize",
+                "connection_release",
+            ):
+                phase_samples = int(
+                    window_metrics.get(f"{prefix}_{phase}_count", 0)
+                )
+                phase_total_ms = int(
+                    window_metrics.get(f"{prefix}_{phase}_total_ms", 0)
+                )
+                phase_max_ms = int(
+                    window_metrics.get(f"{prefix}_{phase}_max_ms", 0)
+                )
+                phase_average_ms = (
+                    phase_total_ms // phase_samples if phase_samples else 0
+                )
+                read_fields.extend((
+                    f"{method}_{phase}_samples={phase_samples}",
+                    f"{method}_{phase}_ms_avg={phase_average_ms}",
+                    f"{method}_{phase}_ms_max={phase_max_ms}",
+                ))
         logger.info("Bitbank database read window: %s", " ".join(read_fields))
 
         drain_queue_metrics = getattr(stream, "drain_queue_metrics_window", None)
@@ -486,65 +651,12 @@ class BitbankStreamIngestor:
                         last_health_log = time.monotonic()
                         continue
 
-                    for event in events:
-                        self._record_event(event)
-                        self._record_service_dequeue(event)
-                    channel = events[0].channel
-                    transaction_batch = (
-                        len(events) > 1
-                        and channel == "transactions"
-                        and all(event.channel == "transactions" for event in events)
-                    )
-                    processing_started = time.monotonic()
-                    try:
-                        if transaction_batch:
-                            batch_ingest = getattr(
-                                self.processor, "ingest_transaction_events", None
-                            )
-                            if callable(batch_ingest):
-                                summary = await batch_ingest(events)
-                                self._record_ingest_outcomes(channel, summary)
-                                self.events_processed[channel] += len(events)
-                            else:
-                                for event in events:
-                                    summary = await self.processor.ingest_stream_event(event)
-                                    self._record_ingest_outcomes(channel, summary)
-                                    self.events_processed[channel] += 1
-                        else:
-                            for event in events:
-                                summary = await self.processor.ingest_stream_event(event)
-                                self._record_ingest_outcomes(event.channel, summary)
-                                self.events_processed[event.channel] += 1
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception:
-                        self.ingest_failures[channel] += len(events)
-                        self._service_window[f"{channel}_ingest_failures"] += len(events)
-                        logger.exception(
-                            "Bitbank stream event batch ingestion failed: channel=%s "
-                            "batch_size=%d first_pair=%s",
-                            channel,
-                            len(events),
-                            events[0].pair,
-                        )
-                    finally:
-                        duration_ms = round((time.monotonic() - processing_started) * 1000)
-                        self.processing_duration_ms_total[channel] += duration_ms
-                        self.processing_duration_ms_max[channel] = max(
-                            self.processing_duration_ms_max[channel], duration_ms
-                        )
-                        if transaction_batch:
-                            self._record_service_batch_processing_duration(
-                                channel, duration_ms, len(events)
-                            )
-                        else:
-                            self._record_service_processing_duration(
-                                channel, duration_ms
-                            )
+                    await self._process_event_batch_safely(events)
                     if time.monotonic() - last_health_log >= self.health_log_interval_seconds:
                         self._log_health(stream)
                         last_health_log = time.monotonic()
             except asyncio.CancelledError:
+                await self._drain_pending_events(stream)
                 raise
             except Exception:
                 self.reconnect_count += 1
