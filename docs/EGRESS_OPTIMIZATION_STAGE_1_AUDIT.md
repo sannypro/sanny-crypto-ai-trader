@@ -66,6 +66,8 @@ This comparison is indicative only. It does not establish which project consumed
 - `src/sanny_crypto/market_data/storage.py` contains bounded event reads and a PostgreSQL-specific `DISTINCT ON` candle history path.
 - `src/sanny_crypto/api/market_data.py` exposes `GET /market-data/events` with a maximum limit of 1,000 and a status endpoint.
 - `src/sanny_crypto/market_data/processor.py` writes individual stream events and batches candle inserts where supported.
+- `src/sanny_crypto/backtest/service.py` loads up to 12,000 candles per timeframe (up to 36,000 rows per pair), paging in batches of 1,000. This is called by both `GET /selection/data-readiness/{pair}` and the market-wide walk-forward selection service. The readiness endpoint returns a compact summary after loading the full candle frames, making it a high-priority candidate for short-lived caching/request coalescing, provided freshness and history-completeness rules remain intact.
+- `src/sanny_crypto/selection/service.py` evaluates multiple scanner-eligible pairs concurrently (up to two at a time) and loads the full historical frames for each candidate. Repeated dashboard requests to market-wide selection can therefore trigger large overlapping historical reads.
 - The production paper scheduler uses short-interval position management and persisted scheduler/lease state. Preserve trading and risk behavior during optimization.
 - The architecture documentation confirms GitHub Actions is the production backfill trigger; the legacy Supabase Cron implementation is superseded and remains a cleanup item pending production verification.
 
