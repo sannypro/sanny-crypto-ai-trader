@@ -13,11 +13,31 @@ from sanny_crypto.api.paper import _ensure_dashboard_credentials, router
 class FakePaperRepository:
     def __init__(self):
         self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        self.page_calls = []
+        self.analytics_calls = 0
+
+    async def list_auto_entry_decision_page(
+        self, *, limit, before_generated_at_ms=None, before_audit_id=None,
+    ):
+        self.page_calls.append((limit, before_generated_at_ms, before_audit_id))
+        if before_generated_at_ms is None:
+            return {
+                "decisions": [{"audit_id": "a" * 32, "generated_at_ms": 200}],
+                "has_more": True,
+                "next_cursor": {"generated_at_ms": 200, "audit_id": "a" * 32},
+            }
+        return {
+            "decisions": [{"audit_id": "b" * 32, "generated_at_ms": 100}],
+            "has_more": False,
+            "next_cursor": None,
+        }
 
     async def list_recent_auto_entry_decisions(self, *, limit):
         return []
 
     async def get_auto_entry_decision_analytics(self, *, now_ms, timezone_name, sample_limit):
+        self.analytics_calls += 1
+        assert sample_limit == 100
         return {"local_date": "2026-12-05", "today": {"total_decisions": 0}}
 
 
@@ -236,3 +256,41 @@ def test_repeated_dashboard_setup_claims_are_rate_limited():
     blocked = create_password(client, password="another-long-dashboard-password")
     assert blocked.status_code == 429
     assert int(blocked.headers["retry-after"]) > 0
+
+
+
+def test_activity_endpoint_returns_keyset_cursor_and_omits_repeated_analytics_on_older_pages():
+    client = make_client()
+    assert create_password(client).status_code == 200
+    repository = client.app.state.paper_ledger_repository
+
+    first = client.get("/api/v1/paper/activity?limit=1")
+    assert first.status_code == 200
+    first_body = first.json()
+    assert first_body["has_more"] is True
+    assert first_body["next_cursor"] == {"generated_at_ms": 200, "audit_id": "a" * 32}
+    assert first_body["analytics"]["today"]["total_decisions"] == 0
+    assert repository.page_calls[-1] == (1, None, None)
+    assert repository.analytics_calls == 1
+
+    older = client.get(
+        "/api/v1/paper/activity?limit=1&before_generated_at_ms=200&before_audit_id=" + "a" * 32
+    )
+    assert older.status_code == 200
+    assert older.json()["decisions"][0]["audit_id"] == "b" * 32
+    assert older.json()["has_more"] is False
+    assert older.json()["next_cursor"] is None
+    assert older.json()["analytics"] is None
+    assert repository.page_calls[-1] == (1, 200, "a" * 32)
+    assert repository.analytics_calls == 1
+
+
+def test_activity_endpoint_rejects_incomplete_or_malformed_cursor():
+    client = make_client()
+    assert create_password(client).status_code == 200
+    partial = client.get("/api/v1/paper/activity?before_generated_at_ms=200")
+    malformed = client.get(
+        "/api/v1/paper/activity?before_generated_at_ms=200&before_audit_id=" + "z" * 32
+    )
+    assert partial.status_code == 422
+    assert malformed.status_code == 422

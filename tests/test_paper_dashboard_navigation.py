@@ -104,7 +104,7 @@ def test_new_navigation_does_not_change_paper_trading_api_behavior():
     for feature in (
         'id="runNowBtn"',
         'request("scheduler/run-now"',
-        'request("activity?limit=100")',
+        'request("activity?limit=20")',
         'request("portfolio?limit=20")',
         "setInterval(refreshDashboard,30000)",
         "LIVE ORDERS OFF",
