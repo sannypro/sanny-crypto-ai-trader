@@ -16,8 +16,7 @@ data, or production credentials.
 
 The workflow starts a disposable PostgreSQL 16 service container on a standard
 GitHub-hosted `ubuntu-latest` runner. It seeds deterministic synthetic candles
-for 43 pairs and all three readiness intervals, with two revisions per timestamp
-with payload timestamps matching the indexed timestamp. The fixture is created and destroyed
+for 43 pairs and all three readiness intervals, with two revisions per timestamp; payload timestamps are canonical positive integer strings matching the indexed timestamp. The fixture is created and destroyed
 with the runner. No GitHub secrets are needed.
 
 ## Comparison method
@@ -29,12 +28,12 @@ with the runner. No GitHub secrets are needed.
   counts, selected-row/deduplication logic, numeric validation, and closed-candle
   checks.
 - Two warm-up executions and seven measured executions per variant.
-- Exact output equivalence is mandatory; median client-side elapsed time and
+- Exact output equivalence is mandatory for this canonical synthetic fixture; median client-side elapsed time and
   `EXPLAIN (ANALYZE, BUFFERS)` plans are emitted for both variants.
 
 ## Interpretation and safety
 
-This is a comparative, isolated PostgreSQL benchmark. Its timings are not a
+The fixture does not cover malformed, non-canonical, negative, or leading-zero timestamp strings. Because the baseline parses integer text while the candidate requires exact text equality with the indexed timestamp, this benchmark proves equivalence only for the documented canonical fixture—not for every possible historical payload. This is a comparative, isolated PostgreSQL benchmark. Its timings are not a
 prediction of Supabase latency: the hosted runner's CPU, cache, storage, and
 concurrency differ from production. Use the result to check query-shape behavior
 and relative performance under a repeatable synthetic workload, not to claim
