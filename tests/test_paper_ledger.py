@@ -240,7 +240,23 @@ async def test_paper_risk_snapshot_uses_persistent_session_baseline_and_marked_e
         await repository.initialize(
             initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
         )
-        baseline = await repository.get_risk_snapshot(mark_prices_jpy={}, now_ms=NOW)
+        from sqlalchemy import event
+
+        baseline_statements = []
+
+        def count_baseline(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+                baseline_statements.append(statement)
+
+        event.listen(repository.engine.sync_engine, "before_cursor_execute", count_baseline)
+        try:
+            baseline = await repository.get_risk_snapshot(mark_prices_jpy={}, now_ms=NOW)
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", count_baseline)
+        assert len(baseline_statements) == 4
+        assert "paper_accounts.cash_balance_jpy" in baseline_statements[0]
+        assert "paper_positions.pair" in baseline_statements[0]
+        assert "FOR UPDATE" not in baseline_statements[0].upper()
         assert baseline.equity_jpy == Decimal("100000")
         assert baseline.day_start_equity_jpy == Decimal("100000")
         assert baseline.daily_pnl_jpy == 0
@@ -250,10 +266,22 @@ async def test_paper_risk_snapshot_uses_persistent_session_baseline_and_marked_e
             price=Decimal("10000000"), fee_jpy=Decimal("10"),
             idempotency_key="risk-mark-buy", now_ms=NOW + 1,
         )
-        marked = await repository.get_risk_snapshot(
-            mark_prices_jpy={"btc_jpy": Decimal("9000000")},
-            now_ms=NOW + 2,
-        )
+        marked_statements = []
+
+        def count_marked(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+                marked_statements.append(statement)
+
+        event.listen(repository.engine.sync_engine, "before_cursor_execute", count_marked)
+        try:
+            marked = await repository.get_risk_snapshot(
+                mark_prices_jpy={"btc_jpy": Decimal("9000000")},
+                now_ms=NOW + 2,
+            )
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", count_marked)
+        assert len(marked_statements) == 4
+        assert "paper_positions.quantity" in marked_statements[0]
         assert marked.available_cash_jpy == Decimal("89990")
         assert marked.current_open_exposure_jpy == Decimal("9000")
         assert marked.equity_jpy == Decimal("98990")

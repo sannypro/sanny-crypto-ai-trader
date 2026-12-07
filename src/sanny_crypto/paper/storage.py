@@ -1929,21 +1929,27 @@ class SQLAlchemyPaperLedgerRepository:
             normalized_marks[pair.strip().lower()] = price
 
         async with self.engine.begin() as connection:
-            account_row = (await connection.execute(
-                select(paper_accounts)
-                .where(paper_accounts.c.account_id == account_id)
-                .with_for_update()
-            )).mappings().first()
-            if account_row is None:
-                raise LookupError("Paper account is not initialized.")
-            positions = (await connection.execute(
-                select(paper_positions).where(
-                    paper_positions.c.account_id == account_id,
-                    paper_positions.c.quantity > 0,
+            account_position_rows = (await connection.execute(
+                select(
+                    paper_accounts.c.cash_balance_jpy,
+                    paper_positions.c.pair,
+                    paper_positions.c.quantity,
                 )
+                .select_from(paper_accounts.outerjoin(
+                    paper_positions,
+                    (paper_accounts.c.account_id == paper_positions.c.account_id)
+                    & (paper_positions.c.quantity > 0),
+                ))
+                .where(paper_accounts.c.account_id == account_id)
+                .with_for_update(of=paper_accounts)
             )).mappings().all()
-
-            cash = Decimal(account_row["cash_balance_jpy"])
+            if not account_position_rows:
+                raise LookupError("Paper account is not initialized.")
+            cash = Decimal(account_position_rows[0]["cash_balance_jpy"])
+            positions = [
+                row for row in account_position_rows
+                if row["pair"] is not None
+            ]
             exposure = Decimal("0")
             for row in positions:
                 pair = str(row["pair"]).lower()
