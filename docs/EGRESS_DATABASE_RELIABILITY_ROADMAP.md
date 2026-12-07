@@ -542,3 +542,43 @@ All 892 trade records were accepted. Duplicate, stale, future-timestamp, out-of-
 
 **Next:** Stage 2.35 should verify steady-state queue recovery over additional windows without changing configuration. Keep the four-envelope cap and current fairness policy. If the queue or oldest age rises across consecutive windows, inspect batch duration and scheduled candle-refresh overlap before proposing another bounded adjustment. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
 
+
+
+### Stage 2.35 — steady-state transaction queue recovery (implemented configuration retained; production acceptance complete)
+
+The Stage 2.34 implementation was observed without code or configuration changes on the live Render instance `srv-dc992o7lk1mc73e6o2og-m2czr` (documentation deployment `dep-dcbcpjsipgvc73bf4rng`, Live). Twelve consecutive health windows were captured from 15:14:38 through 15:25:46 UTC on 2026-12-07. Bitbank stayed connected with zero reconnects.
+
+| UTC | Transactions arrived / processed | Queue start → end | Queue high-water | Oldest pending transaction |
+|---|---:|---:|---:|---:|
+| 15:14:38 | 28 / 28 | 28 → 28 | 28 | 21.2 s |
+| 15:15:38 | 60 / 60 | 28 → 3 | 29 | 5.2 s |
+| 15:16:39 | 36 / 36 | 3 → 0 | 8 | 0 s |
+| 15:17:39 | 36 / 36 | 0 → 6 | 7 | 5.3 s |
+| 15:18:40 | 43 / 43 | 6 → 0 | 6 | 0 s |
+| 15:19:41 | 31 / 31 | 0 → 0 | 7 | 0 s |
+| 15:20:41 | 25 / 25 | 0 → 0 | 4 | 0 s |
+| 15:21:42 | 22 / 22 | 0 → 14 | 14 | 8.3 s |
+| 15:22:43 | 43 / 43 | 14 → 1 | 17 | 2.1 s |
+| 15:23:45 | 26 / 26 | 1 → 5 | 5 | 7.7 s |
+| 15:24:46 | 23 / 23 | 5 → 1 | 5 | 0.6 s |
+| 15:25:46 | 23 / 23 | 1 → 4 | 4 | 1.7 s |
+
+Across all 12 windows, every transaction arrival was processed in the same window (396/396). The queue briefly peaked at 29, was drained to zero, and finished at four pending messages; there was no sustained upward trend. Oldest pending transaction age peaked at 21.2 seconds in the first observed window and stayed below 8.3 seconds in the remaining windows. True transaction drops, true ticker drops, ingest failures, and reconnects were all zero. Ticker queue high-water remained at its 43-pair bound with coalescing and no true drops; its oldest pending age had one 40.7-second observation and one 16.6-second observation, then returned below 7.6 seconds in subsequent windows.
+
+**Conclusion:** Stage 2.35 steady-state queue recovery acceptance passes for the observed interval. The bounded four-envelope batch and current fairness policy are retained; no queue, concurrency, pool, or persistence tuning is justified by these measurements. This is a finite production observation, not a guarantee against all future traffic patterns.
+
+## Stage 2.36 — candle-refresh overlap and stream recovery observation (runtime-verified; 2026-12-07)
+
+The same 12-window observation included both the regular 1-minute refresh and the 5-minute/15-minute refresh cadence, so the stream queue and batch timings could be compared during scheduled database writes.
+
+- The 1-minute refresh continued to process all 43 pairs. Typical runs completed in 40.5–50.3 seconds; one early overlap window took 62.2 seconds. Every recorded request/ingest failure count was zero.
+- The 5-minute/15-minute refresh completed 86 requests across 43 pairs in 59.7–64.6 seconds in the two observed runs, with zero request or ingest failures.
+- During the later refresh overlap at 15:24:24–15:25:15, the transaction queue moved 5→1 and then 1→4; oldest pending age was 0.6–1.7 seconds. All 23 transaction envelopes were processed in each adjacent stream window.
+- The early refresh overlap at 15:14:34–15:14:37 coincided with a 28-message transaction queue and 21.2-second oldest age. The next window processed 60 envelopes and reduced the queue from 28 to 3; the following window reduced it to zero. This was a recoverable burst, not persistent backlog.
+- Transaction batch average duration across the windows varied with load (about 1.9–4.9 seconds per batch); no batch or ingest failures were recorded. During the later 1-minute and 5-minute/15-minute refreshes, average persistence was about 1.22–1.24 seconds and average market-write lock wait about 0.68–1.07 seconds.
+- Health logs showed connected=True and reconnects=0 throughout. Paper mode remained active and live trading remained disabled.
+
+**Conclusion:** The longer observation spanning both refresh cadences passed. Scheduled candle refreshes can briefly increase write-lock wait, but the transaction queue recovered and did not exhibit sustained growth; no true drops or ingest failures occurred. Do not change the batch cap, fairness, refresh cadence, pool settings, or write concurrency on this evidence alone.
+
+**Next:** Stage 2.37 should establish a bounded read-path baseline for the database-backed dashboard, candle-history, and readiness queries: per-method sample count, duration average/max, returned-row count where bounded, and timeout/error counts. Drain metrics per health window, avoid SQL text or user data in logs, and do not alter query semantics or add redundant queries. This will distinguish read-side cost from the already-instrumented write path before any egress or index optimization. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
