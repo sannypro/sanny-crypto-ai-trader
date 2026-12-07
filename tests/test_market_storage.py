@@ -100,6 +100,15 @@ async def test_sqlite_repository_tracks_read_path_rows_and_drains_metrics():
         assert metrics["repository_read_count_candle_events_by_utc_day_rows_total"] == 1
         assert metrics["repository_read_get_persisted_candle_timestamps_count"] == 1
         assert metrics["repository_read_get_persisted_candle_timestamps_rows_total"] == 1
+        for method in ("list_events", "list_candle_events"):
+            for phase in (
+                "connection_checkout", "statement_execution",
+                "result_materialization", "connection_release",
+            ):
+                prefix = f"repository_read_{method}_{phase}"
+                assert metrics[f"{prefix}_count"] == 1
+                assert metrics[f"{prefix}_total_ms"] >= 0
+                assert metrics[f"{prefix}_max_ms"] >= 0
         assert all(key.endswith("_errors") is False or value == 0 for key, value in metrics.items())
         assert repository.drain_read_timing_window() == {}
     finally:
@@ -795,6 +804,15 @@ async def test_postgres_readiness_summary_uses_narrow_single_pass_aggregation():
     assert "gap_stats AS" not in readiness_sql
     assert readiness_sql.count("FROM payload_deduped") == 1
     assert "FROM ordered" in readiness_sql
+    metrics = repository.drain_read_timing_window()
+    for phase in (
+        "connection_checkout", "statement_execution",
+        "result_materialization", "connection_release",
+    ):
+        prefix = f"repository_read_get_candle_readiness_summary_{phase}"
+        assert metrics[f"{prefix}_count"] == 1
+        assert metrics[f"{prefix}_total_ms"] >= 0
+        assert metrics[f"{prefix}_max_ms"] >= 0
 
 @pytest.mark.asyncio
 async def test_sqlite_repository_bulk_appends_events_and_returns_inserted_ids():
