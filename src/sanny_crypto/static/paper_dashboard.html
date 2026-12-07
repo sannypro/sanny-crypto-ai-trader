@@ -2347,7 +2347,9 @@ async function loadDecisionDetailOnExpand(card){
         showToast("Decision details unavailable",error.message||"Could not load the complete audit evidence.","error");
       }
     }finally{
-      decisionDetailRequests.delete(auditId);
+      if(decisionDetailRequests.get(auditId)===task){
+        decisionDetailRequests.delete(auditId);
+      }
     }
   })();
   decisionDetailRequests.set(auditId,task);
