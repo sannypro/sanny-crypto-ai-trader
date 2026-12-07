@@ -353,3 +353,25 @@ async def test_failed_candle_batch_write_does_not_poison_quality_gate_retry():
 
     retry = await processor.ingest_candles([candle], received_at_ms=now_ms + 1)
     assert retry.accepted == 1
+
+@pytest.mark.asyncio
+async def test_duplicate_stream_trades_are_not_reinserted_or_replayed_to_aggregator():
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    now_ms = int(time.time() * 1000)
+    transactions = [
+        _trade(501, now_ms - 2_000, "100"),
+        _trade(502, now_ms - 1_000, "101"),
+    ]
+
+    first = await processor.ingest_transactions(
+        "btc_jpy", transactions, source="socketio", received_at_ms=now_ms,
+    )
+    second = await processor.ingest_transactions(
+        "btc_jpy", transactions, source="socketio", received_at_ms=now_ms + 1,
+    )
+
+    assert first.accepted == 2
+    assert second.duplicates == 2
+    assert repo.batch_id_append_calls == 1
+    assert sum(event.event_type == "trade" for event in repo.events.values()) == 2
