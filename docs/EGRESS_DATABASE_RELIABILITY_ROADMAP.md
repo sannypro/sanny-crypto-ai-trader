@@ -1,0 +1,196 @@
+# Supabase Egress Optimization & Database Reliability Roadmap
+
+**Project:** Sanny Crypto AI Trader  
+**Plan version:** 1.0  
+**Created:** 2026-12-07  
+**Target deadline:** 2027-01-06  
+**Status:** Roadmap established; implementation status must be verified stage by stage.
+
+## Mission
+
+Reduce Supabase uncached and cached egress, prevent Free Plan restrictions, improve database reliability, and preserve the existing application with minimal code changes. Keep the current Render/Python trading engine, Bitbank market-data integration, GitHub Actions paper runner, Gemini/provider fallback, dashboard, risk controls, and paper ledger working.
+
+This is an optimization and reliability plan, not authorization to change trading strategy or enable live trading.
+
+## Target architecture
+
+- **Render:** primary Python execution environment for scheduler/worker processes, market collection, scanning, AI analysis, signal evaluation, risk checks, paper execution, and archive retrieval.
+- **Supabase:** minimal operational database: scheduler state/jobs and leases, active cycles, open positions and position controls, paper orders/fills/cash ledger, risk state, essential bounded decision/audit summaries, and only the recent market data required by active readiness and execution paths.
+- **Cloudflare R2 Standard:** optional external historical archive for verified old candles and research/backtest datasets. Use a private bucket, S3-compatible API, Parquet with Zstandard compression, manifests, checksums, bounded batch operations, and retryable uploads/downloads.
+- **Exchange public API/stream:** source of fresh market prices and recent candles; do not assume an exchange can reproduce all old trades, tickers, or candles.
+- **Dashboard:** read compact summaries and paginated details; never fetch entire historical datasets for ordinary page refreshes.
+
+Render remains the execution engine. Supabase does not need a new heavy trading worker. R2 is introduced only after Stage 1 proves it is useful and Stage 4 validates the migration/retrieval design.
+
+## Baseline facts and caveats
+
+The read-only Supabase inspection performed on 2026-12-07 found approximately 619 MB database size, with approximately 605 MB in `public.market_events`. Historical candle events form most of that table. These are point-in-time measurements, not guaranteed current values.
+
+The earlier egress optimization work documented in the repository includes:
+- 8-second in-process historical candle frame cache and concurrent request coalescing;
+- narrower shadow-trade dashboard projections;
+- stopping 30-second polling while the dashboard tab is hidden, then refreshing on visibility;
+- PostgreSQL-side candle-readiness summaries.
+
+Do not reimplement these blindly. Verify their current code, deployment, and effectiveness first.
+
+**Important:** database size is not egress. Storage reduction alone does not prove egress reduction. Egress attribution requires Supabase Usage breakdown for the relevant billing period and organization-level project accounting. A prior-cycle screenshot/breakdown is required to establish the source. Do not invent a percentage reduction before the baseline exists.
+
+## Seven implementation stages
+
+### Stage 1 — Egress audit and root-cause analysis
+**Priority:** highest. **Target window:** 2026-12-07 to 2026-12-09.
+
+- Inspect the previous billing cycle and current usage for uncached egress, cached egress, database/API, Storage, Realtime, and Edge Functions where shown.
+- Inventory all Supabase projects in the organization and determine which projects the application actually uses. Do not assume two projects are active until configuration confirms it.
+- Map high-volume endpoints, queries, dashboard refreshes, Render workers, GitHub Actions jobs, and any legacy scheduled jobs.
+- Identify top response sizes, repeated reads, polling frequency, and full-history exports.
+- Record baseline database size, table/index sizes, egress usage, request counts where available, and current production health.
+- Preserve a copy of current configuration and document rollback steps.
+
+**Exit criteria:** evidence-backed root-cause report and measurable baseline. If Usage breakdown is unavailable, record that limitation and continue code-level audit without claiming exact attribution.
+
+### Stage 2 — Database query optimization
+**Target window:** 2026-12-09 to 2026-12-12.
+
+- Replace broad `SELECT *` with explicit required columns.
+- Bound every list query; add pagination/cursors for history.
+- Remove duplicate reads and N+1 query patterns.
+- Batch writes where correctness permits; reuse database connections safely.
+- Inspect query plans and existing indexes before adding or removing indexes.
+- Keep response payloads small and preserve authorization/RLS behavior.
+- Do not alter ledger transactions, idempotency, scheduler lease semantics, or risk calculations.
+
+**Exit criteria:** tests prove identical required behavior with bounded query responses and fewer unnecessary reads.
+
+### Stage 3 — Dashboard API and frontend optimization
+**Target window:** 2026-12-12 to 2026-12-16.
+
+- Deduplicate repeated API calls and reuse existing caches.
+- Keep the existing 8-second historical cache behavior where valid; verify invalidation and stale-data handling.
+- Pause unnecessary polling when dashboard is hidden; refresh appropriately when visible.
+- Paginate historical activity and decision records.
+- Fetch compact summaries for normal dashboard refreshes; load details only on demand.
+- Refresh changed data only where a reliable version/timestamp mechanism exists.
+- Preserve every existing dashboard feature and authentication boundary.
+
+**Exit criteria:** dashboard remains fully functional and responsive while request count and transferred payloads fall.
+
+### Stage 4 — Market data, backfill, and historical archive
+**Target window:** 2026-12-16 to 2026-12-22.
+
+- Audit Bitbank market-data ingestion, event IDs, deduplication, and backfill checkpoints.
+- Ensure backfill is incremental and skips verified existing candles.
+- Keep batch writes, bounded request spacing, retry fairness, and resumable checkpoints.
+- Preserve required closed 1m/5m/15m candle coverage, timestamp continuity, freshness, and the current selector readiness requirements.
+- Evaluate R2 only after identifying which historical data is safe to archive and which readers need it.
+- If R2 is adopted: create a private Standard bucket; store compressed Parquet files with deterministic partitioning; write manifests with pair/timeframe/date ranges, row counts, schema version, and checksums; make upload idempotent; verify counts/checksums and perform a restore/read test.
+- Implement a single historical-data access boundary so backtesting/research can retrieve hot Supabase data and archived R2 data without changing strategy logic.
+- Use the exchange API only as a source for data it actually makes available. Do not assume old ticker/trade events can be reconstructed from an exchange API.
+
+**Exit criteria:** 100% of required historical coverage is available through the application’s supported read path; archive parity and restore tests pass. Do not delete source rows during this stage.
+
+### Stage 5 — Scheduler and background-worker reliability
+**Target window:** 2026-12-22 to 2026-12-25.
+
+- Map Render worker, GitHub Actions scheduled runner, and any legacy Supabase Cron jobs.
+- Confirm which scheduler is authoritative for each job.
+- Prevent duplicate execution using existing persistent job state, leases, and idempotency keys.
+- Reduce unnecessary lease/status/health polling without weakening crash recovery.
+- Deactivate a legacy Cron job only after proving its replacement is enabled and has completed successful runs.
+- Preserve the GitHub Actions paper runner’s core functionality and best-effort schedule semantics.
+
+**Exit criteria:** no unintended duplicate jobs, persistent recovery works, and all required scheduled paper tasks remain operational.
+
+### Stage 6 — Intelligent caching and automatic cleanup
+**Target window:** 2026-12-25 to 2026-12-29.
+
+- Reuse bounded in-process/TTL caches for repeated market reads and calculations.
+- Define cache invalidation and stale-data rules explicitly.
+- Monitor memory and avoid unbounded caches.
+- After a trade closes, persist the final fill, fees, realized P/L, ledger movement, and compact decision/cycle summary before cleanup.
+- Delete only verified temporary scan snapshots, intermediate calculations, and expired disposable records according to explicit retention rules.
+- Keep open positions, active/incomplete cycles, paper orders/fills, cash movements, risk state, scheduler state, audit evidence needed for diagnosis, and required backtest data.
+- Failed or interrupted cycles must remain recoverable/diagnosable; cleanup must never treat them as completed.
+- Make cleanup idempotent, auditable, retryable, and protected against deleting referenced records.
+
+**Exit criteria:** cleanup tests prove ledger and active-state integrity; caches reduce repeated reads without stale trading decisions.
+
+### Stage 7 — Final validation, backup, fallback, and release
+**Target window:** 2026-12-29 to 2027-01-05. **Final review:** 2027-01-06.
+
+- Run lint, unit, integration, migration, and regression tests.
+- Verify database integrity, trade ledger reconciliation, open positions, scheduler jobs/leases, and market-data readiness.
+- Restore a sample archive from R2 and compare manifest/checksum/row counts.
+- Verify Render health and GitHub Actions workflow execution.
+- Compare uncached and cached egress with Stage 1 baseline using equivalent billing-period/usage windows.
+- Compare DB/table/index storage separately from egress.
+- Prepare and test rollback steps.
+- Keep Neon PostgreSQL as a documented compatibility/fallback option only. No Neon cutover without separate explicit approval and a tested migration/cutover plan.
+- Do not claim production completion from local tests alone.
+
+**Exit criteria:** full paper pipeline works, no protected data loss, rollback is documented, and actual before/after metrics are reported.
+
+## Protected components — no behavior changes
+
+- Gemini AI analysis and configured provider fallback order.
+- Existing strategy families, entry/exit rules, and walk-forward selection.
+- Risk management, sizing, daily-loss lock, exposure limits, and kill switch.
+- Paper ledger, virtual cash, positions, fills, FIFO lots, and performance accounting.
+- Bitbank public market-data integration and required freshness/quality checks.
+- Dashboard features, authentication, RLS, and security boundaries.
+- GitHub Actions paper runner's essential functionality.
+- Render execution flow and scheduler recovery.
+
+Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`. No stage may introduce live order submission.
+
+## Retention and deletion policy
+
+- **Never delete:** open positions, orders/fills, cash movements, realized P/L history, risk state, active scheduler state/leases, or data required to reproduce/validate backtests.
+- **Archive before removal:** historical candles and any research dataset needed later.
+- **Delete only after verification:** disposable temporary scan/intermediate records whose purpose and references are understood.
+- Require backup, archive verification, reader cutover, restore test, and rollback readiness before any historical source deletion.
+- PostgreSQL DELETE does not necessarily reclaim disk space immediately. Plan and measure safe space reclamation separately; do not run disruptive maintenance blindly.
+
+## Success metrics
+
+| Metric | Goal |
+|---|---|
+| Supabase uncached egress | Stay safely below plan quota; target <=80% of quota |
+| Supabase cached egress | Stay safely below plan quota; target <=80% of quota |
+| Duplicate API/database reads | Reduce materially; measure against baseline |
+| Required market-data coverage | 100% of selector/execution requirements |
+| Paper ledger | Zero data loss; reconciliation passes |
+| Active positions and risk state | Zero data loss |
+| Dashboard | All existing features operational |
+| Scheduler | No unintended duplicate execution; recovery verified |
+| R2 archive | Manifest/checksum/restore verification passes |
+| Database size | Engineering target below 150 MB, subject to actual retained operational data and measured reclamation |
+
+The <=80% quota target is an internal safety buffer, not a Supabase-published limit. Do not promise a specific egress percentage until Stage 1 baseline is measured. R2 Free Tier limits and pricing can change; verify current official pricing before provisioning and monitor storage and operation counts.
+
+## Stage completion and change-control rules
+
+For every stage:
+1. Inspect the current repository and production state; do not rely on stale chat summaries alone.
+2. Make the smallest safe code change that achieves the stage goal.
+3. Commit changes to GitHub with a clear stage-specific message.
+4. Run relevant automated tests and record exact results.
+5. Verify database integrity and protected-component behavior.
+6. Deploy only after regression checks; verify Render health and GitHub Actions where applicable.
+7. Record changed files, commit SHA, tests, deployment status, remaining risks, and next stage.
+8. If verification fails, stop the rollout and use the documented rollback; do not continue to destructive work.
+
+No destructive production database change without verified backup, successful migration/read parity, restore test, and explicit cutover approval.
+
+## Handoff instructions for future ChatGPT sessions
+
+When continuing this project in a new chat:
+1. Read this roadmap in the repository README and this file: `docs/EGRESS_DATABASE_RELIABILITY_ROADMAP.md`.
+2. Inspect the latest GitHub commits, stage reports, workflow runs, and current Render/Supabase state. Do not assume a stage is complete just because it is listed here.
+3. Identify the latest verified completed stage from committed evidence.
+4. Continue with the next incomplete stage, one stage at a time, without asking the user to repeat the plan.
+5. Do not claim background work is running. Report only actions actually performed and verified.
+6. Preserve paper-only mode and every protected component.
+
+**Immediate next action:** Stage 1 — Egress Audit & Root Cause Analysis. Obtain/inspect the previous billing-cycle Supabase Usage breakdown (including organization-level project usage), then record the baseline before making changes.
