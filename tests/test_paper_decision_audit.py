@@ -493,6 +493,67 @@ async def test_execution_audit_persists_numeric_risk_gate_explanation():
 
 
 @pytest.mark.asyncio
+async def test_paginated_decision_page_uses_compact_projection_and_legacy_fallback():
+    from sqlalchemy import update
+    from sanny_crypto.paper.storage import paper_entry_decision_audits
+
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        response = PaperAutoEntryCycleResponse(
+            state="no_trade",
+            generated_at_ms=NOW,
+            scanner_eligible_pairs=2,
+            pairs_evaluated=1,
+            gemini_assessments=[{
+                "pair": "btc_jpy",
+                "market_bias": "bullish",
+                "thesis": "Long private thesis that must not be in the list payload.",
+                "observations": ["private observation"],
+                "risk_flags": ["private detailed risk flag"],
+            }],
+            python_validations=[{
+                "pair": "btc_jpy",
+                "state": "rejected",
+                "rejection_reasons": ["confirmation_missing"],
+            }],
+            rejection_reasons=["python_strategy_validation_failed:btc_jpy"],
+        )
+        audit_id = await repository.record_auto_entry_decision(response)
+
+        page = await repository.list_auto_entry_decision_page(limit=20)
+        listed = page["decisions"][0]
+        assert listed["audit_id"] == audit_id
+        assert listed["gemini_assessments_json"][0]["market_bias"] == "bullish"
+        assert "thesis" not in listed["gemini_assessments_json"][0]
+        assert "observations" not in listed["gemini_assessments_json"][0]
+        assert listed["python_validations_json"][0]["state"] == "rejected"
+        assert "Long private thesis" not in str(listed)
+        assert "private observation" not in str(listed)
+        assert listed["decision_summary_json"]["version"] == 1
+
+        # Simulate a historical row created before the nullable summary column.
+        async with repository.engine.begin() as connection:
+            await connection.execute(
+                update(paper_entry_decision_audits)
+                .where(paper_entry_decision_audits.c.audit_id == audit_id)
+                .values(decision_summary_json=None)
+            )
+        legacy_page = await repository.list_auto_entry_decision_page(limit=20)
+        legacy = legacy_page["decisions"][0]
+        assert legacy["audit_id"] == audit_id
+        assert legacy["gemini_assessments_json"][0]["market_bias"] == "bullish"
+        assert "thesis" not in legacy["gemini_assessments_json"][0]
+        assert "Long private thesis" not in str(legacy)
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_decision_summary_column_migration_is_idempotent_on_sqlite():
     from sqlalchemy import inspect
 
