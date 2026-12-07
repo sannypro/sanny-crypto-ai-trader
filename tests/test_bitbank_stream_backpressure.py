@@ -106,8 +106,9 @@ def test_stream_queue_window_tracks_raw_enqueue_dequeue_and_backlog_age():
 
         await stream.get_event()
         await stream.get_event()
+        await stream.get_event()
         after_dequeue = stream.drain_queue_metrics_window()
-        assert after_dequeue["transactions_dequeued"] == 1
+        assert after_dequeue["transactions_dequeued"] == 2
         assert after_dequeue["ticker_dequeued"] == 1
         assert after_dequeue["transactions_queue_high_water"] == 2
         assert after_dequeue["ticker_queue_high_water"] == 1
