@@ -650,3 +650,19 @@ A cumulative `pg_stat_statements` snapshot for the readiness query showed 557 ca
 
 **Next:** Stage 2.39 should prototype a semantics-preserving readiness-query optimization off the production path. Focus on reducing repeated JSON parsing and/or the extra timeout-setup round trip only if the current 15-second timeout guarantee can be retained. First prove payload timestamp consistency and exact result equivalence against representative persisted data; benchmark the candidate with bounded test data and compare query plans. Do not add another index, change production SQL, weaken statement timeouts, or change pool/concurrency settings without evidence. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
 
+## Stage 3.1 — privacy-safe API request telemetry (implemented on branch; validation pending)
+
+Following the Stage 3 read-path inventory, a dedicated ASGI middleware emits one structured log event for each matched API route under the configured API prefix. The event contains only HTTP method, FastAPI route template, status code, elapsed milliseconds, and response-body byte count. Response bytes are counted as ASGI sends body chunks; the body is neither buffered nor logged.
+
+Privacy and behavior boundaries:
+- Never log raw URL paths, query strings, request/response headers, cookies, authorization values, request bodies, response bodies, client IP addresses, or database parameters.
+- Use the matched route template rather than the concrete request path, so dynamic path values are not exposed.
+- Ignore non-HTTP scopes, non-API routes, and unmatched routes.
+- Do not change dashboard polling cadence, visibility handling, authentication, cache-control behavior, response payloads, database queries, or trading behavior.
+- Request response size is not a direct measurement of Supabase egress or database bytes.
+
+Deterministic tests cover successful responses and exact byte counts, HTTP 401 status capture, query/cookie secrecy, and exclusion of non-API/unmatched routes. The middleware is installed with the configured API prefix.
+
+**Acceptance pending:** CI must pass before this branch is considered validated. Production baseline collection requires a separately approved deployment and a bounded observation window. After deployment, aggregate events by route for request counts, status/error counts, duration distributions, and response-size distributions. Do not change polling, caching, endpoint composition, or SQL until the baseline is reviewed.
+
+No Supabase connection, database read/write, Render deployment, environment-variable change, or trading-mode change was made. Keep TRADING_MODE=paper and LIVE_TRADING_ENABLED=false.
