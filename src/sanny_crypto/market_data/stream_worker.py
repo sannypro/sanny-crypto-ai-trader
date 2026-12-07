@@ -180,21 +180,25 @@ class BitbankStreamIngestor:
             "ticker": int(getattr(stream, "ticker_queue_size", -1)),
             "transactions": int(getattr(stream, "transaction_queue_size", -1)),
         }
-        previous_queues = self._last_health_queue_depths or queue_depths
+        previous_queues = getattr(self, "_last_health_queue_depths", None) or queue_depths
+        last_received = getattr(self, "_last_health_received", Counter())
+        last_processed = getattr(self, "_last_health_processed", Counter())
         throughput_fields: list[str] = []
         for channel in ("ticker", "transactions"):
             arrived = self.events_received[channel]
             processed = self.events_processed[channel]
-            arrival_delta = arrived - self._last_health_received[channel]
-            processed_delta = processed - self._last_health_processed[channel]
+            arrival_delta = arrived - last_received[channel]
+            processed_delta = processed - last_processed[channel]
             throughput_fields.extend((
                 f"{channel}_arrived_window={arrival_delta}",
                 f"{channel}_processed_window={processed_delta}",
                 f"{channel}_queue_start={previous_queues[channel]}",
                 f"{channel}_queue_end={queue_depths[channel]}",
             ))
-            self._last_health_received[channel] = arrived
-            self._last_health_processed[channel] = processed
+            last_received[channel] = arrived
+            last_processed[channel] = processed
+        self._last_health_received = last_received
+        self._last_health_processed = last_processed
         self._last_health_queue_depths = queue_depths
         logger.info("Bitbank stream throughput window: %s", " ".join(throughput_fields))
 
