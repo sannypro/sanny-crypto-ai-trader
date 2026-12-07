@@ -357,18 +357,6 @@ Stage 2.28 runtime acceptance is complete. No performance optimization was appli
 **Next:** Stage 2.31 should measure raw per-channel enqueue/arrival rates against dequeue and processing rates, plus transaction queue high-water and oldest-pending age. Distinguish producer backlog from repository write time. Do not increase write concurrency, alter queue bounds/fairness, or tune pool settings without this evidence. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
 
 
-### Stage 2.31 — stream producer/consumer backlog diagnostics (merged, deployed; production acceptance complete)
-
-- PR [#163](https://github.com/sannypro/sanny-crypto-ai-trader/pull/163) merged as `2cf616478b2a3cc428e58e63506c378dda066709`; Ruff/pytest CI, Tailwind build, and secret-history audit passed.
-- Render deployment `dep-dcbc42q9lscs73bkp9og` became Live. Instance `srv-dc992o7lk1mc73e6o2og-c94h8` completed startup, connected Bitbank for 43 pairs, returned health HTTP 200, and remained paper-only (`trading_mode=paper`, `live_trading_enabled=False`).
-- Three consecutive queue windows (14:28:40, 14:29:44, 14:30:45 UTC) measured transaction raw arrivals/dequeues of 41/16, 20/30, and 82/24. Transaction queue depth at the snapshots was 25, 15, and 73; window high-water depths were 25, 25, and 73; oldest pending ages were 36.1s, 43.4s, and 39.2s. True transaction drops remained zero.
-- Ticker raw messages were 1,904 / 1,758 / 1,820 per window, with 48 / 7 / 6 queue additions and 1,856 / 1,751 / 1,814 coalesced latest-value updates. Ticker queue high-water remained 43, and true ticker drops remained zero.
-- Stream remained connected with zero reconnects and zero ingest failures. Candle refresh completed 43/43 pairs with zero failures; health checks returned HTTP 200. The 14:30:45 snapshot showed repository checkout avg 612ms, SQL execution 452ms, and transaction completion 151ms; pool checkouts 71, check-ins 72, zero invalidations, and zero physical connects.
-- **Finding:** transaction arrival exceeded consumer dequeue in two of the three windows (+25, -10, +58 queued messages respectively). The final snapshot reached 73 pending transactions. The current data proves intermittent producer/consumer imbalance, but not yet whether the limiting unit is websocket message count, transactions per message, queue residence time, or per-event persistence cost. No concurrency, queue-capacity, pool, or persistence setting was changed.
-
-**Next:** Stage 2.32 should measure transaction records per websocket envelope, per-event queue residence time at dequeue, and per-event processing/repository subphase duration. Use those measurements to decide whether a safe batch-drain optimization is justified. Preserve FIFO ordering, ticker fairness, queue bounds, write semaphore, paper mode, and disabled live trading until the cause is demonstrated.
-
-
 ### Stage 2.31 — Bitbank producer/consumer backlog diagnostics (2026-12-07)
 
 - PR [#163](https://github.com/sannypro/sanny-crypto-ai-trader/pull/163) merged and deployed as `dep-dcbc42q9lscs73bkp9og`. CI passed Ruff, 455 pytest tests, Tailwind build, and secret-history audit.
@@ -379,3 +367,27 @@ Stage 2.28 runtime acceptance is complete. No performance optimization was appli
 - **Interpretation:** the producer is bursty. Backlog grows when raw transaction messages exceed dequeues (notably 82 vs 24 and 144 vs 62), and drains when the consumer catches up (145 dequeues vs 86 new messages, then 95 vs 58). This is message-level telemetry; it does not yet show how many actual trade records each message contains or how many are accepted, duplicated, stale, or rejected. No queue, concurrency, pool, or persistence settings were changed.
 
 **Next:** Stage 2.32 should add transaction payload and ingest-outcome metrics: transaction items per message, empty-message count, accepted/duplicate/stale/future/out-of-order counts, batch sizes, and repository writes per window. Use that to distinguish high message volume from actual trade-record work before changing concurrency or batching. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
+### Stage 2.32 — Transaction envelope, queue residence, and ingest-outcome diagnostics (implemented, merged, deployed; production acceptance complete)
+
+Implementation was delivered across PRs [#166](https://github.com/sannypro/sanny-crypto-ai-trader/pull/166), [#168](https://github.com/sannypro/sanny-crypto-ai-trader/pull/168), and [#169](https://github.com/sannypro/sanny-crypto-ai-trader/pull/169). PR [#170](https://github.com/sannypro/sanny-crypto-ai-trader/pull/170) then corrected the freshness reference so queued transactions are validated against their original receive time rather than dequeue time. All relevant CI checks passed: Ruff, pytest, dashboard build, and secret-history audit.
+
+The service now reports per-window transaction envelope count, underlying trade-record count and two-decimal average/max batch size; queue residence average/max; per-event processing duration; accepted, duplicate, stale, future, out-of-order, empty, invalid, and failed-ingest counts. It does not log payload contents, pair-level labels, or credentials.
+
+Render deployment `dep-dcbcda92p2dc73aoi3lg` (PR #170) is Live. Instance `srv-dc992o7lk1mc73e6o2og-hrmcp` connected Bitbank for 43 pairs, returned health HTTP 200, and remained paper-only (`trading_mode=paper`, `live_trading_enabled=False`).
+
+Three consecutive production windows:
+
+| UTC snapshot | Transaction envelopes | Trade records (avg / max per envelope) | Queue wait avg / max | Processing avg / max | Accepted / stale |
+|---|---:|---:|---:|---:|---:|
+| 14:49:32 | 16 | 29 (1.81 / 7) | 17.2 / 33.6 s | 2.82 / 3.30 s | 29 / 0 |
+| 14:50:33 | 27 | 40 (1.48 / 4) | 48.4 / 55.8 s | 1.89 / 3.77 s | 40 / 0 |
+| 14:51:36 | 27 | 44 (1.63 / 6) | 63.3 / 73.4 s | 1.94 / 4.17 s | 44 / 0 |
+
+Across the three windows, all 113 trade records were accepted; duplicate, stale, future-timestamp, out-of-order, empty-envelope, invalid-envelope, and ingest-failure counts were zero. The transaction queue nevertheless grew from 21 to 31 to 38 pending messages, with oldest pending age increasing from 38.9 to 44.3 to 73.6 seconds. True ticker/transaction drops and stream reconnects remained zero. Candle refresh continued to complete all 43 configured pairs with zero request or ingest failures.
+
+PR #170 preserves the 60-second trade freshness limit and 10-second future-timestamp tolerance, but evaluates them at the exchange message's original `received_at_ms`. The prior windows showed stale counts of 42/82 and 48/104 while queue residence approached one minute; after this fix, three consecutive windows with queue wait as high as 63 seconds showed zero stale-at-receipt rejections. Genuinely stale-at-receipt and future-dated trades remain rejected by regression tests.
+
+**Conclusion:** Stage 2.32 acceptance is complete. The receive-time freshness fix prevents internal queue residence from falsely classifying otherwise fresh trades as stale. The remaining issue is throughput: the transaction queue continues to grow slowly and queue residence is rising even though records are no longer falsely rejected. No queue, fairness, concurrency, pool, persistence, schema, or trading setting was changed.
+
+**Next:** Stage 2.33 should evaluate a bounded transaction-envelope batch drain to reduce repeated per-envelope database transaction overhead. Preserve each envelope's receive timestamp, transaction FIFO order (including per-pair order), event-ID deduplication, quality-gate checks, candle aggregation, ticker fairness, and bounded queue behavior. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
