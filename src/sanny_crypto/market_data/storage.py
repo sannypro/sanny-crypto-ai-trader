@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from collections import Counter
 from typing import Any
 
-from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, event, func, or_, select, text
+from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, event as sqlalchemy_event, func, or_, select, text
 from sqlalchemy.dialects.postgresql import distinct_on, insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -92,7 +92,7 @@ class SQLAlchemyMarketEventRepository:
         }
         if self._pool_event_target is not None:
             for event_name, listener in self._pool_event_listeners.items():
-                event.listen(self._pool_event_target, event_name, listener)
+                sqlalchemy_event.listen(self._pool_event_target, event_name, listener)
 
     def _record_pool_event(self, phase: str) -> None:
         self._pool_lifecycle_window[f"pool_{phase}_count"] += 1
@@ -797,8 +797,8 @@ class SQLAlchemyMarketEventRepository:
     async def close(self) -> None:
         if self._pool_event_target is not None:
             for event_name, listener in self._pool_event_listeners.items():
-                if event.contains(self._pool_event_target, event_name, listener):
-                    event.remove(self._pool_event_target, event_name, listener)
+                if sqlalchemy_event.contains(self._pool_event_target, event_name, listener):
+                    sqlalchemy_event.remove(self._pool_event_target, event_name, listener)
             self._pool_event_target = None
         if self._owns_engine:
             await self.engine.dispose()
