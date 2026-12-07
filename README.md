@@ -286,3 +286,7 @@ The stream worker now logs when its background task starts, when each connection
 ## Stage 2.21 — Stream background task lifecycle diagnostics
 
 The FastAPI lifespan now logs whether the Bitbank stream background task was scheduled or disabled by configuration. A task completion callback records cancellation, unexpected exit, and unhandled exceptions with traceback. This helps distinguish task scheduling from coroutine startup and connection failures. No stream subscription, database, candle refresh, or trading behavior was changed. Runtime validation is pending.
+
+## Stage 2.22 — Stream worker log routing diagnostics
+
+Production confirmed the Bitbank stream background task was scheduled, but worker startup/connection logs were absent while the candle refresh and health endpoint remained active. The worker now uses the same configured Uvicorn error logger as the application lifecycle, and a wrapper logs coroutine entry before invoking the worker. This isolates logger-routing issues from task scheduling/execution. No stream, database, candle-refresh, or trading behavior was changed; runtime verification remains pending.
