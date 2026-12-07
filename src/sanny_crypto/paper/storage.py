@@ -2056,34 +2056,46 @@ class SQLAlchemyPaperLedgerRepository:
         account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
     ) -> list[PaperPositionResponse]:
         """Return open positions with persisted exit controls; missing controls remain inactive."""
+        control_columns = {
+            "stop_price_jpy": paper_position_controls.c.stop_price_jpy,
+            "target_price_jpy": paper_position_controls.c.target_price_jpy,
+            "trailing_stop_bps": paper_position_controls.c.trailing_stop_bps,
+            "high_watermark_price_jpy": paper_position_controls.c.high_watermark_price_jpy,
+            "target_triggered": paper_position_controls.c.target_triggered,
+            "controls_active": paper_position_controls.c.active,
+            "unit_amount": paper_position_controls.c.unit_amount,
+            "minimum_amount": paper_position_controls.c.minimum_amount,
+        }
         async with self.engine.connect() as connection:
-            positions = (await connection.execute(
-                select(paper_positions).where(
+            rows = (await connection.execute(
+                select(
+                    paper_positions,
+                    paper_position_controls.c.pair.label("_control_pair"),
+                    *(
+                        column.label(f"_control_{name}")
+                        for name, column in control_columns.items()
+                    ),
+                )
+                .select_from(paper_positions.outerjoin(
+                    paper_position_controls,
+                    (paper_positions.c.account_id == paper_position_controls.c.account_id)
+                    & (paper_positions.c.pair == paper_position_controls.c.pair),
+                ))
+                .where(
                     paper_positions.c.account_id == account_id,
                     paper_positions.c.quantity > 0,
-                ).order_by(paper_positions.c.pair.asc())
-            )).mappings().all()
-            position_controls = (await connection.execute(
-                select(paper_position_controls).where(
-                    paper_position_controls.c.account_id == account_id,
                 )
+                .order_by(paper_positions.c.pair.asc())
             )).mappings().all()
-        controls_by_pair = {str(row["pair"]).lower(): dict(row) for row in position_controls}
         output = []
-        for position in positions:
-            values = dict(position)
-            control = controls_by_pair.get(str(position["pair"]).lower())
-            if control is not None:
-                values.update({
-                    "stop_price_jpy": control["stop_price_jpy"],
-                    "target_price_jpy": control["target_price_jpy"],
-                    "trailing_stop_bps": control["trailing_stop_bps"],
-                    "high_watermark_price_jpy": control["high_watermark_price_jpy"],
-                    "target_triggered": control["target_triggered"],
-                    "controls_active": control["active"],
-                    "unit_amount": control["unit_amount"],
-                    "minimum_amount": control["minimum_amount"],
-                })
+        control_names = set(control_columns)
+        for row in rows:
+            values = dict(row)
+            has_control = values.pop("_control_pair") is not None
+            for name in control_names:
+                control_value = values.pop(f"_control_{name}")
+                if has_control:
+                    values[name] = control_value
             output.append(PaperPositionResponse.model_validate(values))
         return output
 
