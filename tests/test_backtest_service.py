@@ -238,3 +238,60 @@ async def test_backtest_service_pages_large_history_without_overlapping_timestam
         ]
         assert interval_ends[0] is None
         assert interval_ends[1] > interval_ends[2] > 0
+
+
+@pytest.mark.asyncio
+async def test_backtest_service_reuses_runtime_frames_within_short_cache_window(monkeypatch):
+    import sanny_crypto.backtest.service as backtest_service_module
+
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(backtest_service_module.time, "time", lambda: clock[0])
+    repository = FakeCandleRepository([])
+    service = BacktestService(repository, ShortTermBacktestEngine())
+
+    first = await service.load_frames("btc_jpy", limit=60)
+    first["1min"].append(make_event("btc_jpy", "1min", 0, 60_000, received_at=1))
+    second = await service.load_frames("BTC_JPY", limit=60)
+
+    assert repository.requested_limits == [("1min", 60), ("5min", 60), ("15min", 60)]
+    assert second == {"1min": [], "5min": [], "15min": []}
+    assert first["1min"]  # The caller's list mutation does not alter the cached list.
+
+
+@pytest.mark.asyncio
+async def test_backtest_service_runtime_cache_expires_at_minute_boundary(monkeypatch):
+    import sanny_crypto.backtest.service as backtest_service_module
+
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(backtest_service_module.time, "time", lambda: clock[0])
+    repository = FakeCandleRepository([])
+    service = BacktestService(repository, ShortTermBacktestEngine())
+
+    await service.load_frames("btc_jpy", limit=60)
+    clock[0] += 60
+    await service.load_frames("btc_jpy", limit=60)
+
+    assert repository.requested_limits == [
+        ("1min", 60), ("5min", 60), ("15min", 60),
+        ("1min", 60), ("5min", 60), ("15min", 60),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_backtest_service_explicit_clock_bypasses_runtime_cache(monkeypatch):
+    import sanny_crypto.backtest.service as backtest_service_module
+
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(backtest_service_module.time, "time", lambda: clock[0])
+    repository = FakeCandleRepository([])
+    service = BacktestService(repository, ShortTermBacktestEngine())
+
+    await service.load_frames("btc_jpy", limit=60)
+    await service.load_frames("btc_jpy", limit=60, now_ms=1_800_000_000_000)
+    await service.load_frames("btc_jpy", limit=60, now_ms=1_800_000_000_000)
+
+    assert repository.requested_limits == [
+        ("1min", 60), ("5min", 60), ("15min", 60),
+        ("1min", 60), ("5min", 60), ("15min", 60),
+        ("1min", 60), ("5min", 60), ("15min", 60),
+    ]
