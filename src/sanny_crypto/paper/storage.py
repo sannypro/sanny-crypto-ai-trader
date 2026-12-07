@@ -1652,14 +1652,15 @@ class SQLAlchemyPaperLedgerRepository:
     @staticmethod
     def _pair_from_decision_reason(reason: str) -> str | None:
         """Extract a normalized pair suffix from a bounded decision reason."""
-        candidate = str(reason).rsplit(":", 1)[-1].strip().lower()
-        parts = candidate.split("_")
-        if (
-            len(parts) == 2
-            and all(part.isalnum() for part in parts)
-            and candidate.replace("_", "").isalnum()
-        ):
-            return candidate
+        for candidate in str(reason).strip().lower().split(":"):
+            candidate = candidate.strip()
+            parts = candidate.split("_")
+            if (
+                len(parts) == 2
+                and all(part.isalnum() for part in parts)
+                and candidate.replace("_", "").isalnum()
+            ):
+                return candidate
         return None
 
     async def get_auto_entry_decision_detail(self, audit_id: str) -> dict | None:
