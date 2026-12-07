@@ -34,6 +34,15 @@ async def test_sqlite_repository_persists_and_deduplicates_events():
         assert await repository.append_event(event) is True
         assert await repository.append_event(event) is False
 
+        timing = repository.drain_write_timing_window()
+        assert timing["repository_serialize_count"] == 2
+        assert timing["repository_statement_prepare_count"] == 2
+        assert timing["repository_connection_acquire_count"] == 2
+        assert timing["repository_sql_execute_count"] == 2
+        assert timing["repository_result_materialize_count"] == 2
+        assert timing["repository_transaction_complete_count"] == 2
+        assert repository.drain_write_timing_window() == {}
+
         rows = await repository.list_events(limit=10, pair="BTC_JPY", event_type="ticker")
         assert len(rows) == 1
         assert rows[0].event_id == event.event_id
