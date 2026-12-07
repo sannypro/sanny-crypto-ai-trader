@@ -158,7 +158,7 @@ def seed_database(conn: psycopg.Connection) -> int:
                 for revision in range(2):
                     event_id = f"{pair}:{interval}:{index}:{revision}"
                     payload = {
-                        "pair": pair, "interval": interval, "timestamp": str(ts + (1 if index % 97 == 0 else 0)),
+                        "pair": pair, "interval": interval, "timestamp": str(ts),
                         "is_closed": True, "open": "100.0", "high": "102.0",
                         "low": "99.0", "close": "101.0", "volume": "12.5",
                     }
