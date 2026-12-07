@@ -405,6 +405,9 @@ async def test_scheduler_runs_auto_entry_only_when_persistent_job_is_due(tmp_pat
         assert await scheduler.run_once(now_ms=NOW + 15_000)
         assert manager.calls == 2
         assert auto_entry.calls == 1
+        scheduler.last_auto_entry_result = SimpleNamespace(state="no_trade")
+        status_without_assessment = await scheduler.status()
+        assert status_without_assessment.last_auto_entry_model is None
         scheduler.last_auto_entry_result = SimpleNamespace(
             gemini_assessments=[{"model_used": "gemini-2.5-pro"}]
         )
