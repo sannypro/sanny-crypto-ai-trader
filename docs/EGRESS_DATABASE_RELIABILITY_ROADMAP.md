@@ -727,3 +727,56 @@ For comparison, the same repository's `main` branch CI run [47898769918](https:/
 
 
 **Stage 3.1 integration-head validation completed (2026-12-07 20:00 UTC):** After removing the temporary runner probe and recording that cleanup, the exact integration branch head `e71699720733e620b16df2cf80f0675e3cee14c4` passed all standard GitHub Actions checks. Push-event CI run `47906033782` and PR-event CI run `47906044869` both succeeded; the CI job ran `ruff check .` successfully and the complete repository test suite reported **488 passed, 4 skipped in 21.42s**. Push and PR Tailwind build runs `47906033724` and `47906044876` succeeded. Push and PR secret-history audit runs `47906033814` and `47906044888` succeeded. The temporary runner-probe workflow has been removed; no production Render deploy, Supabase development branch, production database write, or live-trading configuration change was made. PR #205 remains open, Draft, validation-only, and unmerged. This validates the isolated integration branch only; it does not establish production telemetry behavior or measured Supabase egress.
+
+---
+
+## Current execution state and continuation plan (2026-12-08)
+
+This status addendum supersedes earlier provisional status notes in this document where they still describe Stage 3.1/3.2 work as pending. The earlier entries remain as an audit trail of the investigation as it happened.
+
+### Completed and in-flight stages
+
+**Stage 3.1 — dashboard refresh telemetry: merged and deployed.** PR #205 was merged to main in commit 2aa04bcb5bd482410268e12a1af5a09720ec5537. The middleware records status, elapsed time, and accepted response-body bytes for the five dashboard refresh endpoints without recording credentials, request headers, query strings, response content, or client IPs. This is middleware-observed body size, not compressed wire bytes or direct Supabase egress.
+
+**Stage 3.2 — dashboard read-path query reductions: merged and deployed.** The read-path changes in PRs #187–#195 were integrated and validated with the Stage 3.1 production release. The query-count evidence remains static source-level counting and test assertions; it is not a measurement of Supabase egress or end-to-end latency.
+
+**Stage 3.3 — scheduler status payload reduction: merged and deployed.** PR #206 was squash-merged as 94742f6ac6162bd2fe603434ad443ec04414effa. The scheduler status now exposes the scalar last_auto_entry_model instead of embedding the large nested auto-entry cycle response. Render deployment dep-dcbi2mbbc2fs739ji2m0 reached live on the main paper-trader service. The pre-change scheduler response was observed at approximately 76 KB. A post-change authenticated dashboard refresh has not yet been observed in Render telemetry, so the actual byte reduction must remain unquantified until a real signed-in dashboard refresh is logged. Do not use an unauthenticated synthetic request to manufacture this sample.
+
+**Stage 3.4 — activity/decision keyset pagination: implementation and CI validation complete; PR #207 remains draft and unmerged.** The branch perf/stage-3-4-decision-pagination currently ends at 26b197010c317a49297db1ebc519d76aeedc4d6e. The activity endpoint now supports deterministic (generated_at_ms DESC, audit_id DESC) keyset paging, with a 20-record dashboard page (maximum 100), paired cursor validation, has_more, and next_cursor. Older pages do not repeat all-history analytics queries. The dashboard retains full decision evidence, search, filters, sorting, expand/collapse, and a Load older decisions control; it appends unique audit records and rejects stale page responses after a refresh. The initial page keeps the analytics sample at 100 to preserve the previous dashboard sample depth. The old records remain reachable by paging; no history is discarded.
+
+Exact-head validation on 26b197010c317a49297db1ebc519d76aeedc4d6e:
+- Main CI: Ruff passed; 492 passed, 4 skipped.
+- Dashboard Tailwind build: passed.
+- Secret-history audit: passed.
+- GitGuardian: passed.
+- Stage 3.2 PostgreSQL activity analytics, performance summary, and risk snapshot regression workflows: all passed.
+
+No PR merge, Render deployment, Supabase development branch, production database write, schema migration, or live-trading change is included in this Stage 3.4 validation.
+
+### Remaining Stage 3 sequence
+
+The following stages are ordered work packages, not claims of completion. Each one must be implemented and validated separately before the next begins.
+
+1. **Stage 3.5 — compact decision summaries and detail-on-demand.** Keep enough indexed summary fields for the list, filtering, and counts; load the full AI/Python/execution evidence only when a user opens a decision. Preserve all existing evidence and authorization checks. Compare first-page and single-detail response sizes against the Stage 3.1 telemetry baseline.
+2. **Stage 3.6 — refresh request deduplication and safe reuse.** Audit whether overlapping refreshes or repeated UI actions can share an in-flight request or reuse a bounded, short-lived result. Never share authenticated results across sessions or users; do not cache sensitive data in a public or cross-user cache.
+3. **Stage 3.7 — conditional refresh for stable resources.** Add conditional reads only where the server can provide a reliable version/revision or last-updated marker. If no trustworthy version exists, retain the existing refresh behavior rather than infer freshness from client time.
+4. **Stage 3.8 — payload and refresh regression budgets.** Add repeatable fixtures/tests for representative activity, decision-detail, scheduler, portfolio, and shadow responses. Track serialized bytes, request counts, and query counts separately; label synthetic measurements as synthetic.
+5. **Stage 3.9 — Stage 3 acceptance and production observation.** Verify all dashboard features, authentication/privacy boundaries, mobile layout, hidden-tab behavior, and paper-only mode. Compare authenticated production endpoint logs over a bounded observation window. Do not equate body bytes with Supabase egress.
+
+### Remaining Stage 4 sequence
+
+1. **Stage 4.1 — market-data ingestion and storage audit.** Trace Bitbank source identifiers, event/candle deduplication, checkpoints, retries, write batches, and all historical-data readers. Record current continuity, coverage, and retention without changing production data.
+2. **Stage 4.2 — incremental backfill and checkpoint correctness.** Build isolated tests proving that verified existing candles are skipped, missing ranges are filled, checkpoint recovery is idempotent, and retry/spacing fairness is preserved. Maintain the required closed 1m/5m/15m candle coverage, continuity, and freshness gates. No production Supabase backfill writes in the benchmark phase.
+3. **Stage 4.3 — archive architecture and cost gate.** Identify which historical ranges are genuinely cold, which readers need them, and what must stay hot. Compare available private object-storage options, request costs, retention, and retrieval cost before choosing an archive. Do not assume an archive service or free tier is zero-cost.
+4. **Stage 4.4 — isolated archive proof.** If Stage 4.3 finds a justified option and the cost is approved, prototype deterministic compressed Parquet partitions and a versioned manifest containing pair, timeframe, date range, row count, schema version, and checksums. Prove idempotent export, parity, and restore in an isolated environment before any production cutover.
+5. **Stage 4.5 — unified hot/archive history access and acceptance.** Introduce one supported read boundary that can retrieve recent hot data and archived cold data transparently. Prove complete required historical coverage and parity through the supported path. Keep original production source rows intact through acceptance; source deletion/retention changes are a separate future approval, not part of this stage.
+
+### Global execution guardrails
+
+- Keep TRADING_MODE=paper and LIVE_TRADING_ENABLED=false.
+- No Supabase development branch is to be created.
+- Use disposable PostgreSQL and deterministic synthetic fixtures for isolated database benchmarks.
+- Do not write to or backfill the production Supabase database as part of a benchmark or unapproved stage.
+- Do not introduce schema/index changes merely to make a benchmark faster; first establish measured need and an approved migration path.
+- Preserve authentication, private data boundaries, historical decision evidence, candle readiness requirements, and existing exchange request pacing.
+- For every stage, report the exact commit/PR, tests and workflows, deployment state, and production observation separately. A green PR is not a production deployment; a live deployment is not proof of reduced egress.
