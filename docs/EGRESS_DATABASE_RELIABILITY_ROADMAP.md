@@ -304,3 +304,33 @@ This first window overlapped initial 1m and 5m/15m candle refresh phases and a s
 
 **Next action:** Collect at least one full follow-up 60-second window after startup candle refresh and backfill-readiness work have ended. Compare the per-window ticker/transaction lock-wait and repository-write metrics, sample counts, queue depths, and true drop/failure counters. Do not change queue limits, fairness, write concurrency, schema, or trading behavior until the clean window confirms a persistent bottleneck. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
 
+
+
+## Stage 2.27 — Additional production windows and Stage 2.28 decision (2026-12-07)
+
+Five additional 60-second health snapshots were collected from replacement instance srv-dc992o7lk1mc73e6o2og-gjdwd:
+
+| UTC snapshot | Ticker lock wait avg | Ticker repository write avg | Transaction lock wait avg | Transaction repository write avg | Ticker queue | Transaction queue |
+|---|---:|---:|---:|---:|---:|---:|
+| 12:57:35 | 339 ms | 1,192 ms | 205 ms | 1,201 ms | 42 | 11 |
+| 12:58:38 | 200 ms | 1,174 ms | 338 ms | 1,195 ms | 43 | 24 |
+| 12:59:38 | 680 ms | 1,174 ms | 232 ms | 1,205 ms | 40 | 21 |
+| 13:00:40 | 169 ms | 1,173 ms | 345 ms | 1,204 ms | 43 | 27 |
+| 13:01:43 | 515 ms | 1,174 ms | 299 ms | 1,190 ms | 43 | 37 |
+
+Ticker sample counts were 6–7 per window; transaction repository-write sample counts were 22–27, with 25–31 transaction lock-wait samples. Every snapshot reported connected=True, reconnects=0, zero true ticker/transaction drops, and zero ingest failures. Candle refreshes continued to complete all 43 pairs in approximately 40 seconds with zero failures.
+
+**Interpretation:** repository-write time is consistently approximately 1.17–1.20 seconds per stream event, while semaphore wait is lower and fluctuates. However, transaction queue depth rose from 11 to 37 across the five snapshots. This indicates a growing backlog despite a connected stream and no drops. Existing repository timing wraps the complete repository call; it does not separate connection-pool checkout, SQL execution, RETURNING result materialization, and transaction completion. The current evidence is not sufficient to choose a safe write-concurrency or batching change.
+
+### Stage 2.28 — Repository write subphase and stream backlog diagnostics (next; implementation not yet started)
+
+**Goal:** Identify which portion of the approximately 1.2-second repository call dominates and whether incoming transaction events exceed consumer service capacity.
+
+**Scope:**
+1. Add bounded per-health-window repository timing for event serialization/statement preparation, SQLAlchemy connection/transaction acquisition, database statement execution, returned-ID materialization, and transaction completion. Keep cumulative metrics if useful for compatibility; drain only the interval counters at each health snapshot.
+2. Add per-window stream event arrival and processed deltas by channel, plus queue-depth start/end or high-water observations, so the transaction backlog trend can be compared with service throughput.
+3. Add deterministic tests for timing-window drain/reset, phase accounting, and event arrival/processed deltas.
+4. Keep existing append-only event IDs, ON CONFLICT DO NOTHING, quality-gate commit ordering, batch limits, queue bounds, transaction-priority fairness, and schema unchanged.
+5. Do not increase database write concurrency, alter transaction batching, change pool sizing, or modify strategy/risk/order execution until production subphase measurements identify a specific safe optimization.
+
+**Acceptance criteria:** CI (Ruff, pytest, dashboard build, secret-history audit) passes; Render deploy remains paper-only with live trading disabled; production logs show the new subphase metrics and per-window event deltas; at least three consecutive windows are observed to determine whether transaction queue depth is stable, rising, or falling. This stage is diagnostics only and must not claim a performance improvement.
