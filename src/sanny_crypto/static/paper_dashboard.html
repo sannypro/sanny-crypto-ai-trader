@@ -2006,7 +2006,6 @@ function refreshDashboard(showNotice=false){
       request("activity?limit=20"),request("performance"),request("portfolio?limit=20"),request("scheduler"),request("shadow-trades?limit=100")
     ]);
     if(!connected||sessionGeneration!==dashboardSessionGeneration)return;
-    if(!connected||sessionGeneration!==dashboardSessionGeneration)return;
     const act=activity.status==="fulfilled"?activity.value:null;
     const perf=performance.status==="fulfilled"?performance.value:null;
     const port=portfolio.status==="fulfilled"?portfolio.value:null;
