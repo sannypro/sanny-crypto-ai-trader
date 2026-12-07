@@ -101,3 +101,32 @@ def test_data_readiness_endpoint_reports_insufficient_history_without_selecting(
     assert body["observed_1m_candles"] == 0
     assert body["minimum_required_5m_candles"] == 1920
     assert body["minimum_required_15m_candles"] == 640
+
+
+def test_data_readiness_endpoint_uses_compact_summary_without_loading_candle_rows():
+    class SummaryOnlyHistory:
+        async def get_readiness_summary(self, pair, *, now_ms, required_counts):
+            assert pair == "btc_jpy"
+            assert required_counts == {"1min": 9600, "5min": 1920, "15min": 640}
+            return {
+                interval: {
+                    "candle_count": 0,
+                    "first_ts": None,
+                    "last_ts": None,
+                    "invalid_or_unclosed_count": 0,
+                    "invalid_ohlc_count": 0,
+                    "gap_count": 0,
+                    "non_monotonic_count": 0,
+                }
+                for interval in ("1min", "5min", "15min")
+            }
+
+        async def load_frames(self, *args, **kwargs):
+            raise AssertionError("compact readiness should not export candle rows")
+
+    with TestClient(app) as client:
+        client.app.state.backtest_service = SummaryOnlyHistory()
+        response = client.get("/api/v1/selection/data-readiness/btc_jpy")
+    assert response.status_code == 200
+    assert response.json()["status"] == "insufficient_data"
+    assert response.json()["observed_1m_candles"] == 0

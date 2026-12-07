@@ -54,13 +54,25 @@ async def get_selection_data_readiness(
         normalized_pair = normalize_pair(pair)
     except InvalidPairError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    service = request.app.state.backtest_service
+    now_ms = int(time.time() * 1000)
+    summary_loader = getattr(service, "get_readiness_summary", None)
     try:
-        frames = await request.app.state.backtest_service.load_frames(
-            normalized_pair, limit=12000,
+        summary = (
+            await summary_loader(
+                normalized_pair,
+                now_ms=now_ms,
+                required_counts={"1min": 9600, "5min": 1920, "15min": 640},
+            )
+            if callable(summary_loader) else None
         )
+        if summary is not None:
+            return SelectionDataReadiness().evaluate_summary(
+                normalized_pair, summary, now_ms=now_ms,
+            )
+        frames = await service.load_frames(normalized_pair, limit=12000)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    readiness = SelectionDataReadiness().evaluate(
-        normalized_pair, frames, now_ms=int(time.time() * 1000),
+    return SelectionDataReadiness().evaluate(
+        normalized_pair, frames, now_ms=now_ms,
     )
-    return readiness

@@ -103,3 +103,41 @@ async def test_walk_forward_service_passes_decimal_fee_and_quantity_step():
     assert result.candidates[0].reasons
     assert selection_engine.evaluate_calls == 0
 
+
+
+@pytest.mark.asyncio
+async def test_walk_forward_service_skips_full_history_load_when_summary_is_not_ready():
+    class SummaryOnlyHistory:
+        async def get_readiness_summary(self, pair, *, now_ms, required_counts):
+            assert pair == "btc_jpy"
+            return {
+                interval: {
+                    "candle_count": 0,
+                    "first_ts": None,
+                    "last_ts": None,
+                    "invalid_or_unclosed_count": 0,
+                    "invalid_ohlc_count": 0,
+                    "gap_count": 0,
+                    "non_monotonic_count": 0,
+                }
+                for interval in ("1min", "5min", "15min")
+            }
+
+        async def load_frames(self, *args, **kwargs):
+            raise AssertionError("not-ready pairs must not load full candle history")
+
+    engine = FakeWalkForwardEngine()
+    service = WalkForwardSelectionService(
+        SummaryOnlyHistory(), engine,
+        fallback_taker_fee_bps_per_side=Decimal("12"),
+        slippage_bps_per_side=Decimal("5"),
+        spread_cost_buffer_bps=Decimal("10"),
+        initial_capital_jpy=Decimal("100000"),
+    )
+    result = await service.select(
+        ["btc_jpy"], pair_metadata={},
+        total_scanner_eligible_pairs=1,
+    )
+    assert result.candidates[0].state == "insufficient_data"
+    assert result.candidates[0].reasons
+    assert engine.evaluate_calls == 0
