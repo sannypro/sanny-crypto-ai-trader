@@ -487,3 +487,46 @@ The 15:35:56 stream window remained connected with zero reconnects, true ticker/
 
 **Next:** Stage 2.38 should split read duration into connection checkout, statement execution, and result materialization for the same bounded methods, preserving the current total-duration metric for comparison. This will determine whether slow readiness/candle-history reads are dominated by pool checkout or actual database work. In parallel, capture the next stream window to verify whether the 32-message transaction backlog drains. Do not change query semantics, pool settings, batch size, or concurrency until both the read subphase and queue-recovery evidence are available. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
 
+
+## Stage 2.38 — read-query subphase timing and graceful stream shutdown drain (implemented, merged, deployed; production acceptance complete)
+
+PR [#179](https://github.com/sannypro/sanny-crypto-ai-trader/pull/179) merged as `db0eb9c332f5efe5fafb9c795d92245a83e27f36`. CI passed Ruff, pytest (469 tests), Tailwind dashboard build, and secret-history audit. Render deployment `dep-dcbd9hbbc2fs73fjrc00` became Live.
+
+Read-path total duration, rows, errors, and timeouts are retained. Each read method now additionally records connection acquire/release, statement-timeout setup, SQL execution, and result-materialization durations in the same bounded health window. The new measurements cover the same six methods as Stage 2.37. No SQL text, parameters, credentials, connection identifiers, or user data are logged.
+
+The worker shutdown path was also hardened: on cancellation it finishes any already-dequeued batch, disconnects the stream producer, then drains queued events for up to 25 seconds before exiting. It logs drained and remaining counts when a queue is present. This is bounded and does not change normal runtime batching/fairness. A deterministic test verifies that a queued transaction batch is persisted before cancellation completes. On this rollout, the old instance's last queue snapshot was five messages and shutdown followed about 17 seconds later; no explicit drain-start log was emitted, so the final queue depth at cancellation is not independently known.
+
+### Production read-phase acceptance (2026-12-07)
+
+Replacement instance `srv-dc992o7lk1mc73e6o2og-6w44s` completed startup, connected Bitbank for 43 pairs, returned health HTTP 200, and remained paper-only (`trading_mode=paper`, `live_trading_enabled=False`). Four consecutive read windows:
+
+| UTC | Readiness total avg | Checkout | Timeout setup | SQL execute | Materialize | Release |
+|---|---:|---:|---:|---:|---:|---:|
+| 15:48:42 | 3,164 ms | 614 ms | 468 ms | 1,927 ms | 0 ms | 153 ms |
+| 15:49:43 | no readiness sample | — | — | — | — | — |
+| 15:50:44 | 3,687 ms | 612 ms | 460 ms | 2,461 ms | 0 ms | 153 ms |
+| 15:51:45 | no readiness sample | — | — | — | — | — |
+
+Candle-history reads were sampled four times in every window:
+
+| UTC | Total avg | Checkout | SQL execute | Materialize | Release | Rows |
+|---|---:|---:|---:|---:|---:|---:|
+| 15:48:42 | 1,530 ms | 611 ms | 745 ms | 9 ms | 153 ms | 6,400 |
+| 15:49:43 | 1,448 ms | 600 ms | 579 ms | 3 ms | 150 ms | 6,400 |
+| 15:50:44 | 1,485 ms | 612 ms | 705 ms | 2 ms | 153 ms | 6,400 |
+| 15:51:45 | 1,529 ms | 608 ms | 621 ms | 3 ms | 151 ms | 6,400 |
+
+All read error and timeout counters were zero. The readiness query's SQL execution (1.93–2.46 s) is the largest component; its separate statement-timeout setup round trip averaged 460–468 ms. Candle-history SQL execution averaged 579–745 ms; row materialization was negligible. Connection checkout stayed around 600–614 ms and release around 150 ms.
+
+The stream recovered from the earlier Stage 2.37 backlog. Across the four windows, transaction queue depth moved 6→6, 6→1, 1→2, and 2→1; oldest pending transaction age was 12.4 s, 0.3 s, 0.3 s, and 1.9 s. Arrivals and processed envelopes matched in every window. Reconnects, true ticker/transaction drops, and ingest failures remained zero.
+
+### Read-only Supabase query-plan audit
+
+The connected Supabase project `zseotgdiktzgidbuncjt` reports approximately 921,066 estimated rows in `public.market_events`: 311 MB heap, 363 MB indexes, and 674 MB total relation size. The existing partial functional index `ix_market_events_pair_interval_closed_ts_v2` is 143 MB and has 12,480 recorded scans (24.6 million index tuples read). A read-only `EXPLAIN (FORMAT JSON)` of the readiness query selected this index for the pair/interval/time-range scan; no sequential scan or missing-index evidence was observed.
+
+A cumulative `pg_stat_statements` snapshot for the readiness query showed 557 calls, mean execution 1,989.5 ms, max 5,192.1 ms, 323,123 shared blocks read, and zero temp blocks written. This corroborates the runtime SQL-execution timings; it is a cumulative snapshot, not a per-window measurement. No DDL, index creation, query rewrite, or database setting was applied.
+
+**Conclusion:** Stage 2.38 read-subphase instrumentation and four-window production acceptance pass. The main measured readiness cost is SQL execution plus a separate timeout-setup round trip; candle-history reads are faster and result materialization is negligible. Existing index selection is already appropriate. The transaction backlog recovered to a small stable queue with no drops or failures.
+
+**Next:** Stage 2.39 should prototype a semantics-preserving readiness-query optimization off the production path. Focus on reducing repeated JSON parsing and/or the extra timeout-setup round trip only if the current 15-second timeout guarantee can be retained. First prove payload timestamp consistency and exact result equivalence against representative persisted data; benchmark the candidate with bounded test data and compare query plans. Do not add another index, change production SQL, weaken statement timeouts, or change pool/concurrency settings without evidence. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
