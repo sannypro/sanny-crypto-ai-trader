@@ -61,6 +61,7 @@ class MarketDataProcessor:
         # separate bounded cache for those immutable IDs so the shared
         # 100k quality-gate cache can continue serving live ticker/trade events.
         self._recent_historical_candle_ids: OrderedDict[str, None] = OrderedDict()
+        self._historical_candle_id_cache_capacity = HISTORICAL_CANDLE_ID_CACHE_CAPACITY
         self.metrics: Counter[str] = Counter()
 
     def _is_recent_historical_candle(
@@ -89,7 +90,7 @@ class MarketDataProcessor:
             return
         self._recent_historical_candle_ids[event.event_id] = None
         self._recent_historical_candle_ids.move_to_end(event.event_id)
-        while len(self._recent_historical_candle_ids) > HISTORICAL_CANDLE_ID_CACHE_CAPACITY:
+        while len(self._recent_historical_candle_ids) > self._historical_candle_id_cache_capacity:
             self._recent_historical_candle_ids.popitem(last=False)
 
     async def ingest_event(
