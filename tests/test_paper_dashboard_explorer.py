@@ -17,6 +17,8 @@ def test_paper_dashboard_has_coin_level_decision_explorer_controls():
         "expandDecisionsBtn",
         "collapseDecisionsBtn",
         "decisionMatchCount",
+        "loadOlderDecisionsBtn",
+        "decisionPaginationNote",
         "activityList",
     ):
         assert f'id="{element_id}"' in dashboard
@@ -24,6 +26,9 @@ def test_paper_dashboard_has_coin_level_decision_explorer_controls():
     for feature in (
         "buildDecisionRecords",
         "renderDecisionExplorer",
+        "decisionPageGeneration",
+        "decisionNextCursor",
+        "decisionHasMore",
         "renderPairDecision",
         "renderCycleDecision",
         "pairFromReason",
@@ -47,7 +52,11 @@ def test_paper_dashboard_keeps_decision_history_read_only():
         / "paper_dashboard.html"
     ).read_text(encoding="utf-8")
 
-    assert 'request("activity?limit=100")' in dashboard
+    assert 'request("activity?limit=20")' in dashboard
+    assert "before_generated_at_ms" in dashboard
+    assert "before_audit_id" in dashboard
+    assert "function loadOlderDecisions()" in dashboard
+    assert "append:true" in dashboard
     assert 'request("performance")' in dashboard
     assert 'request("portfolio?limit=20")' in dashboard
     assert 'request("scheduler")' in dashboard

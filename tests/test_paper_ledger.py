@@ -15,6 +15,79 @@ NOW = 1_800_000_000_000
 
 
 @pytest.mark.asyncio
+async def test_auto_entry_decision_keyset_pagination_is_stable_and_has_no_overlap():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        async def record(generated_at_ms):
+            return await repository.record_auto_entry_decision(SimpleNamespace(
+                generated_at_ms=generated_at_ms,
+                state="no_trade",
+                scanner_eligible_pairs=2,
+                pairs_evaluated=1,
+                selected_pair=None,
+                selected_strategy=None,
+                selection_status=None,
+                gemini_assessments=[],
+                python_validations=[],
+                rejection_reasons=[],
+                paper_execution=None,
+                shadow_candidates=[],
+            ))
+
+        recorded_ids = [
+            await record(NOW),
+            await record(NOW),
+            await record(NOW - 1),
+        ]
+        first = await repository.list_auto_entry_decision_page(limit=2)
+        assert len(first["decisions"]) == 2
+        assert first["has_more"] is True
+        assert first["next_cursor"] == {
+            "generated_at_ms": first["decisions"][-1]["generated_at_ms"],
+            "audit_id": first["decisions"][-1]["audit_id"],
+        }
+        assert [row["audit_id"] for row in first["decisions"]] == sorted(
+            recorded_ids[:2], reverse=True,
+        )
+
+        second = await repository.list_auto_entry_decision_page(
+            limit=2,
+            before_generated_at_ms=first["next_cursor"]["generated_at_ms"],
+            before_audit_id=first["next_cursor"]["audit_id"],
+        )
+        assert [row["audit_id"] for row in second["decisions"]] == [recorded_ids[2]]
+        assert second["has_more"] is False
+        assert second["next_cursor"] is None
+        assert not set(row["audit_id"] for row in first["decisions"]) & set(
+            row["audit_id"] for row in second["decisions"]
+        )
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_auto_entry_decision_keyset_pagination_rejects_partial_or_invalid_cursor():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        with pytest.raises(ValueError, match="supplied together"):
+            await repository.list_auto_entry_decision_page(
+                limit=20, before_generated_at_ms=NOW,
+            )
+        with pytest.raises(ValueError, match="32-character lowercase hex"):
+            await repository.list_auto_entry_decision_page(
+                limit=20, before_generated_at_ms=NOW, before_audit_id="not-a-valid-id",
+            )
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_scheduler_job_supports_shorter_recovery_timeout_for_long_backfill():
     repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
     try:

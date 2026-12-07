@@ -324,30 +324,54 @@ async def logout_dashboard(request: Request, response: Response) -> dict[str, bo
 @router.get("/activity")
 async def get_paper_activity(
     request: Request,
-    limit: int = Query(default=50, ge=1, le=200),
+    limit: int = Query(default=20, ge=1, le=100),
+    before_generated_at_ms: int | None = Query(default=None, ge=1),
+    before_audit_id: str | None = Query(default=None, min_length=32, max_length=32),
 ) -> dict:
-    """Return bounded private decision explanations for the dashboard.
+    """Return a bounded, cursor-paginated private decision history.
 
-    Only structured assessments, independent Python validations, reason codes and
-    execution summaries are exposed. Raw prompts, provider payloads and credentials
-    are never returned.
+    The first page includes analytics for the dashboard summary. Older pages return
+    decision rows only, avoiding repeated all-history aggregate queries.
     """
     await require_dashboard_auth(request)
+    if (before_generated_at_ms is None) != (before_audit_id is None):
+        raise HTTPException(
+            status_code=422,
+            detail="Both before_generated_at_ms and before_audit_id are required together.",
+        )
+    if before_audit_id is not None and any(
+        char not in "0123456789abcdef" for char in before_audit_id
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="before_audit_id must be a 32-character lowercase hex ID.",
+        )
+
     repository = request.app.state.paper_ledger_repository
     try:
-        decisions = await repository.list_recent_auto_entry_decisions(limit=limit)
-        analytics = await repository.get_auto_entry_decision_analytics(
-            now_ms=int(time.time() * 1000),
-            timezone_name=request.app.state.settings.default_timezone,
-            sample_limit=min(limit, 200),
+        page = await repository.list_auto_entry_decision_page(
+            limit=limit,
+            before_generated_at_ms=before_generated_at_ms,
+            before_audit_id=before_audit_id,
         )
+        analytics = None
+        if before_generated_at_ms is None:
+            analytics = await repository.get_auto_entry_decision_analytics(
+                now_ms=int(time.time() * 1000),
+                timezone_name=request.app.state.settings.default_timezone,
+                sample_limit=100,
+            )
     except LookupError as exc:
         raise HTTPException(status_code=503, detail="Paper account is not initialized.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {
         "environment": "paper",
         "live_trading_enabled": False,
         "generated_at_ms": int(time.time() * 1000),
-        "decisions": decisions,
+        "decisions": page["decisions"],
+        "has_more": page["has_more"],
+        "next_cursor": page["next_cursor"],
         "analytics": analytics,
     }
 

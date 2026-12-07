@@ -157,6 +157,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border:1px so
 .decision-tools select{cursor:pointer}
 .decision-tools .btn{white-space:nowrap}
 .decision-help{font-size:11px;color:var(--muted);padding:10px 12px;border:1px solid var(--line2);background:#0d1727;border-radius:10px;margin-bottom:12px}
+.decision-pagination{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:13px;color:var(--muted);font-size:10px}
+#loadOlderDecisionsBtn[hidden]{display:none!important}
 .decision-stage-list{display:grid;gap:7px;margin:12px 0}
 .decision-stage{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:9px;align-items:start;padding:9px 10px;border:1px solid var(--line2);border-radius:10px;background:#0d1727}
 .stage-index{width:25px;height:25px;border-radius:8px;display:grid;place-items:center;background:#1b2e49;color:var(--blue);font-size:10px;font-weight:850}
@@ -881,8 +883,12 @@ th{letter-spacing:.75px}
       <button class="btn ghost transition-all duration-200 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-sky-300/60" id="collapseDecisionsBtn" type="button">Collapse all</button>
       <span class="mini-pill" id="decisionMatchCount">0 shown</span>
     </div>
-    <div class="decision-help">Decision stages: <b>Scanner → AI market review → Python strategy → Walk-forward test → Paper execution</b>. The bot only advances when each stage has the required evidence. Not evaluated means the coin was never analyzed; it is not an AI rejection.</div>
+    <div class="decision-help">Decision stages: <b>Scanner → AI market review → Python strategy → Walk-forward test → Paper execution</b>. The bot only advances when each stage has the required evidence. Not evaluated means the coin was never analyzed; it is not an AI rejection. Search, sort and filters apply to the records currently loaded; load older records to extend the search.</div>
     <div id="activityList" class="activity-list"><div class="empty">Log in with your dashboard password to view the private decision log.</div></div>
+    <div class="decision-pagination" id="decisionPagination">
+      <button class="btn ghost" id="loadOlderDecisionsBtn" type="button" hidden>Load older decisions</button>
+      <span id="decisionPaginationNote" aria-live="polite">The latest decision records will appear here.</span>
+    </div>
   </section>
 
   <div class="section-head" id="research"><div><h2>What Happened to Coins the Bot Didn't Buy?</h2><p>Hypothetical price tracking for coins the bot skipped — see whether buying would have gained or lost.</p></div><span class="mini-pill" id="shadowTotal">No outcomes yet</span></div>
@@ -1408,6 +1414,48 @@ function renderPositionActivity(scheduler,portfolio){
 
 let decisionAuditRows=[];
 let decisionRecords=[];
+const decisionPageSize=20;
+let decisionNextCursor=null;
+let decisionHasMore=false;
+let decisionLoadingOlder=false;
+let decisionPageGeneration=0;
+function updateDecisionPagination(){
+  const button=$("loadOlderDecisionsBtn");
+  if(!button)return;
+  button.hidden=!decisionHasMore;
+  button.disabled=decisionLoadingOlder;
+  button.textContent=decisionLoadingOlder?"Loading older decisions…":"Load older decisions";
+  const loaded=decisionAuditRows.length;
+  setText("decisionPaginationNote",loaded
+    ?loaded+" decision cycles loaded"+(decisionHasMore?" · more history is available":" · beginning of available history reached")
+    :"No decision history is available yet.");
+}
+async function loadOlderDecisions(){
+  if(!connected||decisionLoadingOlder||!decisionHasMore||!decisionNextCursor)return;
+  decisionLoadingOlder=true;
+  updateDecisionPagination();
+  const generation=decisionPageGeneration;
+  const cursor=decisionNextCursor;
+  try{
+    const query=new URLSearchParams({
+      limit:String(decisionPageSize),
+      before_generated_at_ms:String(cursor.generated_at_ms),
+      before_audit_id:String(cursor.audit_id)
+    });
+    const page=await request("activity?"+query.toString());
+    if(generation!==decisionPageGeneration)return;
+    renderDecisions(page.decisions||[],{
+      append:true,
+      hasMore:page.has_more,
+      nextCursor:page.next_cursor
+    });
+  }catch(error){
+    showToast("Older decisions unavailable",error.message||"Could not load the next history page.","error");
+  }finally{
+    decisionLoadingOlder=false;
+    updateDecisionPagination();
+  }
+}
 function pairLabel(pair){
   const s=String(pair||"Unknown pair").toUpperCase();
   return s.endsWith("_JPY")?s.slice(0,-4)+"/JPY":s.replaceAll("_","/");
@@ -1712,10 +1760,26 @@ function renderShadowTrades(data){
         '<td>'+safe(shadowHorizonText(item,"1h"))+'</td><td>'+safe(shadowHorizonText(item,"4h"))+'</td><td>'+safe(shadowHorizonText(item,"24h"))+'</td></tr>';
     }).join("")+'</tbody></table></div>';
 }
-function renderDecisions(rows){
-  decisionAuditRows=arr(rows);
+function renderDecisions(rows,options={}){
+  const incoming=arr(rows);
+  if(options.append){
+    const known=new Set(decisionAuditRows.map(row=>String(row.audit_id||"")));
+    for(const row of incoming){
+      const id=String(row.audit_id||"");
+      if(!id||!known.has(id)){
+        decisionAuditRows.push(row);
+        if(id)known.add(id);
+      }
+    }
+  }else{
+    decisionPageGeneration+=1;
+    decisionAuditRows=incoming;
+  }
+  decisionHasMore=Boolean(options.hasMore);
+  decisionNextCursor=options.nextCursor||null;
   decisionRecords=buildDecisionRecords(decisionAuditRows);
   renderDecisionExplorer();
+  updateDecisionPagination();
 }
 async function waitForManualAutoEntryCycle(previousStartedAt){
   const pollStartedAt=Date.now();
@@ -1928,7 +1992,7 @@ async function refreshDashboard(showNotice=false){
   $("refreshBtn").textContent="Refreshing";
   setConnection("Refreshing","neutral");
   const [activity,performance,portfolio,scheduler,shadows]=await Promise.allSettled([
-    request("activity?limit=100"),request("performance"),request("portfolio?limit=20"),request("scheduler"),request("shadow-trades?limit=100")
+    request("activity?limit=20"),request("performance"),request("portfolio?limit=20"),request("scheduler"),request("shadow-trades?limit=100")
   ]);
   const act=activity.status==="fulfilled"?activity.value:null;
   const perf=performance.status==="fulfilled"?performance.value:null;
@@ -1942,7 +2006,7 @@ async function refreshDashboard(showNotice=false){
   renderPositions(port);
   renderOrders(port);
   renderPositionActivity(sched,port);
-  renderDecisions(act?.decisions||[]);
+  renderDecisions(act?.decisions||[],{hasMore:act?.has_more,nextCursor:act?.next_cursor});
   renderShadowTrades(shadows.status==="fulfilled"?shadows.value:null);
   if(activity.status==="rejected"){
     $("activityList").innerHTML='<div class="error">Could not load the private decision log: '+safe(activity.reason.message)+'</div>';
@@ -2236,6 +2300,7 @@ $("refreshReadinessBtn").addEventListener("click",refreshDataReadiness);
 $("refreshBitbankAccountBtn").addEventListener("click",refreshBitbankAccount);
 $("runNowBtn").addEventListener("click",runAutoEntryNow);
 $("decisionSearch").addEventListener("input",renderDecisionExplorer);
+$("loadOlderDecisionsBtn").addEventListener("click",loadOlderDecisions);
 $("decisionFilter").addEventListener("change",renderDecisionExplorer);
 $("decisionSort").addEventListener("change",renderDecisionExplorer);
 $("expandDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=true));

@@ -1441,6 +1441,59 @@ class SQLAlchemyPaperLedgerRepository:
             )).mappings().all()
         return [dict(row) for row in rows]
 
+    async def list_auto_entry_decision_page(
+        self,
+        *,
+        limit: int = 20,
+        before_generated_at_ms: int | None = None,
+        before_audit_id: str | None = None,
+    ) -> dict:
+        """Return one stable, newest-first keyset page of private decision audits."""
+        if not 1 <= limit <= 100:
+            raise ValueError("Decision audit page limit must be between 1 and 100.")
+        if (before_generated_at_ms is None) != (before_audit_id is None):
+            raise ValueError("Both decision audit cursor fields must be supplied together.")
+        if before_audit_id is not None and (
+            len(before_audit_id) != 32
+            or any(char not in "0123456789abcdef" for char in before_audit_id)
+        ):
+            raise ValueError("Decision audit cursor ID must be a 32-character lowercase hex ID.")
+
+        audit_table = paper_entry_decision_audits
+        conditions = []
+        if before_generated_at_ms is not None and before_audit_id is not None:
+            conditions.append(or_(
+                audit_table.c.generated_at_ms < before_generated_at_ms,
+                (audit_table.c.generated_at_ms == before_generated_at_ms)
+                & (audit_table.c.audit_id < before_audit_id),
+            ))
+
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(
+                select(audit_table)
+                .where(*conditions)
+                .order_by(
+                    audit_table.c.generated_at_ms.desc(),
+                    audit_table.c.audit_id.desc(),
+                )
+                .limit(limit + 1)
+            )).mappings().all()
+
+        has_more = len(rows) > limit
+        decisions = [dict(row) for row in rows[:limit]]
+        next_cursor = None
+        if has_more and decisions:
+            last = decisions[-1]
+            next_cursor = {
+                "generated_at_ms": int(last["generated_at_ms"]),
+                "audit_id": str(last["audit_id"]),
+            }
+        return {
+            "decisions": decisions,
+            "has_more": has_more,
+            "next_cursor": next_cursor,
+        }
+
     async def list_recent_auto_entry_decisions(self, *, limit: int = 50) -> list[dict]:
         """Read the newest private paper-entry decision audits."""
         if not 1 <= limit <= 500:
