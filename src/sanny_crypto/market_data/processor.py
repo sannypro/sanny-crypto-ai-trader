@@ -65,6 +65,14 @@ class MarketDataProcessor:
         self._historical_candle_id_cache_capacity = HISTORICAL_CANDLE_ID_CACHE_CAPACITY
         self.metrics: Counter[str] = Counter()
 
+    def _record_stream_timing(self, prefix: str, phase: str, duration_ms: int) -> None:
+        key = f"{prefix}_{phase}"
+        self.metrics[f"{key}_count"] += 1
+        self.metrics[f"{key}_total_ms"] += duration_ms
+        self.metrics[f"{key}_max_ms"] = max(
+            self.metrics[f"{key}_max_ms"], duration_ms
+        )
+
     def _is_recent_historical_candle(
         self, event: NormalizedMarketEvent, *, now_ms: int
     ) -> bool:
@@ -99,6 +107,7 @@ class MarketDataProcessor:
         event: NormalizedMarketEvent,
         *,
         now_ms: int | None = None,
+        metrics_prefix: str | None = None,
     ) -> str:
         clock = now_ms
         if clock is None:
@@ -107,7 +116,13 @@ class MarketDataProcessor:
         # Validate and persist under the same lock. Quality-gate state is
         # committed only after the repository confirms the event is persisted
         # or already exists, so a failed write remains safely retryable.
+        lock_wait_started = time.monotonic()
         async with self._write_semaphore:
+            if metrics_prefix:
+                self._record_stream_timing(
+                    metrics_prefix, "lock_wait",
+                    round((time.monotonic() - lock_wait_started) * 1000),
+                )
             if self._has_recent_historical_candle(event, now_ms=clock):
                 self.metrics["duplicate"] += 1
                 return "duplicate"
@@ -117,7 +132,13 @@ class MarketDataProcessor:
                 if decision.status == "duplicate":
                     self._remember_recent_historical_candle(event, now_ms=clock)
                 return decision.status
+            repository_started = time.monotonic()
             inserted = await self.repository.append_event(event)
+            if metrics_prefix:
+                self._record_stream_timing(
+                    metrics_prefix, "repository_write",
+                    round((time.monotonic() - repository_started) * 1000),
+                )
             self.quality_gate.commit(event)
             self._remember_recent_historical_candle(event, now_ms=clock)
 
@@ -241,6 +262,7 @@ class MarketDataProcessor:
         *,
         source: str = "rest",
         received_at_ms: int | None = None,
+        metrics_prefix: str | None = None,
     ) -> IngestSummary:
         ordered = sorted(
             transactions,
@@ -262,7 +284,13 @@ class MarketDataProcessor:
         clock = int(datetime.now(timezone.utc).timestamp() * 1000)
         accepted: list[tuple[NormalizedMarketEvent, Transaction]] = []
         batch_seen: set[str] = set()
+        lock_wait_started = time.monotonic()
         async with self._write_semaphore:
+            if metrics_prefix:
+                self._record_stream_timing(
+                    metrics_prefix, "lock_wait",
+                    round((time.monotonic() - lock_wait_started) * 1000),
+                )
             for transaction in ordered:
                 event = trade_event(
                     pair, transaction, source=source,
@@ -285,7 +313,13 @@ class MarketDataProcessor:
             if not accepted:
                 return summary
 
+            repository_started = time.monotonic()
             inserted_ids = await append_batch([event for event, _ in accepted])
+            if metrics_prefix:
+                self._record_stream_timing(
+                    metrics_prefix, "repository_write",
+                    round((time.monotonic() - repository_started) * 1000),
+                )
             # A successful batch means every accepted ID is now either newly
             # persisted or already present in the append-only event table.
             for event, _ in accepted:
@@ -378,10 +412,12 @@ class MarketDataProcessor:
         summary = IngestSummary()
         if stream_event.channel == "ticker":
             ticker = Ticker.model_validate({"pair": stream_event.pair, **stream_event.data})
-            result = await self.ingest_ticker(
-                ticker,
-                source="socketio",
-                received_at_ms=stream_event.received_at_ms,
+            result = await self.ingest_event(
+                ticker_event(
+                    ticker, source="socketio",
+                    received_at_ms=stream_event.received_at_ms,
+                ),
+                metrics_prefix="stream_ticker",
             )
             self._add_result(summary, result)
             return summary
@@ -397,6 +433,7 @@ class MarketDataProcessor:
             transactions,
             source="socketio",
             received_at_ms=stream_event.received_at_ms,
+            metrics_prefix="stream_transaction",
         )
 
     async def list_events(
