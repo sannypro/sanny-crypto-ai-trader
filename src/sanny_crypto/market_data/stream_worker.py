@@ -187,7 +187,7 @@ class BitbankStreamIngestor:
         for channel in ("ticker", "transactions"):
             arrived = sum(
                 count for key, count in self.events_received.items()
-                if key.startswith(f\"{channel}:\")
+                if key.startswith(f"{channel}:")
             )
             processed = self.events_processed[channel]
             arrival_delta = arrived - last_received[channel]
