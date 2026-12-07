@@ -423,3 +423,59 @@ All three windows reported connected=True, reconnects=0, zero true ticker/transa
 5. Preserve pool settings, `pool_pre_ping`, connection lifecycle, transaction boundaries, write concurrency, queue bounds/fairness, persistence semantics, schema, and trading behavior.
 
 **Acceptance criteria:** Ruff, pytest, dashboard build, and secret-history audit pass; Render remains paper-only with live trading disabled; production logs expose pool lifecycle metrics alongside checkout timing for at least three consecutive windows. No pool or concurrency tuning is included in this diagnostic stage. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
+
+## Stage 2.30 — SQLAlchemy pool lifecycle diagnostics (implemented, merged, deployed; production acceptance complete)
+
+PR [#161](https://github.com/sannypro/sanny-crypto-ai-trader/pull/161) merged as `e3b9ef32785116e471cb7d9291a1c836e6b6b2d5` and deployed as `dep-dcbbubrbc2fs73fh9af0` (Live). CI passed Ruff, 454 pytest tests, dashboard Tailwind build, and secret-history audit.
+
+Implementation:
+- Register bounded SQLAlchemy pool event listeners for `connect`, `checkout`, `checkin`, `invalidate`, `soft_invalidate`, `close`, and `reset`.
+- Record physical connection age at checkout and drain per-health-window pool counters through the existing stream timing path.
+- Emit `Bitbank database pool window` beside repository write phase and stream throughput logs.
+- Remove listeners when the repository closes. Injected/shared engine ownership is preserved; no pool, pre-ping, concurrency, transaction, queue, persistence, schema, or trading setting was changed.
+- SQLite integration tests verify lifecycle counters, metric draining, and listener cleanup.
+
+### Production acceptance (2026-12-07)
+
+Replacement instance `srv-dc992o7lk1mc73e6o2og-ndgkr` completed application startup, connected Bitbank for 43 pairs, returned repeated health HTTP 200 responses, and reported `trading_mode=paper`, `live_trading_enabled=False`.
+
+Three consecutive pool lifecycle windows:
+
+| UTC snapshot | Pool connects | Checkouts / check-ins / resets | Invalidations / soft invalidations / closes | Connection age avg / max |
+|---|---:|---:|---:|---:|
+| 14:16:34 | 3 | 69 / 69 / 69 | 0 / 0 / 0 | 29,921 / 77,618 ms |
+| 14:17:35 | 0 | 66 / 66 / 66 | 0 / 0 / 0 | 89,746 / 122,029 ms |
+| 14:18:35 | 0 | 66 / 66 / 66 | 0 / 0 / 0 | 153,191 / 185,543 ms |
+
+A fourth observation at 14:19:37 recorded 0 pool connects, 68 checkouts, 68 check-ins, 68 resets, zero invalidations/soft invalidations/closes, and connection age average/max 212,115 / 244,544 ms. This indicates reuse of a small set of established connections during the observed windows, not recurring physical connection churn.
+
+Repository subphase timings stayed consistent:
+
+| UTC snapshot | Connection checkout avg / max | SQL execution avg / max | Transaction completion avg / max |
+|---|---:|---:|---:|
+| 14:16:34 | 605 / 901 ms | 466 / 784 ms | 152 / 231 ms |
+| 14:17:35 | 609 / 954 ms | 454 / 508 ms | 150 / 154 ms |
+| 14:18:35 | 605 / 949 ms | 465 / 848 ms | 153 / 294 ms |
+| 14:19:37 | 606 / 987 ms | 468 / 807 ms | 153 / 286 ms |
+
+Pool event hooks do not expose a reliable pure pool-wait duration or pre-ping duration. The existing `engine.connect().__aenter__()` timer remains composite; connection age is the age of the physical connection at checkout, not time spent waiting to check it out. Do not infer pool saturation from these measurements.
+
+### Stream throughput signal observed during acceptance
+
+The 14:17:35, 14:18:35, and 14:19:37 throughput windows showed transaction queue depth 3→0, 0→17, and 17→35 respectively. In those same windows, the worker processed all 19, 21, and 30 transaction events delivered to it; ticker events were also fully processed (15/15, 10/10, 7/7). True ticker/transaction drops and ingest failures remained zero. The queue growth despite complete processing of delivered events suggests upstream queue accumulation during sustained arrivals; the current consumer counters do not by themselves quantify raw websocket enqueue rate. Treat this as a separate stream-capacity signal, not evidence that pool checkout is the cause.
+
+**Conclusion:** Stage 2.30's diagnostic acceptance criteria are complete. The pool is reusing established connections without observed invalidation or connection churn, while the composite connection checkout remains ~0.60 seconds. No pool or concurrency tuning was applied.
+
+## Stage 2.31 — Stream producer/consumer backlog diagnostics (next)
+
+**Goal:** determine why the transaction queue can grow while the worker processes every event it has dequeued, and distinguish upstream enqueue pressure from database persistence time.
+
+**Scope:**
+1. Instrument raw per-channel messages received/enqueued at the Bitbank stream boundary separately from events dequeued and successfully processed by the worker.
+2. Record per-window enqueue, dequeue, processed, and dropped/coalesced deltas; capture transaction queue start/end/high-water depth and oldest pending event age.
+3. Correlate these metrics with existing per-channel lock-wait, repository-write, and pool lifecycle windows.
+4. Keep counters bounded and labels low-cardinality. Add deterministic tests for queue high-water, age, and reset/drain behavior.
+5. Preserve queue bounds, transaction FIFO semantics, ticker coalescing, fairness limit, write semaphore, pool settings, and paper-only trading. Do not increase concurrency or change queue capacity until producer/consumer evidence identifies the bottleneck.
+
+**Acceptance criteria:** Ruff, pytest, dashboard build, and secret-history audit pass; Render remains paper-only with live trading disabled; at least three consecutive production windows expose raw enqueue vs dequeue/process rates and transaction queue depth/age. No throughput or pool tuning is included in this diagnostic stage. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
