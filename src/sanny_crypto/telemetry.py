@@ -2,8 +2,6 @@
 
 import logging
 import time
-from collections.abc import Awaitable, Callable
-
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 LOGGER = logging.getLogger("uvicorn.error")
