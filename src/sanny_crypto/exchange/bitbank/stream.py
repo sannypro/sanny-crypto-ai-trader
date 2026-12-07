@@ -7,7 +7,7 @@ Depth-diff is intentionally deferred until the sequence-aware local order book i
 
 import asyncio
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -59,8 +59,10 @@ class BitbankPublicStream:
         self._transaction_queue: asyncio.Queue[PublicStreamEvent] = asyncio.Queue(
             maxsize=queue_maxsize
         )
+        self._transaction_received_at_ms: deque[int] = deque()
         self._ticker_pending: dict[str, PublicStreamEvent] = {}
         self._ticker_order: deque[str] = deque()
+        self._queue_metrics_window: Counter[str] = Counter()
         self._queue_maxsize = queue_maxsize
         self._event_ready = asyncio.Event()
         self._transaction_burst = 0
@@ -91,6 +93,50 @@ class BitbankPublicStream:
     def transaction_queue_size(self) -> int:
         """Number of FIFO transaction events waiting for processing."""
         return self._transaction_queue.qsize()
+
+    @property
+    def oldest_transaction_pending_age_ms(self) -> int:
+        """Age of the oldest queued transaction, or zero when the queue is empty."""
+        if not self._transaction_received_at_ms:
+            return 0
+        return max(0, int(time.time() * 1000) - self._transaction_received_at_ms[0])
+
+    @property
+    def oldest_ticker_pending_age_ms(self) -> int:
+        """Age of the oldest pending ticker snapshot, or zero when empty."""
+        if not self._ticker_order:
+            return 0
+        oldest = self._ticker_pending.get(self._ticker_order[0])
+        if oldest is None:
+            return 0
+        return max(0, int(time.time() * 1000) - oldest.received_at_ms)
+
+    def _record_queue_depth_high_water(self, channel: str) -> None:
+        depth = (
+            self.ticker_queue_size
+            if channel == "ticker"
+            else self.transaction_queue_size
+        )
+        key = f"{channel}_queue_high_water"
+        self._queue_metrics_window[key] = max(
+            self._queue_metrics_window[key], depth
+        )
+
+    def drain_queue_metrics_window(self) -> dict[str, int]:
+        """Return and reset bounded producer/consumer counters for one health window."""
+        self._record_queue_depth_high_water("ticker")
+        self._record_queue_depth_high_water("transactions")
+        snapshot = dict(self._queue_metrics_window)
+        snapshot["ticker_oldest_pending_age_ms"] = self.oldest_ticker_pending_age_ms
+        snapshot["transactions_oldest_pending_age_ms"] = (
+            self.oldest_transaction_pending_age_ms
+        )
+        self._queue_metrics_window.clear()
+        self._queue_metrics_window["ticker_queue_high_water"] = self.ticker_queue_size
+        self._queue_metrics_window["transactions_queue_high_water"] = (
+            self.transaction_queue_size
+        )
+        return snapshot
 
     async def connect(self) -> None:
         if self.connected:
@@ -123,6 +169,7 @@ class BitbankPublicStream:
 
     def _count_drop(self, channel: str) -> None:
         self.dropped_messages += 1
+        self._queue_metrics_window[f"{channel}_dropped"] += 1
         if channel == "ticker":
             self.dropped_ticker_messages += 1
         else:
@@ -150,19 +197,23 @@ class BitbankPublicStream:
             data=data,
             received_at_ms=int(time.time() * 1000),
         )
+        self._queue_metrics_window[f"{channel}_raw_received"] += 1
         if channel == "ticker":
             # A ticker is a replaceable snapshot. Keep one pending value per pair
             # instead of letting high-frequency snapshots evict transaction data.
             if pair in self._ticker_pending:
                 self.coalesced_ticker_messages += 1
                 self.dropped_messages += 1
+                self._queue_metrics_window["ticker_coalesced"] += 1
             else:
                 if len(self._ticker_pending) >= self._queue_maxsize:
                     oldest_pair = self._ticker_order.popleft()
                     self._ticker_pending.pop(oldest_pair, None)
                     self._count_drop("ticker")
                 self._ticker_order.append(pair)
+                self._queue_metrics_window["ticker_queue_added"] += 1
             self._ticker_pending[pair] = event
+            self._record_queue_depth_high_water("ticker")
         else:
             # Preserve FIFO ordering for transactions. If this independent bounded
             # queue ever saturates, make the loss explicit instead of silently
@@ -171,10 +222,15 @@ class BitbankPublicStream:
                 try:
                     self._transaction_queue.get_nowait()
                     self._transaction_queue.task_done()
+                    if self._transaction_received_at_ms:
+                        self._transaction_received_at_ms.popleft()
                     self._count_drop("transactions")
                 except asyncio.QueueEmpty:
                     pass
             self._transaction_queue.put_nowait(event)
+            self._transaction_received_at_ms.append(event.received_at_ms)
+            self._queue_metrics_window["transactions_queue_added"] += 1
+            self._record_queue_depth_high_water("transactions")
         self._event_ready.set()
 
     def _has_pending_events(self) -> bool:
@@ -191,14 +247,21 @@ class BitbankPublicStream:
                 self._transaction_burst += 1
                 event = self._transaction_queue.get_nowait()
                 self._transaction_queue.task_done()
+                if self._transaction_received_at_ms:
+                    self._transaction_received_at_ms.popleft()
+                self._queue_metrics_window["transactions_dequeued"] += 1
             elif has_tickers:
                 pair = self._ticker_order.popleft()
                 event = self._ticker_pending.pop(pair)
+                self._queue_metrics_window["ticker_dequeued"] += 1
                 self._transaction_burst = 0
             elif has_transactions:
                 self._transaction_burst = 1
                 event = self._transaction_queue.get_nowait()
                 self._transaction_queue.task_done()
+                if self._transaction_received_at_ms:
+                    self._transaction_received_at_ms.popleft()
+                self._queue_metrics_window["transactions_dequeued"] += 1
             else:
                 self._event_ready.clear()
                 # Recheck after clearing to avoid losing a wake-up between the
