@@ -2,7 +2,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import inspect as sqlalchemy_inspect, text
+from sqlalchemy import event, inspect as sqlalchemy_inspect, text
 
 from sanny_crypto.paper.storage import (
     InsufficientPaperCashError,
@@ -108,6 +108,57 @@ async def test_paper_ledger_initializes_virtual_cash_once():
         assert snapshot.account.cash_balance_jpy == Decimal("100000")
         assert len(snapshot.recent_ledger_entries) == 1
         assert snapshot.recent_ledger_entries[0].entry_type == "initial_deposit"
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_portfolio_snapshot_joins_open_positions_and_controls_in_one_query():
+    from sqlalchemy import event
+
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW)
+        await repository.record_fill(
+            pair="btc_jpy", side="buy", quantity=Decimal("0.001"),
+            price=Decimal("10000000"), fee_jpy=Decimal("10"),
+            idempotency_key="portfolio-controlled-position", now_ms=NOW + 1,
+            position_rules={
+                "stop_price_jpy": Decimal("9000000"),
+                "target_price_jpy": Decimal("12000000"),
+                "trailing_stop_bps": Decimal("250"),
+                "high_watermark_price_jpy": Decimal("10000000"),
+                "unit_amount": Decimal("0.0001"),
+                "minimum_amount": Decimal("0.0001"),
+            },
+        )
+        await repository.record_fill(
+            pair="eth_jpy", side="buy", quantity=Decimal("0.01"),
+            price=Decimal("100000"), fee_jpy=Decimal("1"),
+            idempotency_key="portfolio-uncontrolled-position", now_ms=NOW + 2,
+        )
+        statements = []
+        def count_selects(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+                statements.append(statement)
+        event.listen(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+        try:
+            snapshot = await repository.get_portfolio_snapshot(limit=20)
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+        assert len(statements) == 5
+        assert "LEFT OUTER JOIN paper_position_controls" in statements[1]
+        assert [position.pair for position in snapshot.open_positions] == ["btc_jpy", "eth_jpy"]
+        controlled, uncontrolled = snapshot.open_positions
+        assert controlled.controls_active is True
+        assert controlled.stop_price_jpy == Decimal("9000000")
+        assert controlled.target_price_jpy == Decimal("12000000")
+        assert controlled.trailing_stop_bps == Decimal("250")
+        assert controlled.unit_amount == Decimal("0.0001")
+        assert uncontrolled.controls_active is False
+        assert uncontrolled.stop_price_jpy is None
+        assert uncontrolled.target_price_jpy is None
+        assert snapshot.account.cash_balance_jpy == Decimal("88989")
     finally:
         await repository.close()
 
@@ -240,7 +291,23 @@ async def test_paper_risk_snapshot_uses_persistent_session_baseline_and_marked_e
         await repository.initialize(
             initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
         )
-        baseline = await repository.get_risk_snapshot(mark_prices_jpy={}, now_ms=NOW)
+        from sqlalchemy import event
+
+        baseline_statements = []
+
+        def count_baseline(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+                baseline_statements.append(statement)
+
+        event.listen(repository.engine.sync_engine, "before_cursor_execute", count_baseline)
+        try:
+            baseline = await repository.get_risk_snapshot(mark_prices_jpy={}, now_ms=NOW)
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", count_baseline)
+        assert len(baseline_statements) == 4
+        assert "paper_accounts.cash_balance_jpy" in baseline_statements[0]
+        assert "paper_positions.pair" in baseline_statements[0]
+        assert "FOR UPDATE" not in baseline_statements[0].upper()
         assert baseline.equity_jpy == Decimal("100000")
         assert baseline.day_start_equity_jpy == Decimal("100000")
         assert baseline.daily_pnl_jpy == 0
@@ -250,10 +317,22 @@ async def test_paper_risk_snapshot_uses_persistent_session_baseline_and_marked_e
             price=Decimal("10000000"), fee_jpy=Decimal("10"),
             idempotency_key="risk-mark-buy", now_ms=NOW + 1,
         )
-        marked = await repository.get_risk_snapshot(
-            mark_prices_jpy={"btc_jpy": Decimal("9000000")},
-            now_ms=NOW + 2,
-        )
+        marked_statements = []
+
+        def count_marked(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+                marked_statements.append(statement)
+
+        event.listen(repository.engine.sync_engine, "before_cursor_execute", count_marked)
+        try:
+            marked = await repository.get_risk_snapshot(
+                mark_prices_jpy={"btc_jpy": Decimal("9000000")},
+                now_ms=NOW + 2,
+            )
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", count_marked)
+        assert len(marked_statements) == 4
+        assert "paper_positions.quantity" in marked_statements[0]
         assert marked.available_cash_jpy == Decimal("89990")
         assert marked.current_open_exposure_jpy == Decimal("9000")
         assert marked.equity_jpy == Decimal("98990")
@@ -291,6 +370,73 @@ async def test_paper_risk_snapshot_records_realized_loss_and_post_loss_cooldown_
         assert snapshot.last_loss_at_ms == NOW + 2
         assert snapshot.trades_today == 2
         assert snapshot.daily_pnl_jpy == Decimal("-1019")
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_position_management_reads_positions_and_controls_in_one_query():
+    from sqlalchemy import event
+
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        await repository.record_fill(
+            pair="btc_jpy",
+            side="buy",
+            quantity=Decimal("0.001"),
+            price=Decimal("10000000"),
+            fee_jpy=Decimal("10"),
+            idempotency_key="management-with-controls",
+            now_ms=NOW + 1,
+            position_rules={
+                "stop_price_jpy": Decimal("9000000"),
+                "target_price_jpy": Decimal("12000000"),
+                "trailing_stop_bps": Decimal("250"),
+                "high_watermark_price_jpy": Decimal("10000000"),
+                "unit_amount": Decimal("0.0001"),
+                "minimum_amount": Decimal("0.0001"),
+            },
+        )
+        await repository.record_fill(
+            pair="eth_jpy",
+            side="buy",
+            quantity=Decimal("0.01"),
+            price=Decimal("100000"),
+            fee_jpy=Decimal("1"),
+            idempotency_key="management-without-controls",
+            now_ms=NOW + 2,
+        )
+
+        statements = []
+
+        def count_selects(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+                statements.append(statement)
+
+        event.listen(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+        try:
+            positions = await repository.get_open_positions_for_management()
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+
+        assert len(statements) == 1
+        assert "LEFT OUTER JOIN paper_position_controls" in statements[0]
+        assert [position.pair for position in positions] == ["btc_jpy", "eth_jpy"]
+        controlled = positions[0]
+        assert controlled.controls_active is True
+        assert controlled.stop_price_jpy == Decimal("9000000")
+        assert controlled.target_price_jpy == Decimal("12000000")
+        assert controlled.trailing_stop_bps == Decimal("250")
+        assert controlled.unit_amount == Decimal("0.0001")
+        uncontrolled = positions[1]
+        assert uncontrolled.controls_active is False
+        assert uncontrolled.stop_price_jpy is None
+        assert uncontrolled.target_price_jpy is None
     finally:
         await repository.close()
 
@@ -452,11 +598,24 @@ async def test_decision_analytics_counts_primary_and_fallback_models_from_bounde
             )
             await repository.record_auto_entry_decision(response)
 
-        analytics = await repository.get_auto_entry_decision_analytics(
-            now_ms=NOW + 10,
-            timezone_name="Asia/Tokyo",
-            sample_limit=10,
-        )
+        select_statements = []
+
+        def count_selects(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+                select_statements.append(statement)
+
+        event.listen(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+        try:
+            analytics = await repository.get_auto_entry_decision_analytics(
+                now_ms=NOW + 10,
+                timezone_name="Asia/Tokyo",
+                sample_limit=10,
+            )
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+
+        # Six combined all-time/today audit reads plus four ledger summary reads.
+        assert len(select_statements) == 10
         all_time = analytics["all_time"]
         today = analytics["today"]
 
@@ -471,6 +630,57 @@ async def test_decision_analytics_counts_primary_and_fallback_models_from_bounde
         assert all_time["gemini_model_usage_sampled_decisions"] == 2
         assert all_time["gemini_model_usage_counts_complete"] is True
         assert today["gemini_fallback_used_decisions_count"] == 1
+    finally:
+        await repository.close()
+
+
+
+@pytest.mark.asyncio
+async def test_decision_analytics_derives_today_sample_from_newest_all_time_sample():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        day_ms = 24 * 60 * 60 * 1000
+        for offset, state, reason in (
+            (-2 * day_ms, "disabled", "previous_day_old"),
+            (-day_ms, "no_trade", "previous_day_new"),
+            (-1, "no_trade", "today_only"),
+        ):
+            response = SimpleNamespace(
+                generated_at_ms=NOW + offset,
+                state=state,
+                scanner_eligible_pairs=2,
+                pairs_evaluated=1,
+                selected_pair=None,
+                selected_strategy=None,
+                selection_status=None,
+                gemini_assessments=[],
+                python_validations=[],
+                rejection_reasons=[reason],
+                paper_execution=None,
+            )
+            await repository.record_auto_entry_decision(response)
+
+        analytics = await repository.get_auto_entry_decision_analytics(
+            now_ms=NOW + 10,
+            timezone_name="Asia/Tokyo",
+            sample_limit=2,
+        )
+        all_time = analytics["all_time"]
+        today = analytics["today"]
+
+        assert all_time["total_decisions"] == 3
+        assert all_time["rejection_reason_sampled_decisions"] == 2
+        assert all_time["rejection_reason_counts_complete"] is False
+        assert today["total_decisions"] == 1
+        assert today["state_counts"] == {"no_trade": 1}
+        assert today["rejection_reason_sampled_decisions"] == 1
+        assert today["rejection_reason_counts_complete"] is True
+        assert today["rejection_reason_counts"] == [
+            {"reason": "today_only", "count": 1}
+        ]
     finally:
         await repository.close()
 

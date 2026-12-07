@@ -85,6 +85,59 @@ async def test_expired_worker_lease_can_be_reclaimed_but_old_owner_cannot_releas
 
 
 @pytest.mark.asyncio
+async def test_scheduler_status_snapshot_reads_lease_and_job_in_one_select(tmp_path):
+    from sqlalchemy import event
+
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'scheduler-status-snapshot.db'}"
+    )
+    try:
+        await repository.initialize(now_ms=NOW)
+        assert await repository.claim_worker_lease(
+            lease_name=LEASE_NAME,
+            owner_id="status-worker",
+            now_ms=NOW,
+            lease_duration_ms=180_000,
+        )
+        assert await repository.claim_scheduler_job(
+            job_name="autonomous-paper-entry",
+            now_ms=NOW + 1,
+            interval_ms=60_000,
+        )
+
+        statements = []
+
+        def count_selects(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+                statements.append(statement)
+
+        event.listen(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+        try:
+            snapshot = await repository.get_scheduler_status_snapshot(
+                lease_name=LEASE_NAME,
+                job_name="autonomous-paper-entry",
+            )
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+
+        assert len(statements) == 1
+        assert snapshot["lease"] == {
+            "owner_id": "status-worker",
+            "lease_until_ms": NOW + 180_000,
+        }
+        assert snapshot["job"]["last_started_at_ms"] == NOW + 1
+        assert snapshot["job"]["last_state"] == "running"
+
+        missing = await repository.get_scheduler_status_snapshot(
+            lease_name="missing-lease",
+            job_name="missing-job",
+        )
+        assert missing == {"lease": None, "job": None}
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_scheduler_skips_tick_when_another_worker_owns_shared_lease(tmp_path):
     database_url = f"sqlite+aiosqlite:///{tmp_path / 'paper-scheduler-skip.db'}"
     repository = SQLAlchemyPaperLedgerRepository(database_url)

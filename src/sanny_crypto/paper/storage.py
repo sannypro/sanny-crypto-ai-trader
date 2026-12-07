@@ -9,6 +9,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     cast,
+    case,
     Column,
     ForeignKey,
     Index,
@@ -23,6 +24,7 @@ from sqlalchemy import (
     update,
     func,
     or_,
+    true,
 )
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -1156,12 +1158,7 @@ class SQLAlchemyPaperLedgerRepository:
         now_ms: int,
         sample_limit: int = 500,
     ) -> dict:
-        """Aggregate shadow markout quality over all rows and a trailing seven-day window.
-
-        Counts and horizon return statistics are database aggregates over the full
-        requested scope. Rejection-reason rankings are sampled from the newest bounded
-        rows and expose their coverage so a partial sample is never presented as complete.
-        """
+        """Aggregate shadow markouts with one combined overall/by-stage read per scope."""
         if not 1 <= sample_limit <= 2000:
             raise ValueError("Shadow analytics sample limit must be between 1 and 2000.")
 
@@ -1194,31 +1191,15 @@ class SQLAlchemyPaperLedgerRepository:
                 ),
             }
 
-        aggregate_columns = [
-            func.count().label("total_candidates"),
-            func.count().filter(
-                table.c.all_horizons_resolved.is_(False)
-            ).label("tracking_candidates"),
-            func.count().filter(
-                table.c.all_horizons_resolved.is_(True)
-            ).label("fully_resolved_candidates"),
-        ]
-        for horizon in horizon_names:
-            aggregate_columns.extend(
-                expression.label(name)
-                for name, expression in horizon_expressions(horizon).items()
-            )
-
-        def format_scope(row) -> dict:
-            raw = dict(row._mapping)
+        def format_scope(raw: dict, prefix: str) -> dict:
             horizons = {}
             for horizon in horizon_names:
-                resolved = int(raw[f"{horizon}_resolved"] or 0)
-                profitable = int(raw[f"{horizon}_profitable"] or 0)
-                losses = int(raw[f"{horizon}_loss"] or 0)
-                breakeven = int(raw[f"{horizon}_breakeven"] or 0)
-                average_return = raw[f"{horizon}_average_net_return_bps"]
-                average_pnl = raw[f"{horizon}_average_net_pnl_jpy"]
+                resolved = int(raw[f"{prefix}{horizon}_resolved"] or 0)
+                profitable = int(raw[f"{prefix}{horizon}_profitable"] or 0)
+                losses = int(raw[f"{prefix}{horizon}_loss"] or 0)
+                breakeven = int(raw[f"{prefix}{horizon}_breakeven"] or 0)
+                average_return = raw[f"{prefix}{horizon}_average_net_return_bps"]
+                average_pnl = raw[f"{prefix}{horizon}_average_net_pnl_jpy"]
                 horizons[horizon] = {
                     "resolved": resolved,
                     "profitable": profitable,
@@ -1237,9 +1218,11 @@ class SQLAlchemyPaperLedgerRepository:
                     ),
                 }
             return {
-                "total_candidates": int(raw["total_candidates"] or 0),
-                "tracking_candidates": int(raw["tracking_candidates"] or 0),
-                "fully_resolved_candidates": int(raw["fully_resolved_candidates"] or 0),
+                "total_candidates": int(raw[f"{prefix}total_candidates"] or 0),
+                "tracking_candidates": int(raw[f"{prefix}tracking_candidates"] or 0),
+                "fully_resolved_candidates": int(
+                    raw[f"{prefix}fully_resolved_candidates"] or 0
+                ),
                 "horizons": horizons,
             }
 
@@ -1247,11 +1230,30 @@ class SQLAlchemyPaperLedgerRepository:
             conditions = [table.c.generated_at_ms <= int(now_ms)]
             if since_ms is not None:
                 conditions.append(table.c.generated_at_ms >= since_ms)
-            overall_row = (await connection.execute(
-                select(*aggregate_columns).select_from(table).where(*conditions)
-            )).one()
+
+            overall_columns = [
+                func.count().label("total_candidates"),
+                func.count().filter(
+                    table.c.all_horizons_resolved.is_(False)
+                ).label("tracking_candidates"),
+                func.count().filter(
+                    table.c.all_horizons_resolved.is_(True)
+                ).label("fully_resolved_candidates"),
+            ]
+            for horizon in horizon_names:
+                overall_columns.extend(
+                    expression.label(name)
+                    for name, expression in horizon_expressions(horizon).items()
+                )
+            overall = (
+                select(*overall_columns)
+                .select_from(table)
+                .where(*conditions)
+                .cte("shadow_overall")
+            )
+
             stage_columns = [
-                table.c.blocked_stage,
+                table.c.blocked_stage.label("blocked_stage"),
                 func.count().label("total_candidates"),
                 func.count().filter(
                     table.c.all_horizons_resolved.is_(False)
@@ -1264,39 +1266,84 @@ class SQLAlchemyPaperLedgerRepository:
                     expressions[f"{horizon}_profitable"].label(f"{horizon}_profitable"),
                     expressions[f"{horizon}_loss"].label(f"{horizon}_loss"),
                 ])
-            stage_rows = (await connection.execute(
+            stages = (
                 select(*stage_columns)
                 .select_from(table)
                 .where(*conditions)
                 .group_by(table.c.blocked_stage)
-                .order_by(func.count().desc(), table.c.blocked_stage.asc())
+                .cte("shadow_stages")
+            )
+
+            combined_columns = [
+                overall.c.total_candidates.label("overall_total_candidates"),
+                overall.c.tracking_candidates.label("overall_tracking_candidates"),
+                overall.c.fully_resolved_candidates.label(
+                    "overall_fully_resolved_candidates"
+                ),
+                stages.c.blocked_stage.label("stage_blocked_stage"),
+                stages.c.total_candidates.label("stage_total_candidates"),
+                stages.c.tracking_candidates.label("stage_tracking_candidates"),
+            ]
+            for horizon in horizon_names:
+                for metric in (
+                    "resolved", "profitable", "loss", "breakeven",
+                    "average_net_return_bps", "average_net_pnl_jpy",
+                ):
+                    if metric in ("breakeven", "average_net_return_bps", "average_net_pnl_jpy"):
+                        combined_columns.append(
+                            getattr(overall.c, f"{horizon}_{metric}").label(
+                                f"overall_{horizon}_{metric}"
+                            )
+                        )
+                    else:
+                        combined_columns.append(
+                            getattr(overall.c, f"{horizon}_{metric}").label(
+                                f"overall_{horizon}_{metric}"
+                            )
+                        )
+                for metric in ("resolved", "profitable", "loss"):
+                    combined_columns.append(
+                        getattr(stages.c, f"{horizon}_{metric}").label(
+                            f"stage_{horizon}_{metric}"
+                        )
+                    )
+
+            rows = (await connection.execute(
+                select(*combined_columns)
+                .select_from(overall.outerjoin(stages, true()))
+                .order_by(
+                    stages.c.total_candidates.desc(),
+                    stages.c.blocked_stage.asc(),
+                )
             )).mappings().all()
+
+            first = dict(rows[0])
+            all_time_or_period = format_scope(first, "overall_")
             by_stage = []
-            for stage_row in stage_rows:
-                stage = dict(stage_row)
+            for row in rows:
+                stage = dict(row)
+                if stage["stage_total_candidates"] is None:
+                    continue
                 horizons = {}
                 for horizon in horizon_names:
-                    resolved = int(stage[f"{horizon}_resolved"] or 0)
-                    profitable = int(stage[f"{horizon}_profitable"] or 0)
+                    resolved = int(stage[f"stage_{horizon}_resolved"] or 0)
+                    profitable = int(stage[f"stage_{horizon}_profitable"] or 0)
                     horizons[horizon] = {
                         "resolved": resolved,
                         "profitable": profitable,
-                        "loss": int(stage[f"{horizon}_loss"] or 0),
+                        "loss": int(stage[f"stage_{horizon}_loss"] or 0),
                         "win_rate_pct": (
                             round(profitable * 100.0 / resolved, 2)
                             if resolved else None
                         ),
                     }
                 by_stage.append({
-                    "blocked_stage": str(stage["blocked_stage"]),
-                    "total_candidates": int(stage["total_candidates"] or 0),
-                    "tracking_candidates": int(stage["tracking_candidates"] or 0),
+                    "blocked_stage": str(stage["stage_blocked_stage"]),
+                    "total_candidates": int(stage["stage_total_candidates"]),
+                    "tracking_candidates": int(stage["stage_tracking_candidates"] or 0),
                     "horizons": horizons,
                 })
-            return {
-                **format_scope(overall_row),
-                "by_stage": by_stage,
-            }
+            return {**all_time_or_period, "by_stage": by_stage}
 
         async with self.engine.connect() as connection:
             all_time = await aggregate_scope(connection, since_ms=None)
@@ -1417,12 +1464,13 @@ class SQLAlchemyPaperLedgerRepository:
         sample_limit: int = 500,
         account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
     ) -> dict:
-        """Return bounded, private decision aggregates and separately labelled ledger outcomes.
+        """Return bounded decision analytics for all-time and local-day periods.
 
-        Counts and strategy/fill-reference totals are SQL aggregates over the full audit
-        history. Rejection-reason details are calculated from at most sample_limit recent
-        audits per period and explicitly marked incomplete when older rows are omitted.
-        Realized P&L is account-level: realized-exit rows currently have no source decision ID.
+        Aggregate counts are computed for both periods in shared SQL statements.
+        The newest all-time sample also contains every row needed for the local-day
+        sample: if today's population exceeds the limit, its newest rows are the
+        all-time newest rows; otherwise all today's rows fit in that sample.
+        Rejection/model details remain explicitly sample-bounded.
         """
         if not 1 <= sample_limit <= 500:
             raise ValueError("Decision analytics sample limit must be between 1 and 500.")
@@ -1437,84 +1485,128 @@ class SQLAlchemyPaperLedgerRepository:
         )
         day_start_ms = int(day_start.timestamp() * 1000)
         audit_table = paper_entry_decision_audits
+        generated_at = audit_table.c.generated_at_ms
+        all_time_conditions = [generated_at <= now_ms]
+        today_condition = (generated_at >= day_start_ms) & (generated_at <= now_ms)
         order_id_expression = audit_table.c.execution_summary_json["paper_order_id"].as_string()
         fill_id_expression = audit_table.c.execution_summary_json["paper_fill_id"].as_string()
 
-        async def aggregate_period(connection, *, since_ms: int | None) -> dict:
-            conditions = [audit_table.c.generated_at_ms <= now_ms]
-            if since_ms is not None:
-                conditions.append(audit_table.c.generated_at_ms >= since_ms)
-            total_decisions = int((await connection.execute(
-                select(func.count()).select_from(audit_table).where(*conditions)
-            )).scalar_one())
+        async with self.engine.connect() as connection:
+            period_totals = (await connection.execute(
+                select(
+                    func.count().label("all_time_count"),
+                    func.count(case((today_condition, 1))).label("today_count"),
+                )
+                .select_from(audit_table)
+                .where(*all_time_conditions)
+            )).one()
+            total_all_time = int(period_totals.all_time_count)
+            total_today = int(period_totals.today_count)
 
             state_rows = (await connection.execute(
-                select(audit_table.c.state, func.count().label("decision_count"))
-                .where(*conditions)
+                select(
+                    audit_table.c.state,
+                    func.count().label("all_time_count"),
+                    func.count(case((today_condition, 1))).label("today_count"),
+                )
+                .where(*all_time_conditions)
                 .group_by(audit_table.c.state)
             )).all()
-            state_counts = {
-                str(row.state): int(row.decision_count) for row in state_rows
-            }
-            no_trade_count = state_counts.get("no_trade", 0)
-            filled_count = state_counts.get("filled", 0)
 
             strategy_rows = (await connection.execute(
                 select(
                     audit_table.c.selected_strategy,
-                    func.count().label("decision_count"),
+                    func.count().label("all_time_count"),
+                    func.count(case((today_condition, 1))).label("today_count"),
                 )
                 .where(
-                    *conditions,
+                    *all_time_conditions,
                     audit_table.c.selected_strategy.is_not(None),
                 )
                 .group_by(audit_table.c.selected_strategy)
                 .order_by(audit_table.c.selected_strategy.asc())
             )).all()
-            strategy_counts = {
-                str(row.selected_strategy): int(row.decision_count)
-                for row in strategy_rows
-            }
 
-            order_linked_count = int((await connection.execute(
-                select(func.count()).select_from(audit_table).where(
-                    *conditions, order_id_expression.is_not(None)
+            linked_counts = (await connection.execute(
+                select(
+                    func.count(case((order_id_expression.is_not(None), 1))).label(
+                        "all_time_orders"
+                    ),
+                    func.count(case((
+                        today_condition & order_id_expression.is_not(None), 1
+                    ))).label("today_orders"),
+                    func.count(case((fill_id_expression.is_not(None), 1))).label(
+                        "all_time_fills"
+                    ),
+                    func.count(case((
+                        today_condition & fill_id_expression.is_not(None), 1
+                    ))).label("today_fills"),
                 )
-            )).scalar_one())
-            fill_linked_count = int((await connection.execute(
-                select(func.count()).select_from(audit_table).where(
-                    *conditions, fill_id_expression.is_not(None)
-                )
-            )).scalar_one())
+                .select_from(audit_table)
+                .where(*all_time_conditions)
+            )).one()
 
             totals = (await connection.execute(
                 select(
-                    func.coalesce(func.sum(audit_table.c.scanner_eligible_pairs), 0),
-                    func.coalesce(func.sum(audit_table.c.pairs_evaluated), 0),
-                ).where(*conditions)
+                    func.coalesce(
+                        func.sum(audit_table.c.scanner_eligible_pairs), 0
+                    ).label("all_time_eligible"),
+                    func.coalesce(
+                        func.sum(case((
+                            today_condition, audit_table.c.scanner_eligible_pairs
+                        ), else_=0)), 0
+                    ).label("today_eligible"),
+                    func.coalesce(
+                        func.sum(audit_table.c.pairs_evaluated), 0
+                    ).label("all_time_evaluated"),
+                    func.coalesce(
+                        func.sum(case((
+                            today_condition, audit_table.c.pairs_evaluated
+                        ), else_=0)), 0
+                    ).label("today_evaluated"),
+                )
+                .select_from(audit_table)
+                .where(*all_time_conditions)
             )).one()
-            eligible_pair_evaluations = int(totals[0] or 0)
-            evaluated_pair_total = int(totals[1] or 0)
 
             sampled_rows = (await connection.execute(
                 select(
                     audit_table.c.rejection_reasons_json,
                     audit_table.c.gemini_assessments_json,
-                    audit_table.c.generated_at_ms,
+                    generated_at,
                 )
-                .where(*conditions)
+                .where(*all_time_conditions)
                 .order_by(
-                    audit_table.c.generated_at_ms.desc(),
+                    generated_at.desc(),
                     audit_table.c.audit_id.desc(),
                 )
                 .limit(sample_limit)
             )).mappings().all()
+
+        state_counts = {
+            str(row.state): int(row.all_time_count)
+            for row in state_rows if row.all_time_count
+        }
+        today_state_counts = {
+            str(row.state): int(row.today_count)
+            for row in state_rows if row.today_count
+        }
+        strategy_counts = {
+            str(row.selected_strategy): int(row.all_time_count)
+            for row in strategy_rows if row.all_time_count
+        }
+        today_strategy_counts = {
+            str(row.selected_strategy): int(row.today_count)
+            for row in strategy_rows if row.today_count
+        }
+
+        def summarize_sample(rows: list[dict], total_decisions: int) -> dict:
             reason_counts: dict[str, int] = {}
             gemini_model_assessment_counts: dict[str, int] = {}
             gemini_decisions_with_model_metadata = 0
             gemini_primary_model_decisions_count = 0
             gemini_fallback_used_decisions_count = 0
-            for row in sampled_rows:
+            for row in rows:
                 reasons = row["rejection_reasons_json"] or []
                 if isinstance(reasons, list):
                     for reason in reasons:
@@ -1545,7 +1637,7 @@ class SQLAlchemyPaperLedgerRepository:
                     if any(value is True for value in metadata_items):
                         gemini_fallback_used_decisions_count += 1
 
-            sampled_decisions = len(sampled_rows)
+            sampled_decisions = len(rows)
             reason_rows = [
                 {"reason": reason, "count": count}
                 for reason, count in sorted(
@@ -1555,23 +1647,16 @@ class SQLAlchemyPaperLedgerRepository:
             ]
             return {
                 "total_decisions": total_decisions,
-                "state_counts": state_counts,
-                "no_trade_count": no_trade_count,
-                "no_trade_rate_pct": (
-                    Decimal(no_trade_count) * Decimal("100") / Decimal(total_decisions)
-                    if total_decisions else Decimal("0")
-                ),
-                "filled_decisions_count": filled_count,
-                "order_linked_decisions_count": order_linked_count,
-                "fill_linked_decisions_count": fill_linked_count,
-                "unlinked_filled_decisions_count": max(0, filled_count - order_linked_count),
-                "fill_conversion_rate_pct": (
-                    Decimal(order_linked_count) * Decimal("100") / Decimal(total_decisions)
-                    if total_decisions else Decimal("0")
-                ),
-                "selected_strategy_counts": strategy_counts,
-                "scanner_eligible_pair_evaluations": eligible_pair_evaluations,
-                "evaluated_pair_total": evaluated_pair_total,
+                "state_counts": {},
+                "no_trade_count": 0,
+                "no_trade_rate_pct": Decimal("0"),
+                "filled_decisions_count": 0,
+                "order_linked_decisions_count": 0,
+                "fill_linked_decisions_count": 0,
+                "unlinked_filled_decisions_count": 0,
+                "selected_strategy_counts": {},
+                "scanner_eligible_pair_evaluations": 0,
+                "evaluated_pair_total": 0,
                 "rejection_reason_counts": reason_rows,
                 "rejection_reason_sample_limit": sample_limit,
                 "rejection_reason_sampled_decisions": sampled_decisions,
@@ -1590,9 +1675,47 @@ class SQLAlchemyPaperLedgerRepository:
                 "gemini_model_usage_counts_complete": sampled_decisions == total_decisions,
             }
 
-        async with self.engine.connect() as connection:
-            all_time = await aggregate_period(connection, since_ms=None)
-            today = await aggregate_period(connection, since_ms=day_start_ms)
+        all_time_sample = summarize_sample(sampled_rows, total_all_time)
+        today_rows = [
+            row for row in sampled_rows
+            if int(row["generated_at_ms"]) >= day_start_ms
+        ]
+        today_sample = summarize_sample(today_rows, total_today)
+
+        for summary, states, strategies, period_linked_orders, period_linked_fills, eligible, evaluated in (
+            (
+                all_time_sample, state_counts, strategy_counts,
+                int(linked_counts.all_time_orders), int(linked_counts.all_time_fills),
+                int(totals.all_time_eligible or 0), int(totals.all_time_evaluated or 0),
+            ),
+            (
+                today_sample, today_state_counts, today_strategy_counts,
+                int(linked_counts.today_orders), int(linked_counts.today_fills),
+                int(totals.today_eligible or 0), int(totals.today_evaluated or 0),
+            ),
+        ):
+            no_trade_count = states.get("no_trade", 0)
+            filled_count = states.get("filled", 0)
+            summary.update({
+                "state_counts": states,
+                "no_trade_count": no_trade_count,
+                "no_trade_rate_pct": (
+                    Decimal(no_trade_count) * Decimal("100") / Decimal(summary["total_decisions"])
+                    if summary["total_decisions"] else Decimal("0")
+                ),
+                "filled_decisions_count": filled_count,
+                "order_linked_decisions_count": period_linked_orders,
+                "fill_linked_decisions_count": period_linked_fills,
+                "unlinked_filled_decisions_count": max(0, filled_count - period_linked_orders),
+                "fill_conversion_rate_pct": (
+                    Decimal(period_linked_orders) * Decimal("100")
+                    / Decimal(summary["total_decisions"])
+                    if summary["total_decisions"] else Decimal("0")
+                ),
+                "selected_strategy_counts": strategies,
+                "scanner_eligible_pair_evaluations": eligible,
+                "evaluated_pair_total": evaluated,
+            })
 
         ledger = await self.get_performance_ledger_summary(account_id=account_id)
         return {
@@ -1600,8 +1723,8 @@ class SQLAlchemyPaperLedgerRepository:
             "timezone": timezone_name,
             "local_date": now_local.date().isoformat(),
             "today_start_ms": day_start_ms,
-            "all_time": all_time,
-            "today": today,
+            "all_time": all_time_sample,
+            "today": today_sample,
             "realized_ledger_outcomes": {
                 "attribution_scope": "account_level_only",
                 "individual_decision_attribution_available": False,
@@ -1765,6 +1888,50 @@ class SQLAlchemyPaperLedgerRepository:
             )).mappings().first()
         return dict(row) if row is not None else None
 
+    async def get_scheduler_status_snapshot(
+        self,
+        *,
+        lease_name: str,
+        job_name: str,
+    ) -> dict[str, dict | None]:
+        """Read the scheduler lease and job checkpoint in one database round-trip."""
+        base_row = select(1).subquery()
+        status_from = base_row.outerjoin(
+            paper_worker_leases,
+            paper_worker_leases.c.lease_name == lease_name,
+        ).outerjoin(
+            paper_scheduler_jobs,
+            paper_scheduler_jobs.c.job_name == job_name,
+        )
+        async with self.engine.connect() as connection:
+            row = (await connection.execute(
+                select(
+                    paper_worker_leases.c.owner_id.label("lease_owner"),
+                    paper_worker_leases.c.lease_until_ms.label("lease_until_ms"),
+                    paper_scheduler_jobs.c.last_started_at_ms.label("job_started_at_ms"),
+                    paper_scheduler_jobs.c.last_completed_at_ms.label("job_completed_at_ms"),
+                    paper_scheduler_jobs.c.last_success_at_ms.label("job_success_at_ms"),
+                    paper_scheduler_jobs.c.last_state.label("job_state"),
+                    paper_scheduler_jobs.c.last_error.label("job_error"),
+                ).select_from(status_from)
+            )).mappings().one()
+        lease = None
+        if row["lease_until_ms"] is not None:
+            lease = {
+                "owner_id": row["lease_owner"],
+                "lease_until_ms": row["lease_until_ms"],
+            }
+        job = None
+        if row["job_state"] is not None:
+            job = {
+                "last_started_at_ms": row["job_started_at_ms"],
+                "last_completed_at_ms": row["job_completed_at_ms"],
+                "last_success_at_ms": row["job_success_at_ms"],
+                "last_state": row["job_state"],
+                "last_error": row["job_error"],
+            }
+        return {"lease": lease, "job": job}
+
     async def get_order_by_idempotency_key(
         self,
         idempotency_key: str,
@@ -1806,21 +1973,27 @@ class SQLAlchemyPaperLedgerRepository:
             normalized_marks[pair.strip().lower()] = price
 
         async with self.engine.begin() as connection:
-            account_row = (await connection.execute(
-                select(paper_accounts)
-                .where(paper_accounts.c.account_id == account_id)
-                .with_for_update()
-            )).mappings().first()
-            if account_row is None:
-                raise LookupError("Paper account is not initialized.")
-            positions = (await connection.execute(
-                select(paper_positions).where(
-                    paper_positions.c.account_id == account_id,
-                    paper_positions.c.quantity > 0,
+            account_position_rows = (await connection.execute(
+                select(
+                    paper_accounts.c.cash_balance_jpy,
+                    paper_positions.c.pair,
+                    paper_positions.c.quantity,
                 )
+                .select_from(paper_accounts.outerjoin(
+                    paper_positions,
+                    (paper_accounts.c.account_id == paper_positions.c.account_id)
+                    & (paper_positions.c.quantity > 0),
+                ))
+                .where(paper_accounts.c.account_id == account_id)
+                .with_for_update(of=paper_accounts)
             )).mappings().all()
-
-            cash = Decimal(account_row["cash_balance_jpy"])
+            if not account_position_rows:
+                raise LookupError("Paper account is not initialized.")
+            cash = Decimal(account_position_rows[0]["cash_balance_jpy"])
+            positions = [
+                row for row in account_position_rows
+                if row["pair"] is not None
+            ]
             exposure = Decimal("0")
             for row in positions:
                 pair = str(row["pair"]).lower()
@@ -1895,40 +2068,78 @@ class SQLAlchemyPaperLedgerRepository:
             open_position_pairs=[str(row["pair"]).lower() for row in positions],
         )
 
+    async def get_open_positions_for_valuation(
+        self,
+        *,
+        account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
+    ) -> list[dict[str, str | Decimal]]:
+        """Return only the open-position fields needed to mark paper performance."""
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(
+                select(
+                    paper_positions.c.pair,
+                    paper_positions.c.quantity,
+                    paper_positions.c.cost_basis_jpy,
+                ).where(
+                    paper_positions.c.account_id == account_id,
+                    paper_positions.c.quantity > 0,
+                ).order_by(paper_positions.c.pair.asc())
+            )).mappings().all()
+        return [
+            {
+                "pair": str(row["pair"]),
+                "quantity": Decimal(row["quantity"]),
+                "cost_basis_jpy": Decimal(row["cost_basis_jpy"]),
+            }
+            for row in rows
+        ]
+
     async def get_open_positions_for_management(
         self,
         *,
         account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
     ) -> list[PaperPositionResponse]:
         """Return open positions with persisted exit controls; missing controls remain inactive."""
+        control_columns = {
+            "stop_price_jpy": paper_position_controls.c.stop_price_jpy,
+            "target_price_jpy": paper_position_controls.c.target_price_jpy,
+            "trailing_stop_bps": paper_position_controls.c.trailing_stop_bps,
+            "high_watermark_price_jpy": paper_position_controls.c.high_watermark_price_jpy,
+            "target_triggered": paper_position_controls.c.target_triggered,
+            "controls_active": paper_position_controls.c.active,
+            "unit_amount": paper_position_controls.c.unit_amount,
+            "minimum_amount": paper_position_controls.c.minimum_amount,
+        }
         async with self.engine.connect() as connection:
-            positions = (await connection.execute(
-                select(paper_positions).where(
+            rows = (await connection.execute(
+                select(
+                    paper_positions,
+                    paper_position_controls.c.pair.label("_control_pair"),
+                    *(
+                        column.label(f"_control_{name}")
+                        for name, column in control_columns.items()
+                    ),
+                )
+                .select_from(paper_positions.outerjoin(
+                    paper_position_controls,
+                    (paper_positions.c.account_id == paper_position_controls.c.account_id)
+                    & (paper_positions.c.pair == paper_position_controls.c.pair),
+                ))
+                .where(
                     paper_positions.c.account_id == account_id,
                     paper_positions.c.quantity > 0,
-                ).order_by(paper_positions.c.pair.asc())
-            )).mappings().all()
-            position_controls = (await connection.execute(
-                select(paper_position_controls).where(
-                    paper_position_controls.c.account_id == account_id,
                 )
+                .order_by(paper_positions.c.pair.asc())
             )).mappings().all()
-        controls_by_pair = {str(row["pair"]).lower(): dict(row) for row in position_controls}
         output = []
-        for position in positions:
-            values = dict(position)
-            control = controls_by_pair.get(str(position["pair"]).lower())
-            if control is not None:
-                values.update({
-                    "stop_price_jpy": control["stop_price_jpy"],
-                    "target_price_jpy": control["target_price_jpy"],
-                    "trailing_stop_bps": control["trailing_stop_bps"],
-                    "high_watermark_price_jpy": control["high_watermark_price_jpy"],
-                    "target_triggered": control["target_triggered"],
-                    "controls_active": control["active"],
-                    "unit_amount": control["unit_amount"],
-                    "minimum_amount": control["minimum_amount"],
-                })
+        control_names = set(control_columns)
+        for row in rows:
+            values = dict(row)
+            has_control = values.pop("_control_pair") is not None
+            for name in control_names:
+                control_value = values.pop(f"_control_{name}")
+                if has_control:
+                    values[name] = control_value
             output.append(PaperPositionResponse.model_validate(values))
         return output
 
@@ -1973,22 +2184,41 @@ class SQLAlchemyPaperLedgerRepository:
     ) -> dict:
         """Aggregate order, fill, fee and realized-exit metrics from persisted paper history."""
         async with self.engine.connect() as connection:
-            account = (await connection.execute(
-                select(paper_accounts).where(paper_accounts.c.account_id == account_id)
-            )).mappings().first()
-            if account is None:
-                raise LookupError("Paper account is not initialized.")
-            order_rows = (await connection.execute(
-                select(paper_orders.c.side, func.count().label("order_count"))
+            order_counts = (
+                select(
+                    paper_orders.c.side.label("side"),
+                    func.count().label("order_count"),
+                )
                 .where(paper_orders.c.account_id == account_id)
                 .group_by(paper_orders.c.side)
-            )).all()
+                .cte("paper_order_counts")
+            )
+            account_order_rows = (await connection.execute(
+                select(
+                    paper_accounts.c.initial_cash_jpy,
+                    paper_accounts.c.cash_balance_jpy,
+                    order_counts.c.side,
+                    order_counts.c.order_count,
+                )
+                .select_from(paper_accounts.outerjoin(order_counts, true()))
+                .where(paper_accounts.c.account_id == account_id)
+            )).mappings().all()
+            if not account_order_rows:
+                raise LookupError("Paper account is not initialized.")
+            account = account_order_rows[0]
+            order_rows = [
+                row for row in account_order_rows
+                if row["side"] is not None
+            ]
             fill_rows = (await connection.execute(
                 select(
                     paper_fills.c.side,
-                    paper_fills.c.notional_jpy,
-                    paper_fills.c.fee_jpy,
-                ).where(paper_fills.c.account_id == account_id)
+                    func.count().label("fill_count"),
+                    func.sum(paper_fills.c.notional_jpy).label("notional_total"),
+                    func.sum(paper_fills.c.fee_jpy).label("fee_total"),
+                )
+                .where(paper_fills.c.account_id == account_id)
+                .group_by(paper_fills.c.side)
             )).all()
             exit_rows = (await connection.execute(
                 select(
@@ -2032,9 +2262,11 @@ class SQLAlchemyPaperLedgerRepository:
         buy_turnover = Decimal("0")
         sell_turnover = Decimal("0")
         total_fees = Decimal("0")
+        total_fills = 0
         for row in fill_rows:
-            notional = Decimal(row.notional_jpy)
-            total_fees += Decimal(row.fee_jpy)
+            notional = Decimal(row.notional_total or 0)
+            total_fees += Decimal(row.fee_total or 0)
+            total_fills += int(row.fill_count)
             if row.side == "buy":
                 buy_turnover += notional
             elif row.side == "sell":
@@ -2146,7 +2378,7 @@ class SQLAlchemyPaperLedgerRepository:
             "total_orders": sum(order_counts.values()),
             "buy_orders": order_counts.get("buy", 0),
             "sell_orders": order_counts.get("sell", 0),
-            "total_fills": len(fill_rows),
+            "total_fills": total_fills,
             "total_fees_jpy": total_fees,
             "buy_turnover_jpy": buy_turnover,
             "sell_turnover_jpy": sell_turnover,
@@ -2191,17 +2423,46 @@ class SQLAlchemyPaperLedgerRepository:
             )).mappings().first()
             if account is None:
                 raise LookupError("Paper account is not initialized.")
-            positions = (await connection.execute(
-                select(paper_positions).where(
+            control_columns = {
+                "stop_price_jpy": paper_position_controls.c.stop_price_jpy,
+                "target_price_jpy": paper_position_controls.c.target_price_jpy,
+                "trailing_stop_bps": paper_position_controls.c.trailing_stop_bps,
+                "high_watermark_price_jpy": paper_position_controls.c.high_watermark_price_jpy,
+                "target_triggered": paper_position_controls.c.target_triggered,
+                "controls_active": paper_position_controls.c.active,
+                "unit_amount": paper_position_controls.c.unit_amount,
+                "minimum_amount": paper_position_controls.c.minimum_amount,
+            }
+            position_rows = (await connection.execute(
+                select(
+                    paper_positions,
+                    paper_position_controls.c.pair.label("_control_pair"),
+                    *(
+                        column.label(f"_control_{name}")
+                        for name, column in control_columns.items()
+                    ),
+                )
+                .select_from(paper_positions.outerjoin(
+                    paper_position_controls,
+                    (paper_positions.c.account_id == paper_position_controls.c.account_id)
+                    & (paper_positions.c.pair == paper_position_controls.c.pair),
+                ))
+                .where(
                     paper_positions.c.account_id == account_id,
                     paper_positions.c.quantity > 0,
-                ).order_by(paper_positions.c.pair.asc())
-            )).mappings().all()
-            position_controls = (await connection.execute(
-                select(paper_position_controls).where(
-                    paper_position_controls.c.account_id == account_id,
                 )
+                .order_by(paper_positions.c.pair.asc())
             )).mappings().all()
+            positions = []
+            control_names = set(control_columns)
+            for row in position_rows:
+                values = dict(row)
+                has_control = values.pop("_control_pair") is not None
+                for name in control_names:
+                    control_value = values.pop(f"_control_{name}")
+                    if has_control:
+                        values[name] = control_value
+                positions.append(values)
             orders = (await connection.execute(
                 select(paper_orders).where(
                     paper_orders.c.account_id == account_id
@@ -2223,23 +2484,10 @@ class SQLAlchemyPaperLedgerRepository:
             values = dict(row)
             values["metadata"] = values.pop("metadata_json", {}) or {}
             ledger_rows.append(PaperLedgerEntryResponse.model_validate(values))
-        control_by_pair = {str(row["pair"]).lower(): dict(row) for row in position_controls}
-        open_position_models = []
-        for row in positions:
-            values = dict(row)
-            control = control_by_pair.get(str(row["pair"]).lower())
-            if control is not None:
-                values.update({
-                    "stop_price_jpy": control["stop_price_jpy"],
-                    "target_price_jpy": control["target_price_jpy"],
-                    "trailing_stop_bps": control["trailing_stop_bps"],
-                    "high_watermark_price_jpy": control["high_watermark_price_jpy"],
-                    "target_triggered": control["target_triggered"],
-                    "controls_active": control["active"],
-                    "unit_amount": control["unit_amount"],
-                    "minimum_amount": control["minimum_amount"],
-                })
-            open_position_models.append(PaperPositionResponse.model_validate(values))
+        open_position_models = [
+            PaperPositionResponse.model_validate(dict(row))
+            for row in positions
+        ]
         return PaperPortfolioResponse(
             account=PaperAccountResponse.model_validate(dict(account)),
             open_positions=open_position_models,
