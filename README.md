@@ -224,3 +224,28 @@ The resumable historical-candle planner now prioritizes scanner-ranked pairs and
 - Paper account starting cash is ¥100,000. As of the last verified check on 2026-12-05 08:45 JST, orders=0, fills=0, open positions=0. Profitability is not yet demonstrated.
 - Dashboard password hashes are stored in `paper_dashboard_credentials`; PostgreSQL RLS is enabled and Data API access for `anon`, `authenticated` and `PUBLIC` is revoked. The server-side application database connection remains responsible for login.
 - No private Bitbank API adapter, account-balance reconciliation, signed order placement/cancellation, or live execution path is implemented. Live trading remains disabled. A week of paper results is a validation checkpoint, not automatic authorization for real funds.
+
+
+## Supabase Egress & Database Reliability — Final Master Roadmap
+
+The approved project roadmap is maintained in **[docs/EGRESS_DATABASE_RELIABILITY_ROADMAP.md](docs/EGRESS_DATABASE_RELIABILITY_ROADMAP.md)**.
+
+**Target deadline:** 2027-01-06. The plan has seven stages:
+
+1. Egress audit and root-cause analysis.
+2. Database query optimization.
+3. Dashboard API and frontend optimization.
+4. Market-data/backfill optimization and verified Cloudflare R2 historical archive integration where justified.
+5. Scheduler and background-worker reliability.
+6. Intelligent caching and safe automatic cleanup.
+7. Final validation, backup, fallback, and release.
+
+**Target architecture:** Render remains the Python execution engine; Supabase stores only essential operational state and trading records; Cloudflare R2 is the optional private historical archive; exchange APIs provide fresh market data.
+
+**Baseline snapshot (2026-12-07 read-only inspection):** database approximately 619 MB; `public.market_events` approximately 605 MB. These are storage measurements, not egress measurements. Egress reduction must be measured against the previous billing-cycle and current Usage breakdown; no percentage reduction is promised before Stage 1 establishes a baseline.
+
+**Protected behavior:** Gemini/provider fallback, strategies and entry/exit rules, risk management, paper ledger/positions/fills, Bitbank integration, dashboard, authentication/RLS, GitHub Actions paper runner, and Render scheduler must remain functional. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
+**Continuation / chat handoff:** In a new ChatGPT conversation, ask it to continue the *Supabase Egress & Database Reliability Roadmap* in this repository. It must read this README section and `docs/EGRESS_DATABASE_RELIABILITY_ROADMAP.md`, inspect the latest commits, stage reports, workflow runs, and current production state, identify the latest **verified** completed stage, then continue with the next incomplete stage. Do not repeat completed work, assume unverified stages are done, claim background work, or perform destructive production changes without backup, parity/restore verification, and explicit cutover approval.
+
+**Immediate next action:** Stage 1 — Egress Audit & Root Cause Analysis. Obtain and analyze the previous billing-cycle Supabase Usage breakdown, including organization-level project usage.
