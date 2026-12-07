@@ -201,8 +201,51 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     assert "transactions_trade_records_total=2" in service_timing
     assert "transactions_trade_records_per_envelope_avg=2" in service_timing
     assert "transactions_trade_records_per_envelope_max=2" in service_timing
+    assert "transactions_empty_envelopes=0" in service_timing
+    assert "transactions_invalid_envelopes=0" in service_timing
+    assert "transactions_ingest_accepted=0" in service_timing
+    assert "transactions_ingest_failures=0" in service_timing
     assert "ticker_queue_wait_ms_avg=1000" in service_timing
     assert "ticker_processing_ms_avg=900" in service_timing
+
+    worker._record_ingest_outcomes(
+        "transactions",
+        type("Summary", (), {
+            "accepted": 4,
+            "duplicates": 2,
+            "stale": 1,
+            "future_timestamp": 3,
+            "out_of_order": 5,
+        })(),
+    )
+    worker._record_service_dequeue(
+        PublicStreamEvent(
+            room_name="transactions_btc_jpy",
+            channel="transactions",
+            pair="btc_jpy",
+            data={"transactions": []},
+            received_at_ms=1_700_000_006_000,
+        ),
+        now_ms=1_700_000_006_000,
+    )
+    worker._record_service_dequeue(
+        PublicStreamEvent(
+            room_name="transactions_btc_jpy",
+            channel="transactions",
+            pair="btc_jpy",
+            data={"transactions": "invalid"},
+            received_at_ms=1_700_000_006_000,
+        ),
+        now_ms=1_700_000_005_000,
+    )
+    assert worker._service_window["transactions_ingest_accepted"] == 4
+    assert worker._service_window["transactions_ingest_duplicates"] == 2
+    assert worker._service_window["transactions_ingest_stale"] == 1
+    assert worker._service_window["transactions_ingest_future_timestamp"] == 3
+    assert worker._service_window["transactions_ingest_out_of_order"] == 5
+    assert worker._service_window["transactions_empty_envelopes"] == 1
+    assert worker._service_window["transactions_invalid_envelopes"] == 1
+    assert worker._service_window["transactions_queue_wait_total_ms"] == 500
 
     with caplog.at_level(logging.INFO):
         worker._log_health(FakeStream())
