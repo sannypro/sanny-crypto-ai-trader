@@ -58,6 +58,7 @@ from sanny_crypto.selection.service import WalkForwardSelectionService
 from sanny_crypto.scanner.engine import MarketScannerEngine
 from sanny_crypto.strategy.engine import StrategyResearchEngine
 from sanny_crypto.strategy.service import StrategyResearchService
+from sanny_crypto.telemetry import DashboardRefreshTelemetryMiddleware
 
 
 LOGGER = logging.getLogger("uvicorn.error")
@@ -531,6 +532,7 @@ async def lifespan(application: FastAPI):
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.6.0", lifespan=lifespan)
+app.add_middleware(DashboardRefreshTelemetryMiddleware)
 
 @app.get("/dashboard", include_in_schema=False)
 def paper_dashboard():
