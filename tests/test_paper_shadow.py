@@ -377,6 +377,33 @@ async def test_shadow_analytics_aggregates_all_candidates_and_reports_bounded_re
 
 
 @pytest.mark.asyncio
+async def test_shadow_analytics_returns_zero_scope_when_no_candidates_exist():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        analytics = await repository.get_shadow_trade_analytics(
+            now_ms=NOW + 1,
+            sample_limit=10,
+        )
+        for scope_name in ("all_time", "last_7d"):
+            scope = analytics[scope_name]
+            assert scope["total_candidates"] == 0
+            assert scope["tracking_candidates"] == 0
+            assert scope["fully_resolved_candidates"] == 0
+            assert scope["by_stage"] == []
+            assert scope["horizons"]["1h"]["resolved"] == 0
+            assert scope["horizons"]["1h"]["win_rate_pct"] is None
+        assert analytics["reason_sample"]["sampled_candidates"] == 0
+        assert analytics["reason_sample"]["complete"] is True
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_shadow_tracker_processes_pending_pairs_in_fair_bounded_batches():
     pairs = ["btc_jpy", "eth_jpy", "xrp_jpy", "sol_jpy", "ada_jpy", "dot_jpy"]
     rows = [
