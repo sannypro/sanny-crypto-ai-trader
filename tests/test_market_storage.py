@@ -620,3 +620,19 @@ async def test_postgres_readiness_summary_uses_narrow_single_pass_aggregation():
     assert "gap_stats AS" not in readiness_sql
     assert readiness_sql.count("FROM payload_deduped") == 1
     assert "FROM ordered" in readiness_sql
+
+@pytest.mark.asyncio
+async def test_sqlite_repository_bulk_appends_events_and_returns_inserted_ids():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        first = _event()
+        second = _event(timestamp=1_700_000_000_100)
+        assert await repository.append_events_with_ids([first, second]) == {
+            first.event_id, second.event_id
+        }
+        assert await repository.append_events_with_ids([first, second]) == set()
+        rows = await repository.list_events(limit=10)
+        assert {row.event_id for row in rows} == {first.event_id, second.event_id}
+    finally:
+        await repository.close()

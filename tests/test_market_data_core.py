@@ -18,6 +18,9 @@ class MemoryRepository:
         self.events = {}
         self.active_writes = 0
         self.max_active_writes = 0
+        self.single_append_calls = 0
+        self.batch_append_calls = 0
+        self.batch_id_append_calls = 0
 
     async def _enter_write(self):
         self.active_writes += 1
@@ -28,6 +31,7 @@ class MemoryRepository:
         self.active_writes -= 1
 
     async def append_event(self, event):
+        self.single_append_calls += 1
         await self._enter_write()
         try:
             if event.event_id in self.events:
@@ -38,6 +42,7 @@ class MemoryRepository:
             await self._leave_write()
 
     async def append_events(self, events):
+        self.batch_append_calls += 1
         await self._enter_write()
         try:
             inserted = 0
@@ -46,6 +51,19 @@ class MemoryRepository:
                     self.events[event.event_id] = event
                     inserted += 1
             return inserted
+        finally:
+            await self._leave_write()
+
+    async def append_events_with_ids(self, events):
+        self.batch_id_append_calls += 1
+        await self._enter_write()
+        try:
+            inserted_ids = set()
+            for event in events:
+                if event.event_id not in self.events:
+                    self.events[event.event_id] = event
+                    inserted_ids.add(event.event_id)
+            return inserted_ids
         finally:
             await self._leave_write()
 
@@ -220,6 +238,7 @@ async def test_processor_orders_trades_then_creates_aggregated_candles():
     candles = [item for item in stored if item.event_type == "candle"]
     assert candles
     assert all(item.payload["is_closed"] is True for item in candles)
+    assert repo.batch_id_append_calls == 1
     assert processor.metrics["unclosed_candle_updates_skipped"] > 0
 
 
@@ -273,3 +292,86 @@ def test_market_event_contract_requires_sha256_event_id():
             received_at_ms=1,
             payload={},
         )
+
+def test_quality_gate_can_defer_state_commit_until_persistence_succeeds():
+    gate = DataQualityGate()
+    event = ticker_event(_ticker(timestamp=1_000), received_at_ms=1_000)
+
+    assert gate.check(event, now_ms=1_000, commit=False).status == "accepted"
+    assert gate.check(event, now_ms=1_000, commit=False).status == "accepted"
+    gate.commit(event)
+    assert gate.check(event, now_ms=1_000).status == "duplicate"
+
+
+@pytest.mark.asyncio
+async def test_failed_event_write_does_not_poison_quality_gate_retry():
+    class FailOnceRepository:
+        def __init__(self):
+            self.calls = 0
+
+        async def append_event(self, event):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("temporary database failure")
+            return True
+
+    now_ms = int(time.time() * 1000)
+    event = ticker_event(_ticker(timestamp=now_ms), received_at_ms=now_ms)
+    processor = MarketDataProcessor(FailOnceRepository())
+
+    with pytest.raises(RuntimeError, match="temporary database failure"):
+        await processor.ingest_event(event, now_ms=now_ms)
+
+    assert await processor.ingest_event(event, now_ms=now_ms) == "accepted"
+
+
+@pytest.mark.asyncio
+async def test_failed_candle_batch_write_does_not_poison_quality_gate_retry():
+    from sanny_crypto.exchange.bitbank.models import Candle
+
+    class FailOnceBatchRepository:
+        def __init__(self):
+            self.calls = 0
+
+        async def append_events(self, events):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("temporary batch failure")
+            return len(events)
+
+    now_ms = int(time.time() * 1000)
+    candle = Candle(
+        pair="btc_jpy", interval="1min",
+        open=Decimal("100"), high=Decimal("101"), low=Decimal("99"),
+        close=Decimal("100.5"), volume=Decimal("10"),
+        timestamp=now_ms - 60_000,
+    )
+    processor = MarketDataProcessor(FailOnceBatchRepository())
+
+    with pytest.raises(RuntimeError, match="temporary batch failure"):
+        await processor.ingest_candles([candle], received_at_ms=now_ms)
+
+    retry = await processor.ingest_candles([candle], received_at_ms=now_ms + 1)
+    assert retry.accepted == 1
+
+@pytest.mark.asyncio
+async def test_duplicate_stream_trades_are_not_reinserted_or_replayed_to_aggregator():
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    now_ms = int(time.time() * 1000)
+    transactions = [
+        _trade(501, now_ms - 2_000, "100"),
+        _trade(502, now_ms - 1_000, "101"),
+    ]
+
+    first = await processor.ingest_transactions(
+        "btc_jpy", transactions, source="socketio", received_at_ms=now_ms,
+    )
+    second = await processor.ingest_transactions(
+        "btc_jpy", transactions, source="socketio", received_at_ms=now_ms + 1,
+    )
+
+    assert first.accepted == 2
+    assert second.duplicates == 2
+    assert repo.batch_id_append_calls == 1
+    assert sum(event.event_type == "trade" for event in repo.events.values()) == 2

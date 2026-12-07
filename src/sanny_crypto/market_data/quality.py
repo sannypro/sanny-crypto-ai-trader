@@ -52,6 +52,7 @@ class DataQualityGate:
         event: NormalizedMarketEvent,
         *,
         now_ms: int,
+        commit: bool = True,
     ) -> QualityDecision:
         if event.event_id in self._event_ids:
             return QualityDecision("duplicate", "Event ID has already been observed.")
@@ -79,12 +80,25 @@ class DataQualityGate:
                 last_sequence = self._last_sequence.get(sequence_key)
                 if last_sequence is not None and current_sequence <= last_sequence:
                     return QualityDecision("out_of_order", "Order-book sequence ID did not advance.")
-                self._last_sequence[sequence_key] = current_sequence
 
-            self._last_timestamp[key] = max(event.event_timestamp_ms, last_timestamp or 0)
-
-        self._remember(event.event_id)
+        if commit:
+            self.commit(event)
         return QualityDecision("accepted", "Event passed data-quality checks.")
+
+    def commit(self, event: NormalizedMarketEvent) -> None:
+        """Remember an event only after its persistence operation succeeds."""
+        self._remember(event.event_id)
+        if event.source == "rest_historical":
+            return
+
+        key = (event.exchange, event.pair, event.event_type)
+        last_timestamp = self._last_timestamp.get(key)
+        self._last_timestamp[key] = max(
+            event.event_timestamp_ms, last_timestamp or 0
+        )
+        if event.event_type == "order_book" and event.sequence_id is not None:
+            sequence_key = (event.exchange, event.pair)
+            self._last_sequence[sequence_key] = int(event.sequence_id)
 
     def _remember(self, event_id: str) -> None:
         self._event_ids.add(event_id)
