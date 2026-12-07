@@ -708,7 +708,10 @@ async def test_python_rejection_creates_a_priceable_shadow_candidate():
 async def test_python_rejection_records_one_shadow_sample_per_strategy():
     service, _, _, execution, _ = make_service(python_approved=False)
 
-    async def research_two_rejected_strategies(pair, *, limit, now_ms):
+    async def research_two_rejected_strategies(
+        pair, *, limit, now_ms, fee_bps_per_side=None,
+        fee_source="configured_assumption",
+    ):
         return SimpleNamespace(
             news_guard=SimpleNamespace(state="clear", flags=[]),
             candidates=[
@@ -791,7 +794,10 @@ async def test_execution_block_creates_shadow_candidate_but_no_paper_fill():
 async def test_walkforward_records_same_pair_strategy_that_was_not_selected():
     service, _, _, execution, _ = make_service()
 
-    async def research_two_strategies(pair, *, limit, now_ms):
+    async def research_two_strategies(
+        pair, *, limit, now_ms, fee_bps_per_side=None,
+        fee_source="configured_assumption",
+    ):
         return SimpleNamespace(
             news_guard=SimpleNamespace(state="clear"),
             candidates=[
