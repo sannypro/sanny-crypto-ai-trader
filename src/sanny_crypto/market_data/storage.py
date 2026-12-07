@@ -15,7 +15,7 @@ from sanny_crypto.market_data.models import NormalizedMarketEvent
 
 
 CANDLE_COVERAGE_QUERY_TIMEOUT_MS = 15_000
-LOGGER = logging.getLogger(__name__)
+LOGGER = logging.getLogger("uvicorn.error")
 
 metadata = MetaData()
 market_events = Table(
