@@ -286,6 +286,96 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     assert "transaction_repository_write_window_samples=0" in messages[-1]
 
 
+def test_worker_drains_pending_events_after_shutdown_cancellation():
+    async def scenario():
+        events = [
+            PublicStreamEvent(
+                room_name="transactions_btc_jpy",
+                channel="transactions",
+                pair="btc_jpy",
+                data={"transactions": [{"executed_at": 1_700_000_000_000 + index}]},
+                received_at_ms=1_700_000_000_100 + index,
+            )
+            for index in range(4)
+        ]
+
+        class DrainStream:
+            connected = False
+
+            def __init__(self):
+                self.pending = list(events)
+                self.initial_batch_returned = False
+
+            @property
+            def queue_size(self):
+                return len(self.pending)
+
+            async def subscribe_ticker(self, _pair):
+                return None
+
+            async def subscribe_transactions(self, _pair):
+                return None
+
+            async def connect(self):
+                self.connected = True
+
+            async def get_event_batch(self):
+                if not self.connected:
+                    batch = self.pending[:]
+                    self.pending.clear()
+                    return batch
+                if not self.initial_batch_returned:
+                    self.initial_batch_returned = True
+                    batch = self.pending[:2]
+                    del self.pending[:2]
+                    return batch
+                await asyncio.Event().wait()
+
+            async def disconnect(self):
+                self.connected = False
+
+        class DrainProcessor:
+            metrics = {}
+
+            def __init__(self):
+                self.processed = []
+                self.first_batch_done = asyncio.Event()
+
+            async def ingest_transaction_events(self, batch):
+                self.processed.extend(batch)
+                self.first_batch_done.set()
+                return SimpleNamespace(
+                    accepted=len(batch),
+                    duplicates=0,
+                    stale=0,
+                    future_timestamp=0,
+                    out_of_order=0,
+                )
+
+        stream = DrainStream()
+        processor = DrainProcessor()
+        worker = BitbankStreamIngestor(
+            SimpleNamespace(bitbank_stream_url="https://stream.bitbank.cc"),
+            processor,
+            stream_factory=lambda _url: stream,
+            shutdown_drain_timeout_seconds=2,
+        )
+        task = asyncio.create_task(worker.run(["btc_jpy"]))
+        await asyncio.wait_for(processor.first_batch_done.wait(), timeout=1)
+
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert len(processor.processed) == 4
+        assert worker.events_processed["transactions"] == 4
+        assert worker.shutdown_drained_events == 2
+        assert stream.queue_size == 0
+        assert stream.connected is False
+
+    asyncio.run(scenario())
+
+
 def test_worker_processes_transaction_envelopes_as_one_bounded_batch():
     async def scenario():
         events = [
