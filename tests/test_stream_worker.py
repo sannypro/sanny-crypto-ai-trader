@@ -14,6 +14,20 @@ class FakeStream:
 def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     worker = object.__new__(BitbankStreamIngestor)
     worker.connected = True
+    worker.processor = type("FakeProcessor", (), {"metrics": {
+        "stream_ticker_lock_wait_count": 2,
+        "stream_ticker_lock_wait_total_ms": 40,
+        "stream_ticker_lock_wait_max_ms": 30,
+        "stream_ticker_repository_write_count": 2,
+        "stream_ticker_repository_write_total_ms": 80,
+        "stream_ticker_repository_write_max_ms": 50,
+        "stream_transaction_lock_wait_count": 1,
+        "stream_transaction_lock_wait_total_ms": 15,
+        "stream_transaction_lock_wait_max_ms": 15,
+        "stream_transaction_repository_write_count": 1,
+        "stream_transaction_repository_write_total_ms": 90,
+        "stream_transaction_repository_write_max_ms": 90,
+    }})()
     worker.reconnect_count = 1
     from collections import Counter
     worker.events_received = Counter()
@@ -59,4 +73,10 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     assert "ticker_ingest_ms_max=60" in message
     assert "transaction_ingest_ms_avg=50" in message
     assert "transaction_ingest_ms_max=100" in message
+    assert "ticker_lock_wait_ms_avg=20" in message
+    assert "ticker_lock_wait_ms_max=30" in message
+    assert "ticker_repository_write_ms_avg=40" in message
+    assert "ticker_repository_write_ms_max=50" in message
+    assert "transaction_lock_wait_ms_avg=15" in message
+    assert "transaction_repository_write_ms_avg=90" in message
     assert "ingest_failures=0" in message
