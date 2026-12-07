@@ -523,3 +523,50 @@ Across all three windows the stream stayed connected, reconnects were zero, and 
 5. Evaluate a batch-drain design only after the new measurements show whether many small messages or a few large messages dominate. Any later optimization must preserve transaction FIFO and event-ID deduplication.
 
 **Acceptance criteria:** Ruff, pytest, dashboard build, and secret-history audit pass; Render remains paper-only with live trading disabled; at least three consecutive production windows expose envelope count, underlying trade-record count, queue residence, and service-cost correlation. No queue capacity, fairness, write concurrency, pool, persistence, or trading setting changes in this diagnostic stage. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
+
+## Stage 2.31 — Bitbank producer/consumer backlog diagnostics (implemented, merged, deployed; production acceptance complete)
+
+PR [#163](https://github.com/sannypro/sanny-crypto-ai-trader/pull/163) merged as `2cf616478b2a3cc428e58e63506c378dda066709` and deployed as `dep-dcbc42q9lscs73bkp9og` (Live). CI passed Ruff, 455 pytest tests, dashboard build, and secret-history audit.
+
+Implementation:
+- Count validated raw messages received at the Bitbank Socket.IO message handler separately from queue additions and consumer dequeues.
+- Track per-channel ticker/transaction queue additions, dequeues, ticker coalescing, true drops, queue high-water depth, and oldest pending event age.
+- Drain bounded counters once per stream health window and log `Bitbank stream queue window` alongside existing stream throughput, repository timing, and pool lifecycle windows.
+- Preserve the 1,000-item transaction FIFO bound, latest-value ticker coalescing, transaction-first fairness limit, write semaphore, pool settings, persistence behavior, schema, and paper-only trading.
+
+Replacement instance `srv-dc992o7lk1mc73e6o2og-c94h8` completed startup, connected Bitbank for 43 pairs, returned repeated health HTTP 200 responses, and reported `trading_mode=paper`, `live_trading_enabled=False`.
+
+### Production acceptance (2026-12-07)
+
+Six consecutive health windows:
+
+| UTC snapshot | Transaction raw messages / dequeued | Transaction queue start→end | Queue high-water | Oldest pending age |
+|---|---:|---:|---:|---:|
+| 14:28:40 | 41 / 16 | 25→25* | 25 | 36.1 s |
+| 14:29:44 | 20 / 30 | 25→15 | 25 | 43.4 s |
+| 14:30:45 | 82 / 24 | 15→73 | 73 | 39.2 s |
+| 14:31:46 | 144 / 62 | 73→155 | 158 | 63.2 s |
+| 14:32:47 | 86 / 145 | 155→96 | 158 | 66.0 s |
+| 14:33:47 | 58 / 95 | 96→59 | 96 | 61.0 s |
+
+*The first worker throughput log initialized its queue-start baseline from the current queue depth; use the raw/enqueued/dequeued counters and ending depth for that initial window, not as a measured zero-to-25 transition.
+
+No true ticker/transaction drops and no ingestion failures occurred in the observed windows. Transaction queue depth remained below its configured 1,000-item limit. The queue grew during high-arrival windows (82 raw vs 24 dequeued; 144 vs 62) and drained during lower-arrival windows (145 dequeued vs 86 raw; then 95 vs 58). Oldest pending age remained approximately 36–66 seconds, so backlog was not fully cleared during the observation period.
+
+Ticker traffic remained bounded at 43 distinct pending pairs. Per-window raw ticker volume was high, but coalescing retained the latest snapshot per pair; true ticker drops remained zero. The queue high-water stayed at 43 and oldest pending ticker age stayed below approximately 5.6 seconds.
+
+**Interpretation and limits:** Stage 2.31 confirms a bursty message-level producer/consumer imbalance, not a continuous monotonic queue failure. Raw transaction message counts are not the same as trade-record counts: the current telemetry does not show how many transaction objects are inside each message or whether those objects are accepted, duplicates, stale, future-dated, or rejected. Do not increase concurrency or queue capacity based only on message counts. No behavior or capacity settings were changed.
+
+## Stage 2.32 — Transaction payload and ingest-outcome diagnostics (next)
+
+**Goal:** determine how much actual trade-record work is represented by each raw transaction message and explain the difference between message dequeue counts and repository write samples.
+
+**Scope:**
+1. Record transaction objects per message (zero/nonzero counts, total items, and bounded per-window batch-size summary).
+2. Record per-window ingest outcomes: accepted, duplicate, stale, future timestamp, out-of-order/invalid, and skipped empty messages.
+3. Correlate raw message/enqueue/dequeue counts with transaction items, repository write samples, write duration, and lock wait.
+4. Keep metrics bounded and avoid pair-level/high-cardinality labels. Add deterministic tests for empty, multi-item, duplicate, and invalid message accounting.
+5. Preserve message ordering, queue bounds, fairness, write semaphore, database/pool settings, persistence semantics, and trading safeguards. No concurrency or batch-size changes in this diagnostic stage.
+
+**Acceptance criteria:** Ruff, pytest, dashboard build, and secret-history audit pass; Render remains paper-only with live trading disabled; at least three consecutive production windows show raw messages, trade items, ingest outcomes, repository write samples, queue depth, and oldest pending age. No processing or concurrency tuning is included. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
