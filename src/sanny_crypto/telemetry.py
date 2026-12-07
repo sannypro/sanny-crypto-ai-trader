@@ -54,11 +54,12 @@ class DashboardRefreshTelemetryMiddleware:
 
         async def measured_send(message: Message) -> None:
             nonlocal status_code, response_bytes
+            # Count only messages accepted by the downstream ASGI server.
+            await send(message)
             if message["type"] == "http.response.start":
                 status_code = int(message["status"])
             elif message["type"] == "http.response.body":
                 response_bytes += len(message.get("body", b""))
-            await send(message)
 
         try:
             await self.app(scope, receive, measured_send)
