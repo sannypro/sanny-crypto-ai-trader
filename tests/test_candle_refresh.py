@@ -301,3 +301,53 @@ def test_slow_refresh_interval_protects_one_minute_freshness():
     from sanny_crypto.market_data.candle_refresh import SLOW_REFRESH_INTERVAL_SECONDS
 
     assert SLOW_REFRESH_INTERVAL_SECONDS == 600
+
+
+@pytest.mark.asyncio
+async def test_refresh_overrun_does_not_add_a_full_cadence_delay(monkeypatch):
+    import sanny_crypto.market_data.candle_refresh as module
+
+    stop_event = asyncio.Event()
+    clock = 0.0
+    refresh_calls = 0
+    wait_timeouts = []
+
+    def fake_monotonic():
+        return clock
+
+    async def fake_refresh(client, processor, pairs, **kwargs):
+        nonlocal clock, refresh_calls
+        refresh_calls += 1
+        intervals = tuple(kwargs["intervals"])
+        # Both loops exceed their respective cadence. The next delay must be
+        # zero instead of adding another 30 seconds / 10 minutes after work.
+        clock += 40.0 if intervals == ("1min",) else 700.0
+        if refresh_calls == 2:
+            stop_event.set()
+        return {
+            "requests": 0,
+            "candles_received": 0,
+            "candles_selected": 0,
+            "accepted": 0,
+            "duplicates": 0,
+            "failures": 0,
+        }
+
+    async def fake_wait_for(awaitable, timeout):
+        wait_timeouts.append(timeout)
+        return await awaitable
+
+    monkeypatch.setattr(module, "refresh_recent_candles", fake_refresh)
+    monkeypatch.setattr(module.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(module.asyncio, "wait_for", fake_wait_for)
+
+    await run_candle_refresh_worker(
+        object(),
+        object(),
+        ["btc_jpy"],
+        stop_event=stop_event,
+        interval_seconds=30,
+    )
+
+    assert refresh_calls == 2
+    assert wait_timeouts == [0.0, 0.0]
