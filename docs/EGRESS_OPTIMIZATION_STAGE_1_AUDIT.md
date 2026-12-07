@@ -156,3 +156,46 @@ Regression coverage compares compact-summary readiness with the existing full-fr
 ### Updated performance-measurement caveat
 
 A fresh `pg_stat_statements` inspection still shows the older full-frame window-function query at 15,878 calls / 47,037,424 rows and 669.82 ms mean execution time. These counters accumulated since the last statistics reset and include earlier deployments; they are **not** a post-Stage-2.4 baseline and must not be presented as current-cycle traffic. The new production worker logs prove the compact-summary code path is executing, but a clean before/after egress delta still requires a controlled observation window and a fresh counter snapshot.
+
+
+
+## Stage 2 continuation — verified repository and database evidence (2026-12-07 04:12 UTC)
+
+This section supersedes the earlier Stage 2 progress snapshot above where newer commits provide additional evidence. It does not claim that the post-Stage-2.4 code has reached production.
+
+### Additional Stage 2 implementation on main
+
+The following changes are present on `main`:
+
+- `5876b05` — readiness-only selection checks use the compact PostgreSQL summary and skip full candle-frame reads for pairs that are not ready. Full frames are still loaded for candidates that pass readiness and require actual strategy research.
+- `db89151` — the closed-candle predicate now matches the existing partial-index predicate.
+- `e47ce92` — market-wide readiness uses compact database summaries instead of transferring candle frames solely to calculate readiness.
+- `fac7156` — logs bounded readiness-summary query duration, interval count, row count, and safe failure timing.
+- `9f5becf` — regression coverage for the compact market-wide readiness path.
+
+GitHub Actions for commit `9f5becf`: CI run **#1036** (Ruff + Pytest) succeeded; dashboard Tailwind build **#62** succeeded. The repository's latest documentation-only commits do not change runtime code.
+
+### Read-only production database verification
+
+The crypto project `zseotgdiktzgidbuncjt` is `ACTIVE_HEALTHY` (PostgreSQL 17, Tokyo region). The separate project `arhhzxncyyayputtgucm` was listed for organization context only and was not queried or modified.
+
+At this snapshot:
+- `market_events` total relation size: **611 MB**; estimated live rows: **894,235**.
+- `pg_stat_statements` remains cumulative since its recorded reset on 2026-12-03; it was not reset.
+- The historical wide candle SELECT still shows **15,878 calls / 47,037,424 rows** in cumulative statistics. These are not post-change deltas.
+- Other full candle-history query shapes remain in the cumulative view (including 1,955 calls / 2,121,160 rows and 199 calls / 329,726 rows). Their presence does not prove that the new readiness-only path is still issuing those reads; they may include earlier deployments and actual research reads.
+- A read-only `EXPLAIN` of the current closed 1m readiness lookup selected `ix_market_events_pair_interval_closed_ts_v2` via an Index Scan. This was a planner check, not `EXPLAIN ANALYZE`; no production workload benchmark is claimed.
+- The prior-cycle Supabase organization Usage page breakdown was not available through the connected database tools. Exact billing egress attribution therefore remains unresolved.
+
+### Stage 2 status and next verification
+
+**Stage 2 remains in progress.** The code-level optimizations and regression tests are in `main`, but the post-Stage-2.4 Render deployment has not been independently verified in this continuation. The latest CI success is not a deployment confirmation.
+
+Next:
+1. Verify the Render deployment containing commits `5876b05` through `fac7156` is Live and healthy.
+2. Observe a defined production window and collect the new `Candle readiness summary SQL completed` timings plus `/api/v1/market-data/status` cache metrics.
+3. Compare query-stat deltas over that window without resetting shared `pg_stat_statements` counters; separate readiness-summary queries from full frames legitimately required for strategy research.
+4. Keep the 9,600 / 1,920 / 640 closed-candle thresholds, freshness/continuity checks, strategy/risk logic, paper ledger, and live-trading-disabled setting unchanged.
+5. Do not begin Stage 3 until Stage 2's bounded-query and reduced-unnecessary-read exit criteria are verified.
+
+No schema, data, credentials, scheduler settings, trading settings, or production rows were changed during this continuation.
