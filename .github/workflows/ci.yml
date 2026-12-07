@@ -2,7 +2,7 @@
 name: CI
 on:
   push:
-    branches: [main, "phase/**", "integration/stage-3-1-telemetry"]
+    branches: [main, "phase/**", "integration/stage-3-1-telemetry", "perf/stage-3-*"]
   pull_request:
     branches: [main]
 permissions:
