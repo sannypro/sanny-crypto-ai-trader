@@ -252,7 +252,7 @@ class SQLAlchemyMarketEventRepository:
                           p.now_ms - c.interval_ms * c.required_count * 2
                       AND (
                           source = 'rest_historical'
-                          OR payload->>'is_closed' = 'true'
+                          OR (payload->>'is_closed')::boolean IS TRUE
                       )
                     ORDER BY event_timestamp_ms DESC, received_at_ms DESC, event_id DESC
                     LIMIT c.required_count
