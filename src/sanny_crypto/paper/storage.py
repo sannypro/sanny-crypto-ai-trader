@@ -2003,9 +2003,12 @@ class SQLAlchemyPaperLedgerRepository:
             fill_rows = (await connection.execute(
                 select(
                     paper_fills.c.side,
-                    paper_fills.c.notional_jpy,
-                    paper_fills.c.fee_jpy,
-                ).where(paper_fills.c.account_id == account_id)
+                    func.count().label("fill_count"),
+                    func.sum(paper_fills.c.notional_jpy).label("notional_total"),
+                    func.sum(paper_fills.c.fee_jpy).label("fee_total"),
+                )
+                .where(paper_fills.c.account_id == account_id)
+                .group_by(paper_fills.c.side)
             )).all()
             exit_rows = (await connection.execute(
                 select(
@@ -2049,9 +2052,11 @@ class SQLAlchemyPaperLedgerRepository:
         buy_turnover = Decimal("0")
         sell_turnover = Decimal("0")
         total_fees = Decimal("0")
+        total_fills = 0
         for row in fill_rows:
-            notional = Decimal(row.notional_jpy)
-            total_fees += Decimal(row.fee_jpy)
+            notional = Decimal(row.notional_total or 0)
+            total_fees += Decimal(row.fee_total or 0)
+            total_fills += int(row.fill_count)
             if row.side == "buy":
                 buy_turnover += notional
             elif row.side == "sell":
@@ -2163,7 +2168,7 @@ class SQLAlchemyPaperLedgerRepository:
             "total_orders": sum(order_counts.values()),
             "buy_orders": order_counts.get("buy", 0),
             "sell_orders": order_counts.get("sell", 0),
-            "total_fills": len(fill_rows),
+            "total_fills": total_fills,
             "total_fees_jpy": total_fees,
             "buy_turnover_jpy": buy_turnover,
             "sell_turnover_jpy": sell_turnover,
