@@ -130,7 +130,7 @@ class BacktestService:
             now_monotonic = time.monotonic()
             if cached is not None and cached[0] > now_monotonic:
                 self._frame_cache.move_to_end(cache_key)
-                return {name: list(rows) for name, rows in cached[1].items()}
+                return {name: [row.model_copy(deep=True) for row in rows] for name, rows in cached[1].items()}
             if cached is not None:
                 self._frame_cache.pop(cache_key, None)
 
@@ -149,7 +149,7 @@ class BacktestService:
             self._frame_cache.move_to_end(cache_key)
             while len(self._frame_cache) > 32:
                 self._frame_cache.popitem(last=False)
-            return {name: list(rows) for name, rows in frames.items()}
+            return {name: [row.model_copy(deep=True) for row in rows] for name, rows in frames.items()}
 
     async def _load_frames_uncached(
         self,
