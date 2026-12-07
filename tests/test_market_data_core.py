@@ -222,7 +222,9 @@ async def test_processor_serializes_stream_and_bulk_candle_database_writes():
 async def test_processor_orders_trades_then_creates_aggregated_candles():
     repo = MemoryRepository()
     processor = MarketDataProcessor(repo)
-    base = int(time.time() * 1000)
+    # Fixed 15-minute boundary keeps this test independent of wall-clock phase.
+    # The trades straddle 1min, 5min and 15min buckets deterministically.
+    base = 1_800_000_000_000
     summary = await processor.ingest_transactions(
         "btc_jpy",
         [
