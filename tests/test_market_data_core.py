@@ -427,3 +427,50 @@ def test_recent_historical_candle_cache_evicts_oldest_ids_at_capacity():
     assert events[0].event_id not in processor._recent_historical_candle_ids
     assert events[1].event_id in processor._recent_historical_candle_ids
     assert events[2].event_id in processor._recent_historical_candle_ids
+
+
+@pytest.mark.asyncio
+async def test_candle_ingest_reports_write_lock_wait_and_repository_time():
+    from sanny_crypto.exchange.bitbank.models import Candle
+
+    ticker_started = asyncio.Event()
+    release_ticker = asyncio.Event()
+
+    class TimedRepository(MemoryRepository):
+        async def append_event(self, event):
+            ticker_started.set()
+            await release_ticker.wait()
+            return True
+
+        async def append_events(self, events):
+            await asyncio.sleep(0.02)
+            return len(events)
+
+    now_ms = int(time.time() * 1000)
+    processor = MarketDataProcessor(TimedRepository())
+    ticker_task = asyncio.create_task(
+        processor.ingest_ticker(_ticker(timestamp=now_ms), received_at_ms=now_ms)
+    )
+    await asyncio.wait_for(ticker_started.wait(), timeout=1)
+    candle = Candle(
+        pair="btc_jpy",
+        interval="1min",
+        open=Decimal("100"),
+        high=Decimal("101"),
+        low=Decimal("99"),
+        close=Decimal("100.5"),
+        volume=Decimal("10"),
+        timestamp=now_ms - 60_000,
+    )
+    candle_task = asyncio.create_task(
+        processor.ingest_candles([candle], received_at_ms=now_ms)
+    )
+    await asyncio.sleep(0.02)
+    release_ticker.set()
+    await ticker_task
+    summary = await candle_task
+
+    assert summary.write_lock_wait_ms >= 10
+    assert summary.repository_write_ms >= 15
+    assert "write_lock_wait_ms" not in summary.model_dump()
+    assert "repository_write_ms" not in summary.model_dump()
