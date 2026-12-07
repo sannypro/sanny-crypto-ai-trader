@@ -1494,6 +1494,21 @@ class SQLAlchemyPaperLedgerRepository:
             "next_cursor": next_cursor,
         }
 
+    async def get_auto_entry_decision_detail(self, audit_id: str) -> dict | None:
+        """Return the complete private evidence for one decision audit."""
+        if (
+            len(audit_id) != 32
+            or any(char not in "0123456789abcdef" for char in audit_id)
+        ):
+            raise ValueError("Decision audit ID must be a 32-character lowercase hex ID.")
+        async with self.engine.connect() as connection:
+            row = (await connection.execute(
+                select(paper_entry_decision_audits).where(
+                    paper_entry_decision_audits.c.audit_id == audit_id
+                ).limit(1)
+            )).mappings().first()
+        return dict(row) if row is not None else None
+
     async def list_recent_auto_entry_decisions(self, *, limit: int = 50) -> list[dict]:
         """Read the newest private paper-entry decision audits."""
         if not 1 <= limit <= 500:
