@@ -675,7 +675,7 @@ This source-level inventory does not establish actual production request counts,
 
 ## Stage 3.1 — Privacy-safe dashboard refresh telemetry (implemented; isolated integration validation complete; production verification pending approval)
 
-The isolated integration branch adds ASGI middleware for only five dashboard refresh endpoints: `/paper/activity`, `/paper/performance`, `/paper/portfolio`, `/paper/scheduler`, and `/paper/shadow-trades`. Each completed request logs a fixed endpoint label, HTTP status, elapsed milliseconds, and actual ASGI response-body bytes.
+The isolated integration branch adds ASGI middleware for only five dashboard refresh endpoints: `/paper/activity`, `/paper/performance`, `/paper/portfolio`, `/paper/scheduler`, and `/paper/shadow-trades`. Each matched request logs a fixed endpoint label, HTTP status, elapsed milliseconds, and the sum of response-body chunks successfully passed through this middleware. If an unhandled exception escapes before `http.response.start`, the middleware logs fallback status 500 and zero bytes; the framework's outer error middleware may generate its error response outside this byte counter. Therefore this is middleware-observed body bytes, not a complete wire-byte measurement.
 
 The middleware excludes query strings, headers, cookies, credentials, client IPs, response bodies, authentication endpoints, and unrelated API traffic. It adds no database queries, schema changes, external services, or persistent telemetry storage. It does not measure compressed wire bytes or Supabase egress.
 
