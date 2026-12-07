@@ -62,9 +62,13 @@ class FakeCandleClient:
 class FakeCandleProcessor:
     def __init__(self):
         self.calls: list[tuple[str, list[Candle]]] = []
+        self.priorities: list[bool] = []
 
-    async def ingest_candles(self, candles, *, source="rest_historical"):
+    async def ingest_candles(
+        self, candles, *, source="rest_historical", priority=False
+    ):
         self.calls.append((source, candles))
+        self.priorities.append(priority)
         return IngestSummary(accepted=len(candles))
 
 
@@ -103,6 +107,7 @@ async def test_refresh_ingests_only_recent_fully_closed_candles():
     assert result["persist_ms_avg"] >= 0
     assert all(source == "rest_historical" for source, _ in processor.calls)
     assert all(len(candles) == 1 for _, candles in processor.calls)
+    assert processor.priorities == [True, False, False]
 
 
 
