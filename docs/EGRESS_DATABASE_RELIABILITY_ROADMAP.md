@@ -650,3 +650,17 @@ A cumulative `pg_stat_statements` snapshot for the readiness query showed 557 ca
 
 **Next:** Stage 2.39 should prototype a semantics-preserving readiness-query optimization off the production path. Focus on reducing repeated JSON parsing and/or the extra timeout-setup round trip only if the current 15-second timeout guarantee can be retained. First prove payload timestamp consistency and exact result equivalence against representative persisted data; benchmark the candidate with bounded test data and compare query plans. Do not add another index, change production SQL, weaken statement timeouts, or change pool/concurrency settings without evidence. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
 
+
+
+
+## Stage 3.1 — Privacy-safe dashboard refresh telemetry (implementation; pending CI/production verification)
+
+Added ASGI middleware for the five dashboard refresh endpoints only: `/paper/activity`, `/paper/performance`, `/paper/portfolio`, `/paper/scheduler`, and `/paper/shadow-trades`. Each completed request emits one structured log record containing the fixed endpoint label, HTTP status, elapsed milliseconds, and actual response-body byte count.
+
+The middleware deliberately does not log query strings, request/response headers, cookies, credentials, client IPs, response bodies, authentication endpoints, or unrelated API traffic. It adds no database queries, schema changes, external service calls, or persistent telemetry storage. Existing response payloads and authentication/RLS behavior are unchanged. The response-byte counter measures the ASGI body bytes emitted by the application; it is not a measurement of compressed wire bytes or Supabase egress.
+
+Tests cover successful responses, error status capture, exact emitted body-byte counting, and exclusion of auth/unrelated endpoints.
+
+**Verification boundary:** CI must pass before considering this implementation validated. Production measurement requires a Render deployment and representative dashboard use; no deployment has been triggered here. If Render log retention/access remains insufficient, use the same privacy constraints to export bounded aggregates rather than logging user-level data.
+
+**Next:** verify CI and inspect real Render log availability after an explicitly approved deployment. Then quantify per-endpoint request counts, status distribution, duration, and response bytes over a bounded observation window. Database-read timing and Supabase egress attribution remain separate evidence gaps; do not infer them from this HTTP telemetry.
