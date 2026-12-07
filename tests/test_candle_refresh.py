@@ -101,8 +101,10 @@ async def test_refresh_ingests_only_recent_fully_closed_candles():
     assert result["ingest_ms_max"] >= 0
     assert result["lock_wait_ms_avg"] >= 0
     assert result["persist_ms_avg"] >= 0
+    assert len(processor.calls) == 1
     assert all(source == "rest_historical" for source, _ in processor.calls)
-    assert all(len(candles) == 1 for _, candles in processor.calls)
+    assert [len(candles) for _, candles in processor.calls] == [3]
+    assert result["ingest_batches"] == 1
 
 
 
@@ -200,7 +202,8 @@ async def test_refresh_continues_after_a_pair_timeframe_provider_error():
 
     assert result["requests"] == 6
     assert result["failures"] == 1
-    assert len(processor.calls) == 5
+    assert len(processor.calls) == 1
+    assert len(processor.calls[0][1]) == 5
 
 
 @pytest.mark.asyncio
@@ -240,6 +243,8 @@ async def test_refresh_can_fetch_only_selected_intervals():
     assert result["requests"] == 2
     assert [interval for _, interval in client.calls] == ["1min", "1min"]
     assert result["failures"] == 0
+    assert len(processor.calls) == 1
+    assert len(processor.calls[0][1]) == 2
 
 
 @pytest.mark.asyncio
@@ -372,3 +377,25 @@ async def test_refresh_overrun_does_not_add_a_full_cadence_delay(monkeypatch):
 
     assert refresh_calls == 2
     assert wait_timeouts == [0.0, 0.0]
+
+
+@pytest.mark.asyncio
+async def test_refresh_batches_four_pairs_into_one_ingest_call():
+    now_ms = 1_800_000_000_000
+    client = FakeCandleClient(now_ms)
+    processor = FakeCandleProcessor()
+
+    result = await refresh_recent_candles(
+        client,
+        processor,
+        ["btc_jpy", "eth_jpy", "xrp_jpy", "ada_jpy", "sol_jpy"],
+        intervals=("1min",),
+        pair_concurrency=2,
+        request_spacing_seconds=0,
+        now_ms=now_ms,
+    )
+
+    assert result["requests"] == 5
+    assert result["ingest_batches"] == 2
+    assert [len(candles) for _, candles in processor.calls] == [4, 1]
+    assert result["accepted"] == 5

@@ -22,6 +22,7 @@ SLOW_REFRESH_INTERVALS: tuple[CandleInterval, ...] = ("5min", "15min")
 # REST batch is slower, so run it every ten minutes instead of blocking the
 # next 1m refresh after every five-minute boundary.
 SLOW_REFRESH_INTERVAL_SECONDS = 600
+CANDLE_INGEST_BATCH_PAIR_SIZE = 4
 
 
 class CandleClient(Protocol):
@@ -79,12 +80,13 @@ async def refresh_recent_candles(
     cycle_started = time.monotonic()
     completed_pairs = 0
     progress_interval = max(1, min(10, len(normalized_pairs)))
+    next_progress = progress_interval
     LOGGER.info(
         "Recent candle refresh started: pairs=%d intervals=%d requests_planned=%d "
-        "lookback_seconds=%d pair_concurrency=%d",
+        "lookback_seconds=%d pair_concurrency=%d ingest_batch_pairs=%d",
         len(normalized_pairs), len(selected_intervals),
         len(normalized_pairs) * len(selected_intervals),
-        lookback_seconds, pair_concurrency,
+        lookback_seconds, pair_concurrency, CANDLE_INGEST_BATCH_PAIR_SIZE,
     )
 
     totals = {
@@ -94,14 +96,16 @@ async def refresh_recent_candles(
         "accepted": 0,
         "duplicates": 0,
         "failures": 0,
+        "ingest_batches": 0,
+        "ingest_failures": 0,
     }
     request_durations_ms: list[float] = []
     ingest_durations_ms: list[float] = []
     lock_wait_durations_ms: list[float] = []
     persist_durations_ms: list[float] = []
 
-    async def refresh_pair(pair: str) -> None:
-        nonlocal completed_pairs
+    async def fetch_pair(pair: str) -> list[Candle]:
+        recent_closed: list[Candle] = []
         for interval in selected_intervals:
             totals["requests"] += 1
             try:
@@ -119,31 +123,14 @@ async def refresh_recent_candles(
                     )
                 totals["candles_received"] += len(candles)
                 duration_ms = INTERVAL_MS[interval]
-                recent_closed = [
+                selected = [
                     candle
                     for candle in candles
                     if candle.timestamp >= cutoff_ms
                     and candle.timestamp + duration_ms <= current_ms
                 ]
-                totals["candles_selected"] += len(recent_closed)
-                if recent_closed:
-                    ingest_started = time.monotonic()
-                    try:
-                        result = await processor.ingest_candles(
-                            recent_closed, source="rest_historical"
-                        )
-                    finally:
-                        ingest_durations_ms.append(
-                            (time.monotonic() - ingest_started) * 1000
-                        )
-                    lock_wait_durations_ms.append(
-                        float(getattr(result, "write_lock_wait_ms", 0))
-                    )
-                    persist_durations_ms.append(
-                        float(getattr(result, "repository_write_ms", 0))
-                    )
-                    totals["accepted"] += int(result.accepted)
-                    totals["duplicates"] += int(result.duplicates)
+                totals["candles_selected"] += len(selected)
+                recent_closed.extend(selected)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -163,24 +150,79 @@ async def refresh_recent_candles(
                 )
             if request_spacing_seconds:
                 await asyncio.sleep(request_spacing_seconds)
-        completed_pairs += 1
-        if completed_pairs % progress_interval == 0 or completed_pairs == len(normalized_pairs):
-            LOGGER.info(
-                "Recent candle refresh progress: pairs_completed=%d pairs_total=%d "
-                "requests=%d failures=%d elapsed_seconds=%.1f",
-                completed_pairs, len(normalized_pairs), totals["requests"],
-                totals["failures"], time.monotonic() - cycle_started,
-            )
+        return recent_closed
 
     pair_semaphore = asyncio.Semaphore(pair_concurrency)
 
-    async def bounded_refresh(pair: str) -> None:
+    async def bounded_fetch(pair: str) -> list[Candle]:
         async with pair_semaphore:
-            await refresh_pair(pair)
+            return await fetch_pair(pair)
 
-    # The public client applies one shared request-start limiter across these
-    # tasks, so bounded parallelism does not create REST request bursts.
-    await asyncio.gather(*(bounded_refresh(pair) for pair in normalized_pairs))
+    # Fetch a bounded group of pairs, then persist one combined candle batch.
+    # This cuts single-writer lock acquisitions and database transactions while
+    # keeping memory bounded and preserving per-pair/timeframe fetch failures.
+    for batch_start in range(0, len(normalized_pairs), CANDLE_INGEST_BATCH_PAIR_SIZE):
+        pair_batch = normalized_pairs[
+            batch_start : batch_start + CANDLE_INGEST_BATCH_PAIR_SIZE
+        ]
+        pair_candles = await asyncio.gather(
+            *(bounded_fetch(pair) for pair in pair_batch)
+        )
+        batch_candles = [
+            candle for candles in pair_candles for candle in candles
+        ]
+        if batch_candles:
+            totals["ingest_batches"] += 1
+            ingest_started = time.monotonic()
+            try:
+                result = await processor.ingest_candles(
+                    batch_candles, source="rest_historical"
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                ingest_durations_ms.append(
+                    (time.monotonic() - ingest_started) * 1000
+                )
+                failed_pairs = sum(bool(candles) for candles in pair_candles)
+                totals["ingest_failures"] += failed_pairs
+                totals["failures"] += failed_pairs
+                message = " ".join(str(exc).split())[:240]
+                LOGGER.warning(
+                    "Recent candle batch ingest failed: pairs=%s candles=%d "
+                    "error_type=%s detail=%s",
+                    ",".join(pair_batch),
+                    len(batch_candles),
+                    type(exc).__name__,
+                    message,
+                )
+            else:
+                ingest_durations_ms.append(
+                    (time.monotonic() - ingest_started) * 1000
+                )
+                lock_wait_durations_ms.append(
+                    float(getattr(result, "write_lock_wait_ms", 0))
+                )
+                persist_durations_ms.append(
+                    float(getattr(result, "repository_write_ms", 0))
+                )
+                totals["accepted"] += int(result.accepted)
+                totals["duplicates"] += int(result.duplicates)
+
+        completed_pairs += len(pair_batch)
+        if completed_pairs >= next_progress or completed_pairs == len(normalized_pairs):
+            LOGGER.info(
+                "Recent candle refresh progress: pairs_completed=%d pairs_total=%d "
+                "requests=%d ingest_batches=%d failures=%d elapsed_seconds=%.1f",
+                completed_pairs,
+                len(normalized_pairs),
+                totals["requests"],
+                totals["ingest_batches"],
+                totals["failures"],
+                time.monotonic() - cycle_started,
+            )
+            next_progress = completed_pairs + progress_interval
+
     for metric_name, durations in (
         ("request", request_durations_ms),
         ("ingest", ingest_durations_ms),
@@ -244,7 +286,8 @@ async def run_candle_refresh_worker(
                 )
                 LOGGER.info(
                     "Recent candle refresh phase: intervals=%s requests=%d received=%d "
-                    "selected=%d accepted=%d duplicates=%d failures=%d duration_seconds=%.1f "
+                    "selected=%d accepted=%d duplicates=%d failures=%d "
+                    "ingest_batches=%d ingest_failures=%d duration_seconds=%.1f "
                     "request_ms_avg=%d request_ms_p95=%d request_ms_max=%d "
                     "ingest_ms_avg=%d ingest_ms_p95=%d ingest_ms_max=%d "
                     "lock_wait_ms_avg=%d lock_wait_ms_p95=%d lock_wait_ms_max=%d "
@@ -256,6 +299,8 @@ async def run_candle_refresh_worker(
                     result["accepted"],
                     result["duplicates"],
                     result["failures"],
+                    result.get("ingest_batches", 0),
+                    result.get("ingest_failures", 0),
                     time.monotonic() - phase_started,
                     result.get("request_ms_avg", 0),
                     result.get("request_ms_p95", 0),
