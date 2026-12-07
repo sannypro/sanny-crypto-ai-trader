@@ -650,6 +650,7 @@ async def test_auto_entry_researches_all_eligible_jpy_pairs_before_walk_forward_
     assert market.depth_calls == len(pairs)
     assert calls.count("gemini") == len(pairs)
     assert calls.count("python") == len(pairs)
+    assert service.strategy_research_service.news_repository.calls == [200]
     assert calls[-2:] == ["walkforward", "execution"]
 
 
