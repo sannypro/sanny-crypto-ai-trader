@@ -94,11 +94,16 @@ class StrategyResearchService:
             return None
         return candle
 
-    async def research(self, pair: str, *, limit: int = 200,
-                       fee_bps_per_side=None, fee_source: str = "configured_assumption",
-                       now_ms: int | None = None,
-                       preloaded_frames: dict[str, list[AnalysisCandle]] | None = None
-                       ) -> StrategyResearchResponse:
+    async def research(
+        self,
+        pair: str,
+        *,
+        limit: int = 200,
+        fee_bps_per_side=None,
+        fee_source: str = "configured_assumption",
+        now_ms: int | None = None,
+        preloaded_frames: dict[str, list[AnalysisCandle]] | None = None,
+    ) -> StrategyResearchResponse:
         if not 60 <= limit <= 1000:
             raise ValueError("Strategy research lookback must be between 60 and 1000 candles.")
         now = now_ms if now_ms is not None else int(time.time() * 1000)
@@ -118,7 +123,6 @@ class StrategyResearchService:
                 for interval in ("1min", "5min", "15min")
             }
         else:
-            frames: dict[str, list[AnalysisCandle]] = {}
             candle_reader = getattr(self.market_repository, "list_candle_events", None)
             if callable(candle_reader):
                 # Query each timeframe independently. A single LIMIT over the mixed
