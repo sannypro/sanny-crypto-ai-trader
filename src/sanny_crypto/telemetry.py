@@ -2,6 +2,7 @@
 
 import logging
 import time
+
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 LOGGER = logging.getLogger("uvicorn.error")
@@ -23,8 +24,9 @@ class DashboardRefreshTelemetryMiddleware:
     client addresses, response bodies and all non-dashboard API traffic.
     """
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, *, api_prefix: str = "/api/v1") -> None:
         self.app = app
+        self.api_prefix = api_prefix.rstrip("/")
 
     async def __call__(
         self, scope: Scope, receive: Receive, send: Send
@@ -38,11 +40,11 @@ class DashboardRefreshTelemetryMiddleware:
             (
                 candidate
                 for candidate in DASHBOARD_REFRESH_ENDPOINTS
-                if path.endswith(candidate)
+                if path == f"{self.api_prefix}{candidate}"
             ),
             None,
         )
-        if endpoint is None or not path.startswith("/api/"):
+        if endpoint is None:
             await self.app(scope, receive, send)
             return
 
