@@ -11,6 +11,8 @@ def test_market_data_status_and_event_list_routes():
         assert status.status_code == 200
         assert status.json()["exchange"] == "bitbank"
         assert status.json()["stream_enabled"] is False
+        assert status.json()["history_cache"]["ttl_seconds"] == 8
+        assert status.json()["history_cache"]["max_entries"] == 32
 
         events = client.get("/api/v1/market-data/events?limit=10&pair=not_a_real_pair")
         assert events.status_code == 200

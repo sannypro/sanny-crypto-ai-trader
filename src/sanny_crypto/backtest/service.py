@@ -43,6 +43,24 @@ class BacktestService:
         self._frame_cache: OrderedDict[tuple, tuple[float, dict[str, tuple[AnalysisCandle, ...]]]] = OrderedDict()
         self._frame_cache_guard = asyncio.Lock()
         self._frame_cache_locks: dict[tuple, asyncio.Lock] = {}
+        self._frame_cache_hits = 0
+        self._frame_cache_misses = 0
+        self._frame_cache_coalesced_waiters = 0
+        self._frame_cache_bypasses = 0
+
+    def cache_metrics(self) -> dict[str, int | float]:
+        """Return process-local counters for the short-lived candle history cache."""
+        total = self._frame_cache_hits + self._frame_cache_misses
+        return {
+            "hits": self._frame_cache_hits,
+            "misses": self._frame_cache_misses,
+            "coalesced_waiters": self._frame_cache_coalesced_waiters,
+            "bypasses": self._frame_cache_bypasses,
+            "entries": len(self._frame_cache),
+            "max_entries": 32,
+            "ttl_seconds": 8,
+            "hit_rate_pct": round(self._frame_cache_hits * 100 / total, 1) if total else 0.0,
+        }
 
     @staticmethod
     def _closed_candle(event: NormalizedMarketEvent, *, now_ms: int) -> AnalysisCandle | None:
@@ -96,6 +114,7 @@ class BacktestService:
         # and the minute bucket prevents a cached pre-close frame crossing a candle
         # boundary. This cache is process-local and never persists trading decisions.
         if now_ms is not None or log_progress:
+            self._frame_cache_bypasses += 1
             return await self._load_frames_uncached(
                 pair,
                 limit=limit,
@@ -123,6 +142,8 @@ class BacktestService:
                     if old_key != cache_identity and not old_lock.locked():
                         self._frame_cache_locks.pop(old_key, None)
 
+        if lock.locked():
+            self._frame_cache_coalesced_waiters += 1
         async with lock:
             # Recompute the minute bucket after acquiring the per-request lock.
             # A waiter may have crossed a candle boundary while another read was
@@ -131,11 +152,13 @@ class BacktestService:
             cached = self._frame_cache.get(cache_key)
             now_monotonic = time.monotonic()
             if cached is not None and cached[0] > now_monotonic:
+                self._frame_cache_hits += 1
                 self._frame_cache.move_to_end(cache_key)
                 return {name: [row.model_copy(deep=True) for row in rows] for name, rows in cached[1].items()}
             if cached is not None:
                 self._frame_cache.pop(cache_key, None)
 
+            self._frame_cache_misses += 1
             frames = await self._load_frames_uncached(
                 pair,
                 limit=limit,

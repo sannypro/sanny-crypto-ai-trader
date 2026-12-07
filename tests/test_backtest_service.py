@@ -260,6 +260,11 @@ async def test_backtest_service_reuses_runtime_frames_without_sharing_mutable_mo
     second = await service.load_frames("BTC_JPY", limit=60)
 
     assert repository.requested_limits == [("1min", 60), ("5min", 60), ("15min", 60)]
+    metrics = service.cache_metrics()
+    assert metrics["hits"] == 1
+    assert metrics["misses"] == 1
+    assert metrics["coalesced_waiters"] == 0
+    assert metrics["entries"] == 1
     assert second["1min"][0].close == Decimal("101")
     assert first["1min"][0].close == Decimal("999")
 
@@ -281,6 +286,7 @@ async def test_backtest_service_runtime_cache_expires_at_minute_boundary(monkeyp
         ("1min", 60), ("5min", 60), ("15min", 60),
         ("1min", 60), ("5min", 60), ("15min", 60),
     ]
+    assert service.cache_metrics()["misses"] == 2
 
 
 @pytest.mark.asyncio
@@ -301,6 +307,9 @@ async def test_backtest_service_explicit_clock_bypasses_runtime_cache(monkeypatc
         ("1min", 60), ("5min", 60), ("15min", 60),
         ("1min", 60), ("5min", 60), ("15min", 60),
     ]
+    metrics = service.cache_metrics()
+    assert metrics["bypasses"] == 2
+    assert metrics["misses"] == 1
 
 
 @pytest.mark.asyncio
@@ -324,3 +333,7 @@ async def test_backtest_service_coalesces_concurrent_identical_history_reads(mon
     assert repository.requested_limits == [
         ("1min", 60), ("5min", 60), ("15min", 60)
     ]
+    metrics = service.cache_metrics()
+    assert metrics["misses"] == 1
+    assert metrics["hits"] == 3
+    assert metrics["coalesced_waiters"] == 3

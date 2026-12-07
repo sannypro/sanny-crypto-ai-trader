@@ -175,6 +175,12 @@ async def list_normalized_events(
 async def market_data_status(request: Request):
     processor: MarketDataProcessor = request.app.state.market_data_processor
     stream_worker = getattr(request.app.state, "bitbank_stream_worker", None)
+    backtest_service = getattr(request.app.state, "backtest_service", None)
+    history_cache = (
+        backtest_service.cache_metrics()
+        if backtest_service is not None and hasattr(backtest_service, "cache_metrics")
+        else None
+    )
     settings = request.app.state.settings
     return {
         "status": "ok",
@@ -184,6 +190,7 @@ async def market_data_status(request: Request):
         "stream_connected": bool(stream_worker and stream_worker.connected),
         "stream_reconnect_count": stream_worker.reconnect_count if stream_worker else 0,
         "quality_metrics": processor.quality_status(),
+        "history_cache": history_cache,
     }
 
 
