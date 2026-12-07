@@ -185,7 +185,10 @@ class BitbankStreamIngestor:
         last_processed = getattr(self, "_last_health_processed", Counter())
         throughput_fields: list[str] = []
         for channel in ("ticker", "transactions"):
-            arrived = self.events_received[channel]
+            arrived = sum(
+                count for key, count in self.events_received.items()
+                if key.startswith(f\"{channel}:\")
+            )
             processed = self.events_processed[channel]
             arrival_delta = arrived - last_received[channel]
             processed_delta = processed - last_processed[channel]
