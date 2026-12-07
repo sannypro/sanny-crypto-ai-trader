@@ -1,5 +1,7 @@
 import logging
 
+import pytest
+
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
@@ -240,3 +242,66 @@ def test_dashboard_refresh_telemetry_logs_500_when_app_raises_before_response_st
     )
     assert "status=500" in record.message
     assert "response_bytes=0" in record.message
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/paper/activity",
+        "/api/v1/paper/performance",
+        "/api/v1/paper/portfolio",
+        "/api/v1/paper/scheduler",
+        "/api/v1/paper/shadow-trades",
+    ],
+)
+def test_dashboard_refresh_telemetry_covers_every_configured_refresh_endpoint(path, caplog):
+    import asyncio
+
+    async def app(scope, receive, send):
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 204,
+                "headers": [],
+            }
+        )
+        await send(
+            {
+                "type": "http.response.body",
+                "body": b"",
+                "more_body": False,
+            }
+        )
+
+    async def run_request():
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            return None
+
+        middleware = DashboardRefreshTelemetryMiddleware(app)
+        await middleware(
+            {
+                "type": "http",
+                "method": "GET",
+                "path": path,
+                "headers": [],
+                "query_string": b"",
+                "server": ("test", 80),
+                "client": ("127.0.0.1", 1234),
+                "scheme": "http",
+                "http_version": "1.1",
+            },
+            receive,
+            send,
+        )
+
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        asyncio.run(run_request())
+
+    endpoint = path.removeprefix("/api/v1")
+    assert any(
+        f"endpoint={endpoint}" in record.message and "status=204" in record.message
+        for record in caplog.records
+    )
