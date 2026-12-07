@@ -673,13 +673,13 @@ A static source review of `src/sanny_crypto/static/paper_dashboard.html` and its
 
 This source-level inventory does not establish actual production request counts, response bytes, cache hit rates, or Supabase egress contribution. A read-only Render log inspection found no existing per-request endpoint telemetry, so the runtime baseline cannot yet be quantified.
 
-## Stage 3.1 — Privacy-safe dashboard refresh telemetry (implementation; validation pending)
+## Stage 3.1 — Privacy-safe dashboard refresh telemetry (implemented; isolated CI validation passed; production verification pending)
 
 The isolated integration branch adds ASGI middleware for only five dashboard refresh endpoints: `/paper/activity`, `/paper/performance`, `/paper/portfolio`, `/paper/scheduler`, and `/paper/shadow-trades`. Each completed request logs a fixed endpoint label, HTTP status, elapsed milliseconds, and actual ASGI response-body bytes.
 
 The middleware excludes query strings, headers, cookies, credentials, client IPs, response bodies, authentication endpoints, and unrelated API traffic. It adds no database queries, schema changes, external services, or persistent telemetry storage. It does not measure compressed wire bytes or Supabase egress.
 
-Tests cover successful responses, error status, emitted body-byte counting, and exclusion of auth/unrelated endpoints. CI and production verification are still pending for the integrated branch. Production measurement requires a separately approved Render deployment and bounded observation window.
+Tests cover successful responses, error status, emitted body-byte counting, and exclusion of auth/unrelated endpoints. Isolated validation PR [#205](https://github.com/sannypro/sanny-crypto-ai-trader/pull/205) passed all four checks: Ruff/pytest CI, dashboard build, GitGuardian, and reachable Git-history scan. Production measurement still requires a separately approved Render deployment and bounded observation window.
 
 **Next:** validate Stage 3.1 against the current `main` tree, then obtain explicit approval before deployment. After deployment, measure per-endpoint request counts, status distribution, duration, and response bytes over a bounded observation window. Database-read timing and Supabase egress attribution remain separate evidence gaps; do not infer them from HTTP telemetry.
 
