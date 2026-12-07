@@ -185,6 +185,15 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     assert "pool_checkout_samples=0" in pool_timing
     assert "pool_connection_age_samples=0" in pool_timing
 
+    read_timing = next(
+        record.message for record in caplog.records
+        if "Bitbank database read window:" in record.message
+    )
+    assert "list_events_samples=0" in read_timing
+    assert "list_events_rows=0" in read_timing
+    assert "list_events_errors=0" in read_timing
+    assert "list_events_timeouts=0" in read_timing
+
     queue_timing = next(
         record.message for record in caplog.records
         if "Bitbank stream queue window:" in record.message

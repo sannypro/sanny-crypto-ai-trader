@@ -320,6 +320,34 @@ class BitbankStreamIngestor:
         ))
         logger.info("Bitbank database pool window: %s", " ".join(pool_fields))
 
+        read_methods = (
+            "count_candle_events_by_utc_day",
+            "count_candle_events_for_range",
+            "get_candle_readiness_summary",
+            "list_events",
+            "list_candle_events",
+            "get_persisted_candle_timestamps",
+        )
+        read_fields: list[str] = []
+        for method in read_methods:
+            prefix = f"repository_read_{method}"
+            samples = int(window_metrics.get(f"{prefix}_count", 0))
+            total_ms = int(window_metrics.get(f"{prefix}_total_ms", 0))
+            max_ms = int(window_metrics.get(f"{prefix}_max_ms", 0))
+            average_ms = total_ms // samples if samples else 0
+            rows = int(window_metrics.get(f"{prefix}_rows_total", 0))
+            errors = int(window_metrics.get(f"{prefix}_errors", 0))
+            timeouts = int(window_metrics.get(f"{prefix}_timeouts", 0))
+            read_fields.extend((
+                f"{method}_samples={samples}",
+                f"{method}_ms_avg={average_ms}",
+                f"{method}_ms_max={max_ms}",
+                f"{method}_rows={rows}",
+                f"{method}_errors={errors}",
+                f"{method}_timeouts={timeouts}",
+            ))
+        logger.info("Bitbank database read window: %s", " ".join(read_fields))
+
         drain_queue_metrics = getattr(stream, "drain_queue_metrics_window", None)
         queue_metrics = (
             drain_queue_metrics() if callable(drain_queue_metrics) else {}

@@ -56,6 +56,88 @@ async def test_sqlite_repository_persists_and_deduplicates_events():
 
 
 @pytest.mark.asyncio
+async def test_sqlite_repository_tracks_read_path_rows_and_drains_metrics():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        ticker = _event()
+        candle = _candle_event(
+            "btc_jpy", "1min", 1_800_000_000_000, 1_800_000_000_010
+        )
+        assert await repository.append_event(ticker) is True
+        assert await repository.append_event(candle) is True
+
+        assert len(await repository.list_events(limit=10)) == 2
+        assert len(await repository.list_candle_events(
+            pair="btc_jpy", interval="1min", limit=10
+        )) == 1
+        assert await repository.count_candle_events_for_range(
+            pair="btc_jpy", interval="1min",
+            start_timestamp_ms=1_799_999_000_000,
+            end_timestamp_ms=1_800_001_000_000,
+        ) == 1
+        daily = await repository.count_candle_events_by_utc_day(
+            pairs=["btc_jpy"],
+            start_timestamp_ms=1_799_999_000_000,
+            end_timestamp_ms=1_800_001_000_000,
+        )
+        assert len(daily) == 1
+        persisted = await repository.get_persisted_candle_timestamps(
+            pair="btc_jpy",
+            interval="1min",
+            timestamps_ms=[1_800_000_000_000],
+        )
+        assert persisted == {1_800_000_000_000}
+
+        metrics = repository.drain_read_timing_window()
+        assert metrics["repository_read_list_events_count"] == 1
+        assert metrics["repository_read_list_events_rows_total"] == 2
+        assert metrics["repository_read_list_candle_events_count"] == 1
+        assert metrics["repository_read_list_candle_events_rows_total"] == 1
+        assert metrics["repository_read_count_candle_events_for_range_count"] == 1
+        assert metrics["repository_read_count_candle_events_for_range_rows_total"] == 1
+        assert metrics["repository_read_count_candle_events_by_utc_day_count"] == 1
+        assert metrics["repository_read_count_candle_events_by_utc_day_rows_total"] == 1
+        assert metrics["repository_read_get_persisted_candle_timestamps_count"] == 1
+        assert metrics["repository_read_get_persisted_candle_timestamps_rows_total"] == 1
+        assert all(key.endswith("_errors") is False or value == 0 for key, value in metrics.items())
+        assert repository.drain_read_timing_window() == {}
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_repository_counts_read_errors_and_timeouts_without_query_text():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    current_error: Exception = RuntimeError("synthetic read failure")
+
+    def fail_market_event_select(connection, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith("SELECT") and "MARKET_EVENTS" in statement.upper():
+            raise current_error
+
+    event.listen(repository.engine.sync_engine, "before_cursor_execute", fail_market_event_select)
+    try:
+        with pytest.raises(RuntimeError, match="synthetic read failure"):
+            await repository.list_events(limit=10)
+        current_error = TimeoutError("synthetic read timeout")
+        with pytest.raises(TimeoutError, match="synthetic read timeout"):
+            await repository.list_events(limit=10)
+    finally:
+        event.remove(repository.engine.sync_engine, "before_cursor_execute", fail_market_event_select)
+
+    try:
+        metrics = repository.drain_read_timing_window()
+        assert metrics["repository_read_list_events_count"] == 2
+        assert metrics["repository_read_list_events_errors"] == 2
+        assert metrics["repository_read_list_events_timeouts"] == 1
+        assert metrics["repository_read_list_events_rows_total"] == 0
+        assert repository.drain_read_timing_window() == {}
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_sqlite_repository_tracks_and_drains_pool_lifecycle_metrics():
     repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
     await repository.initialize()
