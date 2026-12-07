@@ -551,10 +551,26 @@ class PaperAutoEntryService:
                 )
                 continue
 
+            # Use the exchange's current pair-specific taker fee when available.
+            # Fall back to the configured conservative assumption if metadata is absent.
+            pair_info = pair_metadata.get(pair.lower())
+            taker_fee_rate = getattr(pair_info, "taker_fee_rate_quote", None)
+            fee_bps_per_side = None
+            fee_source = "configured_assumption"
+            if taker_fee_rate is not None:
+                parsed_fee_rate = Decimal(str(taker_fee_rate))
+                if parsed_fee_rate.is_finite() and parsed_fee_rate >= 0:
+                    fee_bps_per_side = parsed_fee_rate * Decimal("10000")
+                    fee_source = "bitbank_pair_metadata"
+
             # Stage 2: Python independently recomputes multi-timeframe indicators and strategy rules.
             try:
                 python_result = await self.strategy_research_service.research(
-                    pair, limit=250, now_ms=now_ms
+                    pair,
+                    limit=250,
+                    now_ms=now_ms,
+                    fee_bps_per_side=fee_bps_per_side,
+                    fee_source=fee_source,
                 )
             except Exception as exc:
                 python_validations.append({
