@@ -82,6 +82,16 @@ class BitbankPublicStream:
         """Total buffered transaction events and distinct pending ticker pairs."""
         return self._transaction_queue.qsize() + len(self._ticker_pending)
 
+    @property
+    def ticker_queue_size(self) -> int:
+        """Number of distinct ticker snapshots waiting for processing."""
+        return len(self._ticker_pending)
+
+    @property
+    def transaction_queue_size(self) -> int:
+        """Number of FIFO transaction events waiting for processing."""
+        return self._transaction_queue.qsize()
+
     async def connect(self) -> None:
         if self.connected:
             return
