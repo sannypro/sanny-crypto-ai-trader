@@ -6,7 +6,7 @@ The paper position scheduler's status endpoint needs two persisted values: the s
 
 ## Change
 
-A new repository method, `get_scheduler_status_snapshot()`, reads both records in one SELECT statement using scalar subqueries keyed by their existing primary keys. The scheduler status builder consumes that combined snapshot.
+A new repository method, `get_scheduler_status_snapshot()`, reads both records in one SELECT statement using two LEFT OUTER JOINs from a one-row seed, each keyed by its existing primary key. The scheduler status builder consumes that combined snapshot.
 
 - Lease and job remain independently optional; a missing row maps to `None`.
 - Existing field names and status response values are preserved.
