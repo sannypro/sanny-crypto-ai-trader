@@ -7,23 +7,26 @@ from fastapi.testclient import TestClient
 from sanny_crypto.telemetry import DashboardRefreshTelemetryMiddleware
 
 
-def make_app():
+def make_app(api_prefix="/api/v1"):
     app = FastAPI()
-    app.add_middleware(DashboardRefreshTelemetryMiddleware)
+    app.add_middleware(
+        DashboardRefreshTelemetryMiddleware,
+        api_prefix=api_prefix,
+    )
 
-    @app.get("/api/v1/paper/activity")
+    @app.get(f"{api_prefix}/paper/activity")
     async def activity():
         return {"decisions": [{"id": 1}], "analytics": {"count": 1}}
 
-    @app.get("/api/v1/paper/performance")
+    @app.get(f"{api_prefix}/paper/performance")
     async def performance():
         return JSONResponse({"ok": True}, status_code=503)
 
-    @app.get("/api/v1/paper/auth/status")
+    @app.get(f"{api_prefix}/paper/auth/status")
     async def auth_status():
         return {"setup_required": False}
 
-    @app.get("/api/v1/market/ticker")
+    @app.get(f"{api_prefix}/market/ticker")
     async def ticker():
         return {"price": 1}
 
@@ -61,5 +64,18 @@ def test_dashboard_refresh_telemetry_excludes_auth_and_unrelated_routes(caplog):
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
         client.get("/api/v1/paper/auth/status")
         client.get("/api/v1/market/ticker")
+        client.get("/api/v1/other/paper/activity")
 
     assert not any("dashboard_api_request" in record.message for record in caplog.records)
+
+
+def test_dashboard_refresh_telemetry_uses_configured_api_prefix(caplog):
+    client = TestClient(make_app(api_prefix="/internal/v2"))
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        response = client.get("/internal/v2/paper/activity")
+
+    assert response.status_code == 200
+    assert any(
+        "endpoint=/paper/activity" in record.message
+        for record in caplog.records
+    )
