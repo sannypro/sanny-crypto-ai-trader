@@ -17,7 +17,7 @@ class FakeCatalog:
     async def get_pairs(self):
         return [SimpleNamespace(
             name="btc_jpy",
-            taker_fee_rate_quote=Decimal("0.0012"),
+            taker_fee_rate_quote=Decimal("0.0010"),
         )]
 
     async def get_statuses(self):
@@ -297,7 +297,7 @@ async def test_auto_entry_runs_gemini_then_python_then_walkforward_then_paper_ex
     assert market.depth_calls == 1
     assert service.strategy_research_service.research_kwargs == [{
         "pair": "btc_jpy",
-        "fee_bps_per_side": Decimal("12.0000"),
+        "fee_bps_per_side": Decimal("10.0000"),
         "fee_source": "bitbank_pair_metadata",
     }]
     request, used_now = execution.requests[0]
