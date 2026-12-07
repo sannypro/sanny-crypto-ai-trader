@@ -226,8 +226,8 @@ async def test_processor_orders_trades_then_creates_aggregated_candles():
     summary = await processor.ingest_transactions(
         "btc_jpy",
         [
-            _trade(2, base - 58_000, "105"),
-            _trade(1, base - 59_000, "100"),
+            _trade(2, base - 56_000, "105"),
+            _trade(1, base - 57_000, "100"),
             _trade(3, base + 1_000, "98"),
         ],
         received_at_ms=base + 2_000,
@@ -353,6 +353,79 @@ async def test_failed_candle_batch_write_does_not_poison_quality_gate_retry():
 
     retry = await processor.ingest_candles([candle], received_at_ms=now_ms + 1)
     assert retry.accepted == 1
+
+@pytest.mark.asyncio
+async def test_stream_trade_freshness_uses_receive_time_not_queue_dequeue_time():
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    now_ms = int(time.time() * 1000)
+    received_at_ms = now_ms - 90_000
+
+    summary = await processor.ingest_transactions(
+        "btc_jpy",
+        [_trade(701, received_at_ms - 30_000, "100")],
+        source="socketio",
+        received_at_ms=received_at_ms,
+    )
+
+    assert summary.accepted == 1
+    assert summary.stale == 0
+    assert sum(event.event_type == "trade" for event in repo.events.values()) == 1
+
+
+@pytest.mark.asyncio
+async def test_stream_trade_stale_and_future_limits_are_still_checked_at_receive_time():
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    now_ms = int(time.time() * 1000)
+    received_at_ms = now_ms - 90_000
+
+    stale = await processor.ingest_transactions(
+        "btc_jpy",
+        [_trade(702, received_at_ms - 60_001, "100")],
+        source="socketio",
+        received_at_ms=received_at_ms,
+    )
+    future = await processor.ingest_transactions(
+        "btc_jpy",
+        [_trade(703, received_at_ms + 10_001, "101")],
+        source="socketio",
+        received_at_ms=received_at_ms,
+    )
+
+    assert stale.stale == 1
+    assert stale.accepted == 0
+    assert future.future_timestamp == 1
+    assert future.accepted == 0
+    assert repo.events == {}
+
+
+@pytest.mark.asyncio
+async def test_fallback_trade_ingestion_uses_receive_time_for_freshness():
+    class AppendOnlyRepository:
+        def __init__(self):
+            self.events = {}
+
+        async def append_event(self, event):
+            self.events[event.event_id] = event
+            return True
+
+    repo = AppendOnlyRepository()
+    processor = MarketDataProcessor(repo)
+    now_ms = int(time.time() * 1000)
+    received_at_ms = now_ms - 90_000
+
+    summary = await processor.ingest_transactions(
+        "btc_jpy",
+        [_trade(704, received_at_ms - 30_000, "100")],
+        source="socketio",
+        received_at_ms=received_at_ms,
+    )
+
+    assert summary.accepted == 1
+    assert summary.stale == 0
+    assert len(repo.events) == 1
+
 
 @pytest.mark.asyncio
 async def test_duplicate_stream_trades_are_not_reinserted_or_replayed_to_aggregator():

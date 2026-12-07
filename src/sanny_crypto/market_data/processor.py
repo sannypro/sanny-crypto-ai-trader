@@ -295,7 +295,13 @@ class MarketDataProcessor:
                 self._add_result(summary, result)
             return summary
 
-        clock = int(datetime.now(timezone.utc).timestamp() * 1000)
+        # Evaluate freshness against when the exchange message reached us, not
+        # when a queued event eventually gets its turn in the single-writer queue.
+        clock = (
+            received_at_ms
+            if received_at_ms is not None
+            else int(datetime.now(timezone.utc).timestamp() * 1000)
+        )
         accepted: list[tuple[NormalizedMarketEvent, Transaction]] = []
         batch_seen: set[str] = set()
         lock_wait_started = time.monotonic()
@@ -386,7 +392,8 @@ class MarketDataProcessor:
         received_at_ms: int | None,
     ) -> str:
         result = await self.ingest_event(
-            trade_event(pair, transaction, source=source, received_at_ms=received_at_ms)
+            trade_event(pair, transaction, source=source, received_at_ms=received_at_ms),
+            now_ms=received_at_ms,
         )
         if result != "accepted":
             return result
