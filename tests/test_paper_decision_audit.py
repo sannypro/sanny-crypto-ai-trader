@@ -68,6 +68,31 @@ async def test_decision_audit_persists_bounded_gemini_python_and_rejection_evide
         assert row["rejection_reasons_json"] == [
             "python_strategy_validation_failed:btc_jpy"
         ]
+        summary = row["decision_summary_json"]
+        assert summary["version"] == 1
+        assert summary["pairs"] == [{
+            "pair": "btc_jpy",
+            "ai": {
+                "market_bias": "bullish",
+                "trend_state": "uptrend",
+                "momentum_state": "positive",
+                "volatility_risk": "moderate",
+                "liquidity_risk": "low",
+                "news_risk": "low",
+                "abstain": False,
+            },
+            "python": {
+                "state": "rejected",
+                "news_guard_state": "clear",
+                "passing_strategies": [],
+                "rejection_reasons": ["1min_ema_alignment_not_bullish"],
+            },
+            "rejection_reasons": [
+                "python_strategy_validation_failed:btc_jpy"
+            ],
+        }]
+        assert "thesis" not in str(summary)
+        assert "observations" not in str(summary)
         serialized = str(row)
         assert "must_not_be_persisted" not in serialized
     finally:
@@ -463,5 +488,35 @@ async def test_execution_audit_persists_numeric_risk_gate_explanation():
         assert Decimal(summary["daily_loss_remaining_jpy"]) == Decimal("2000")
         assert Decimal(summary["estimated_round_trip_cost_bps"]) == Decimal("44")
         assert Decimal(summary["estimated_risk_pct_of_equity"]) == Decimal("0.5")
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_decision_summary_column_migration_is_idempotent_on_sqlite():
+    from sqlalchemy import inspect
+
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW + 1,
+        )
+        async with repository.engine.connect() as connection:
+            columns = await connection.run_sync(
+                lambda sync_connection: {
+                    item["name"]
+                    for item in inspect(sync_connection).get_columns(
+                        "paper_entry_decision_audits"
+                    )
+                }
+            )
+        assert "decision_summary_json" in columns
     finally:
         await repository.close()
