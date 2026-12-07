@@ -97,6 +97,8 @@ async def refresh_recent_candles(
     }
     request_durations_ms: list[float] = []
     ingest_durations_ms: list[float] = []
+    lock_wait_durations_ms: list[float] = []
+    persist_durations_ms: list[float] = []
 
     async def refresh_pair(pair: str) -> None:
         nonlocal completed_pairs
@@ -134,6 +136,12 @@ async def refresh_recent_candles(
                         ingest_durations_ms.append(
                             (time.monotonic() - ingest_started) * 1000
                         )
+                    lock_wait_durations_ms.append(
+                        float(getattr(result, "write_lock_wait_ms", 0))
+                    )
+                    persist_durations_ms.append(
+                        float(getattr(result, "repository_write_ms", 0))
+                    )
                     totals["accepted"] += int(result.accepted)
                     totals["duplicates"] += int(result.duplicates)
             except asyncio.CancelledError:
@@ -176,6 +184,8 @@ async def refresh_recent_candles(
     for metric_name, durations in (
         ("request", request_durations_ms),
         ("ingest", ingest_durations_ms),
+        ("lock_wait", lock_wait_durations_ms),
+        ("persist", persist_durations_ms),
     ):
         if durations:
             ordered_durations = sorted(durations)
@@ -236,7 +246,9 @@ async def run_candle_refresh_worker(
                     "Recent candle refresh phase: intervals=%s requests=%d received=%d "
                     "selected=%d accepted=%d duplicates=%d failures=%d duration_seconds=%.1f "
                     "request_ms_avg=%d request_ms_p95=%d request_ms_max=%d "
-                    "ingest_ms_avg=%d ingest_ms_p95=%d ingest_ms_max=%d",
+                    "ingest_ms_avg=%d ingest_ms_p95=%d ingest_ms_max=%d "
+                    "lock_wait_ms_avg=%d lock_wait_ms_p95=%d lock_wait_ms_max=%d "
+                    "persist_ms_avg=%d persist_ms_p95=%d persist_ms_max=%d",
                     ",".join(intervals),
                     result["requests"],
                     result["candles_received"],
@@ -251,6 +263,12 @@ async def run_candle_refresh_worker(
                     result.get("ingest_ms_avg", 0),
                     result.get("ingest_ms_p95", 0),
                     result.get("ingest_ms_max", 0),
+                    result.get("lock_wait_ms_avg", 0),
+                    result.get("lock_wait_ms_p95", 0),
+                    result.get("lock_wait_ms_max", 0),
+                    result.get("persist_ms_avg", 0),
+                    result.get("persist_ms_p95", 0),
+                    result.get("persist_ms_max", 0),
                 )
             except asyncio.CancelledError:
                 raise
