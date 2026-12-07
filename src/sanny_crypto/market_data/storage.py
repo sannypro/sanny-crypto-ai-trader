@@ -96,8 +96,14 @@ class SQLAlchemyMarketEventRepository:
             await initialize_metadata(connection, metadata)
 
     async def append_event(self, event: NormalizedMarketEvent) -> bool:
+        started = time.perf_counter()
         values: dict[str, Any] = event.model_dump()
+        self._record_write_timing(
+            "repository_serialize",
+            round((time.perf_counter() - started) * 1000),
+        )
         dialect = self.engine.dialect.name
+        statement_started = time.perf_counter()
         if dialect == "sqlite":
             statement = sqlite_insert(market_events).values(**values).on_conflict_do_nothing(
                 index_elements=["event_id"]
@@ -108,10 +114,47 @@ class SQLAlchemyMarketEventRepository:
             )
         else:
             statement = market_events.insert().values(**values)
+        self._record_write_timing(
+            "repository_statement_prepare",
+            round((time.perf_counter() - statement_started) * 1000),
+        )
 
-        async with self.engine.begin() as connection:
+        acquire_started = time.perf_counter()
+        transaction = self.engine.begin()
+        connection = await transaction.__aenter__()
+        self._record_write_timing(
+            "repository_connection_acquire",
+            round((time.perf_counter() - acquire_started) * 1000),
+        )
+        try:
+            execute_started = time.perf_counter()
             result = await connection.execute(statement)
-        return result.rowcount == 1
+            self._record_write_timing(
+                "repository_sql_execute",
+                round((time.perf_counter() - execute_started) * 1000),
+            )
+            materialize_started = time.perf_counter()
+            inserted = result.rowcount == 1
+            self._record_write_timing(
+                "repository_result_materialize",
+                round((time.perf_counter() - materialize_started) * 1000),
+            )
+        except BaseException as exc:
+            completion_started = time.perf_counter()
+            await transaction.__aexit__(type(exc), exc, exc.__traceback__)
+            self._record_write_timing(
+                "repository_transaction_complete",
+                round((time.perf_counter() - completion_started) * 1000),
+            )
+            raise
+        else:
+            completion_started = time.perf_counter()
+            await transaction.__aexit__(None, None, None)
+            self._record_write_timing(
+                "repository_transaction_complete",
+                round((time.perf_counter() - completion_started) * 1000),
+            )
+        return inserted
 
     async def _append_events_returning_ids(
         self, events: list[NormalizedMarketEvent]
