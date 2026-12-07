@@ -51,6 +51,8 @@ def test_paper_dashboard_keeps_decision_history_read_only():
     assert 'request("performance")' in dashboard
     assert 'request("portfolio?limit=20")' in dashboard
     assert 'request("scheduler")' in dashboard
+    assert "scheduler.last_auto_entry_model" in dashboard
+    assert "scheduler.last_auto_entry_result" not in dashboard
     assert 'request("execute"' not in dashboard
     assert 'request("manage"' not in dashboard
 
