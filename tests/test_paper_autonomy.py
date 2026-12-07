@@ -99,7 +99,11 @@ class FakeBacktest:
 
 
 class FakeNewsRepository:
+    def __init__(self):
+        self.calls = []
+
     async def list_recent(self, *, limit=50, asset=None, impact=None):
+        self.calls.append(limit)
         return []
 
 
@@ -141,7 +145,7 @@ class FakeStrategyResearchService:
 
     async def research(
         self, pair, *, limit, now_ms, fee_bps_per_side=None,
-        fee_source="configured_assumption", preloaded_frames=None,
+        fee_source="configured_assumption", preloaded_frames=None, preloaded_articles=None,
     ):
         self.research_kwargs.append({
             "pair": pair,
@@ -150,6 +154,7 @@ class FakeStrategyResearchService:
             "preloaded_frame_counts": {
                 interval: len(rows) for interval, rows in (preloaded_frames or {}).items()
             },
+            "preloaded_article_count": len(preloaded_articles or []),
         })
         self.calls.append("python")
         return SimpleNamespace(
@@ -303,7 +308,9 @@ async def test_auto_entry_runs_gemini_then_python_then_walkforward_then_paper_ex
         "fee_bps_per_side": Decimal("10.0000"),
         "fee_source": "bitbank_pair_metadata",
         "preloaded_frame_counts": {"1min": 60, "5min": 60, "15min": 60},
+        "preloaded_article_count": 0,
     }]
+    assert service.strategy_research_service.news_repository.calls == [200]
     request, used_now = execution.requests[0]
     assert request.pair == "btc_jpy"
     assert request.strategy == "trend_pullback"
@@ -643,6 +650,7 @@ async def test_auto_entry_researches_all_eligible_jpy_pairs_before_walk_forward_
     assert market.depth_calls == len(pairs)
     assert calls.count("gemini") == len(pairs)
     assert calls.count("python") == len(pairs)
+    assert service.strategy_research_service.news_repository.calls == [200]
     assert calls[-2:] == ["walkforward", "execution"]
 
 
@@ -714,7 +722,7 @@ async def test_python_rejection_records_one_shadow_sample_per_strategy():
 
     async def research_two_rejected_strategies(
         pair, *, limit, now_ms, fee_bps_per_side=None,
-        fee_source="configured_assumption", preloaded_frames=None,
+        fee_source="configured_assumption", preloaded_frames=None, preloaded_articles=None,
     ):
         return SimpleNamespace(
             news_guard=SimpleNamespace(state="clear", flags=[]),
@@ -800,7 +808,7 @@ async def test_walkforward_records_same_pair_strategy_that_was_not_selected():
 
     async def research_two_strategies(
         pair, *, limit, now_ms, fee_bps_per_side=None,
-        fee_source="configured_assumption", preloaded_frames=None,
+        fee_source="configured_assumption", preloaded_frames=None, preloaded_articles=None,
     ):
         return SimpleNamespace(
             news_guard=SimpleNamespace(state="clear"),
@@ -891,3 +899,45 @@ async def test_snapshot_candle_read_does_not_retry_non_checkout_database_error(m
     assert gemini.calls == []
     assert selection.calls == []
     assert execution.requests == []
+
+@pytest.mark.asyncio
+async def test_gemini_snapshot_uses_first_50_rows_from_shared_200_article_snapshot():
+    service, _, _, _, market = make_service()
+    ticker = (await market.get_tickers())[0]
+    frames = await service._load_snapshot_frames("btc_jpy", now_ms=NOW)
+    articles = [
+        SimpleNamespace(
+            asset_symbols=["ETH"],
+            event_category="price_action",
+            source_name="source",
+            title=f"unrelated-{index}",
+            summary="",
+            published_at_ms=NOW - index,
+            fetched_at_ms=NOW,
+            impact="low",
+            sentiment="neutral",
+        )
+        for index in range(50)
+    ]
+    articles.append(SimpleNamespace(
+        asset_symbols=["BTC"],
+        event_category="security_incident",
+        source_name="source",
+        title="article-51",
+        summary="",
+        published_at_ms=NOW,
+        fetched_at_ms=NOW,
+        impact="critical",
+        sentiment="negative",
+    ))
+
+    snapshot = await service._build_market_snapshot(
+        "btc_jpy",
+        ticker,
+        now_ms=NOW,
+        frames=frames,
+        articles=articles,
+    )
+
+    assert snapshot["recent_news"] == []
+    assert service.strategy_research_service.news_repository.calls == []

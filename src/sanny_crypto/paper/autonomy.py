@@ -189,6 +189,7 @@ class PaperAutoEntryService:
     async def _build_market_snapshot(
         self, pair: str, ticker, *, now_ms: int,
         frames: dict[str, list] | None = None,
+        articles: list | None = None,
     ):
         if frames is None:
             frames = await self._load_snapshot_frames(pair, now_ms=now_ms)
@@ -215,10 +216,18 @@ class PaperAutoEntryService:
             # The unavailable state is explicit; Python's final microstructure gate still blocks it.
             depth = None
 
-        articles = await self.strategy_research_service.news_repository.list_recent(limit=50)
+        recent_articles = articles
+        if recent_articles is None:
+            recent_articles = await self.strategy_research_service.news_repository.list_recent(
+                limit=50
+            )
+        else:
+            # The shared 200-article snapshot preserves the old Gemini window:
+            # list_recent(limit=50) is the first 50 rows of the same ordered query.
+            recent_articles = recent_articles[:50]
         base_asset = pair.split("_", 1)[0].upper()
         relevant = [
-            article for article in articles
+            article for article in recent_articles
             if base_asset in article.asset_symbols
             or article.event_category in {"macro", "regulatory", "exchange_outage", "security_incident"}
         ][:12]
@@ -393,6 +402,20 @@ class PaperAutoEntryService:
 
         ticker_by_pair = {item.pair.lower(): item for item in tickers}
         pair_metadata = {item.name.lower(): item for item in pairs}
+        news_repository = getattr(self.strategy_research_service, "news_repository", None)
+        news_articles = None
+        if news_repository is not None:
+            try:
+                # One ordered 200-article read feeds both the 50-item Gemini view
+                # and the Python news guard for every candidate in this cycle.
+                news_articles = await news_repository.list_recent(limit=200)
+            except Exception as exc:
+                return PaperAutoEntryCycleResponse(
+                    state="no_trade",
+                    generated_at_ms=now_ms,
+                    scanner_eligible_pairs=scan.eligible_count,
+                    rejection_reasons=[f"news_snapshot_load_failed:{type(exc).__name__}"],
+                )
         gemini_assessments = []
         python_validations = []
         python_approved_pairs = []
@@ -411,6 +434,7 @@ class PaperAutoEntryService:
                 frames = await self._load_snapshot_frames(pair, now_ms=now_ms)
                 snapshot = await self._build_market_snapshot(
                     pair, ticker, now_ms=now_ms, frames=frames,
+                    articles=news_articles,
                 )
             except LookupError as exc:
                 # Missing closed history is specific to this pair. Skip it and
@@ -577,6 +601,7 @@ class PaperAutoEntryService:
                     limit=250,
                     now_ms=now_ms,
                     preloaded_frames=frames,
+                    preloaded_articles=news_articles,
                     fee_bps_per_side=fee_bps_per_side,
                     fee_source=fee_source,
                 )

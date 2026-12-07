@@ -103,6 +103,7 @@ class StrategyResearchService:
         fee_source: str = "configured_assumption",
         now_ms: int | None = None,
         preloaded_frames: dict[str, list[AnalysisCandle]] | None = None,
+        preloaded_articles: list[NewsArticle] | None = None,
     ) -> StrategyResearchResponse:
         if not 60 <= limit <= 1000:
             raise ValueError("Strategy research lookback must be between 60 and 1000 candles.")
@@ -168,7 +169,11 @@ class StrategyResearchService:
                     frames[interval] = sorted(
                         candles, key=lambda item: item.timestamp
                     )[-limit:]
-        articles = await self.news_repository.list_recent(limit=200)
+        articles = (
+            preloaded_articles
+            if preloaded_articles is not None
+            else await self.news_repository.list_recent(limit=200)
+        )
         guard = self._news_guard(articles, now_ms=now)
         return await asyncio.to_thread(
             self.engine.evaluate,
