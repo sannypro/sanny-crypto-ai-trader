@@ -618,13 +618,13 @@ class SQLAlchemyMarketEventRepository:
             LEFT JOIN aggregate_stats a USING (interval_name)
             ORDER BY c.interval_ms
         """)
-        async with self.engine.connect() as connection:
-            await connection.execute(
-                text("SELECT set_config('statement_timeout', :timeout, true)"),
-                {"timeout": f"{CANDLE_COVERAGE_QUERY_TIMEOUT_MS}ms"},
-            )
-            query_started = time.perf_counter()
-            try:
+        read_started = time.perf_counter()
+        try:
+            async with self.engine.connect() as connection:
+                await connection.execute(
+                    text("SELECT set_config('statement_timeout', :timeout, true)"),
+                    {"timeout": f"{CANDLE_COVERAGE_QUERY_TIMEOUT_MS}ms"},
+                )
                 rows = (
                     await connection.execute(
                         statement,
@@ -637,27 +637,27 @@ class SQLAlchemyMarketEventRepository:
                         },
                     )
                 ).mappings().all()
-            except Exception as exc:
-                self._record_read_timing(
-                    "get_candle_readiness_summary", query_started, error=exc
-                )
-                LOGGER.exception(
-                    "Candle readiness summary SQL failed: pair=%s duration_ms=%.1f",
-                    normalized_pair,
-                    (time.perf_counter() - query_started) * 1000,
-                )
-                raise
+        except Exception as exc:
             self._record_read_timing(
-                "get_candle_readiness_summary", query_started, rows=len(rows)
+                "get_candle_readiness_summary", read_started, error=exc
             )
-            LOGGER.info(
-                "Candle readiness summary SQL completed: pair=%s intervals=%d "
-                "rows=%d duration_ms=%.1f",
+            LOGGER.exception(
+                "Candle readiness summary SQL failed: pair=%s duration_ms=%.1f",
                 normalized_pair,
-                len(required_counts),
-                len(rows),
-                (time.perf_counter() - query_started) * 1000,
+                (time.perf_counter() - read_started) * 1000,
             )
+            raise
+        self._record_read_timing(
+            "get_candle_readiness_summary", read_started, rows=len(rows)
+        )
+        LOGGER.info(
+            "Candle readiness summary SQL completed: pair=%s intervals=%d "
+            "rows=%d duration_ms=%.1f",
+            normalized_pair,
+            len(required_counts),
+            len(rows),
+            (time.perf_counter() - read_started) * 1000,
+        )
         return {
             str(row["interval_name"]): {
                 "candle_count": int(row["candle_count"] or 0),
