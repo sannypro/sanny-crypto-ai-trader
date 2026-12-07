@@ -582,3 +582,28 @@ The same 12-window observation included both the regular 1-minute refresh and th
 
 **Next:** Stage 2.37 should establish a bounded read-path baseline for the database-backed dashboard, candle-history, and readiness queries: per-method sample count, duration average/max, returned-row count where bounded, and timeout/error counts. Drain metrics per health window, avoid SQL text or user data in logs, and do not alter query semantics or add redundant queries. This will distinguish read-side cost from the already-instrumented write path before any egress or index optimization. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
 
+
+## Stage 2.37 — bounded database read-path diagnostics (implemented, merged, deployed; initial production baseline captured)
+
+PR [#177](https://github.com/sannypro/sanny-crypto-ai-trader/pull/177) merged as `d3437fb08b6e5b8931a30899affac34f57d43eca` and deployed as Render deployment `dep-dcbd2grbc2fs73fjcsk0` (Live). CI passed Ruff, pytest (468 tests), dashboard Tailwind build, and secret-history audit.
+
+The repository now records per-health-window sample count, average/max duration, returned-row totals, error counts, and timeout counts for the bounded read methods: `count_candle_events_by_utc_day`, `count_candle_events_for_range`, `get_candle_readiness_summary`, `list_events`, `list_candle_events`, and `get_persisted_candle_timestamps`. Metrics are drained with the existing processor health window and emitted as `Bitbank database read window`. No SQL text, parameters, credentials, or user data are logged. Query semantics, limits, statement timeouts, indexes, schema, pool settings, and trading behavior are unchanged.
+
+### Deployment and production observations (2026-12-07)
+
+Replacement instance `srv-dc992o7lk1mc73e6o2og-b7d97` completed startup, connected Bitbank for 43 pairs, returned health HTTP 200, and remained paper-only (`trading_mode=paper`, `live_trading_enabled=False`). Three consecutive read-metric windows:
+
+| UTC | Readiness summary samples / avg / max | Readiness rows | Candle-history samples / avg / max | Candle-history rows | Read errors / timeouts |
+|---|---:|---:|---:|---:|---:|
+| 15:33:53 | 4 / 2,913 / 3,078 ms | 12 | 4 / 1,429 / 1,530 ms | 6,400 | 0 / 0 |
+| 15:34:54 | 0 | 0 | 4 / 1,385 / 1,454 ms | 6,400 | 0 / 0 |
+| 15:35:56 | 4 / 4,562 / 5,317 ms | 12 | 4 / 1,926 / 3,204 ms | 6,400 | 0 / 0 |
+
+Other read methods had zero samples in these windows; their error and timeout counters also remained zero. The readiness query runs in the historical backfill scan, while candle-history reads were exercised by refresh/backfill consumers. The measured method duration includes connection checkout, statement execution, and row retrieval; it does not yet identify which subphase dominates. The readiness query average increased from 2.91 s to 4.56 s in the window that overlapped a backfill cycle and candle refresh. This is a correlation to investigate, not proof of a single cause.
+
+The 15:35:56 stream window remained connected with zero reconnects, true ticker/transaction drops, and ingest failures. Transaction arrivals/processed were 52/52, but the queue moved from 5 to 32 pending messages and oldest pending age reached 21.0 seconds during a burst. This is bounded but warrants continued observation; do not infer that the queue recovered from this one window.
+
+**Conclusion:** Stage 2.37's instrumentation and three-window read-path baseline are accepted. The first evidence points to readiness-summary reads (roughly 2.9–5.3 s) and 6,400-row candle-history reads (roughly 1.4–3.2 s) as the main measured read paths. There were no read errors or timeouts. No query, pool, concurrency, or write-policy changes were made.
+
+**Next:** Stage 2.38 should split read duration into connection checkout, statement execution, and result materialization for the same bounded methods, preserving the current total-duration metric for comparison. This will determine whether slow readiness/candle-history reads are dominated by pool checkout or actual database work. In parallel, capture the next stream window to verify whether the 32-message transaction backlog drains. Do not change query semantics, pool settings, batch size, or concurrency until both the read subphase and queue-recovery evidence are available. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
