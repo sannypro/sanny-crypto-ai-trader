@@ -245,7 +245,9 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     assert worker._service_window["transactions_ingest_out_of_order"] == 5
     assert worker._service_window["transactions_empty_envelopes"] == 1
     assert worker._service_window["transactions_invalid_envelopes"] == 1
-    assert worker._service_window["transactions_queue_wait_total_ms"] == 500
+    assert worker._service_window["transactions_queue_wait_count"] == 2
+    assert worker._service_window["transactions_queue_wait_total_ms"] == 0
+    assert worker._service_window["transactions_queue_wait_max_ms"] == 0
 
     with caplog.at_level(logging.INFO):
         worker._log_health(FakeStream())
