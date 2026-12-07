@@ -54,3 +54,6 @@ class IngestSummary(BaseModel):
     stale: int = 0
     out_of_order: int = 0
     future_timestamp: int = 0
+    # Internal diagnostics; excluded from API/model serialization.
+    write_lock_wait_ms: int = Field(default=0, ge=0, exclude=True)
+    repository_write_ms: int = Field(default=0, ge=0, exclude=True)

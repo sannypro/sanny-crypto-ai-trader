@@ -1,6 +1,7 @@
 """Central market-data ingestion and quality-control pipeline."""
 
 import asyncio
+import time
 from collections import Counter, OrderedDict
 from datetime import datetime, timezone
 from typing import Any, Protocol
@@ -162,7 +163,12 @@ class MarketDataProcessor:
         accepted_events: list[NormalizedMarketEvent] = []
         batch_seen: set[str] = set()
 
-        async with self._write_semaphore:
+        lock_wait_started = time.monotonic()
+        await self._write_semaphore.acquire()
+        summary.write_lock_wait_ms = round(
+            (time.monotonic() - lock_wait_started) * 1000
+        )
+        try:
             for candle in sorted(candles, key=lambda item: item.timestamp):
                 event = candle_event(
                     candle, source=source, received_at_ms=received_at_ms
@@ -193,7 +199,13 @@ class MarketDataProcessor:
 
             append_many = getattr(self.repository, "append_events", None)
             if callable(append_many):
-                inserted = await append_many(accepted_events)
+                persist_started = time.monotonic()
+                try:
+                    inserted = await append_many(accepted_events)
+                finally:
+                    summary.repository_write_ms = round(
+                        (time.monotonic() - persist_started) * 1000
+                    )
                 for event in accepted_events:
                     self.quality_gate.commit(event)
                     self._remember_recent_historical_candle(event, now_ms=clock)
@@ -206,13 +218,21 @@ class MarketDataProcessor:
 
             # Compatibility fallback for repositories implementing only append_event.
             for event in accepted_events:
-                inserted = await self.repository.append_event(event)
+                persist_started = time.monotonic()
+                try:
+                    inserted = await self.repository.append_event(event)
+                finally:
+                    summary.repository_write_ms += round(
+                        (time.monotonic() - persist_started) * 1000
+                    )
                 self.quality_gate.commit(event)
                 self._remember_recent_historical_candle(event, now_ms=clock)
                 result = "accepted" if inserted else "duplicate"
                 self._add_result(summary, result)
                 self.metrics[result] += 1
-        return summary
+            return summary
+        finally:
+            self._write_semaphore.release()
 
     async def ingest_transactions(
         self,
