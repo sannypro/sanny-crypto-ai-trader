@@ -33,7 +33,8 @@ class CandleClient(Protocol):
 
 class CandleProcessor(Protocol):
     async def ingest_candles(
-        self, candles: list[Candle], *, source: str = "rest_historical"
+        self, candles: list[Candle], *, source: str = "rest_historical",
+        priority: bool = False,
     ): ...
 
 
@@ -130,7 +131,9 @@ async def refresh_recent_candles(
                     ingest_started = time.monotonic()
                     try:
                         result = await processor.ingest_candles(
-                            recent_closed, source="rest_historical"
+                            recent_closed,
+                            source="rest_historical",
+                            priority=interval == "1min",
                         )
                     finally:
                         ingest_durations_ms.append(
