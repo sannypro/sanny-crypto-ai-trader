@@ -410,7 +410,13 @@ class PaperPositionScheduler:
             last_auto_entry_error=(
                 auto_job.get("last_error") if auto_job else self.last_auto_entry_error
             ),
-            last_auto_entry_result=self.last_auto_entry_result,
+            last_auto_entry_model=(
+                self.last_auto_entry_result.gemini_assessments[0].get("model_used")
+                if self.last_auto_entry_result
+                and self.last_auto_entry_result.gemini_assessments
+                and isinstance(self.last_auto_entry_result.gemini_assessments[0], dict)
+                else None
+            ),
             last_started_at_ms=self.last_started_at_ms,
             last_completed_at_ms=self.last_completed_at_ms,
             last_success_at_ms=self.last_success_at_ms,
