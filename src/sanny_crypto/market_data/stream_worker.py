@@ -40,6 +40,7 @@ class BitbankStreamIngestor:
         self.events_processed: Counter[str] = Counter()
         self.processing_duration_ms_total: Counter[str] = Counter()
         self.processing_duration_ms_max: Counter[str] = Counter()
+        self._service_window: Counter[str] = Counter()
         self.health_log_interval_seconds = STREAM_HEALTH_LOG_INTERVAL_SECONDS
         self._last_health_received: Counter[str] = Counter()
         self._last_health_processed: Counter[str] = Counter()
@@ -63,6 +64,38 @@ class BitbankStreamIngestor:
                 ]
                 if times:
                     self.last_event_timestamp_ms[key] = max(times)
+
+    def _record_service_dequeue(
+        self, event: PublicStreamEvent, *, now_ms: int | None = None
+    ) -> None:
+        """Record bounded queue residence and transaction envelope size metrics."""
+        clock_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        queue_wait_ms = max(0, clock_ms - event.received_at_ms)
+        prefix = event.channel
+        self._service_window[f"{prefix}_queue_wait_count"] += 1
+        self._service_window[f"{prefix}_queue_wait_total_ms"] += queue_wait_ms
+        self._service_window[f"{prefix}_queue_wait_max_ms"] = max(
+            self._service_window[f"{prefix}_queue_wait_max_ms"], queue_wait_ms
+        )
+        if event.channel == "transactions":
+            transactions = event.data.get("transactions", [])
+            record_count = len(transactions) if isinstance(transactions, list) else 0
+            self._service_window["transactions_envelopes"] += 1
+            self._service_window["transactions_trade_records_total"] += record_count
+            self._service_window["transactions_trade_records_max_per_envelope"] = max(
+                self._service_window["transactions_trade_records_max_per_envelope"],
+                record_count,
+            )
+
+    def _record_service_processing_duration(
+        self, channel: str, duration_ms: int
+    ) -> None:
+        """Aggregate per-event service duration for the current health window."""
+        self._service_window[f"{channel}_processing_count"] += 1
+        self._service_window[f"{channel}_processing_total_ms"] += duration_ms
+        self._service_window[f"{channel}_processing_max_ms"] = max(
+            self._service_window[f"{channel}_processing_max_ms"], duration_ms
+        )
 
     def _log_health(self, stream: BitbankPublicStream) -> None:
         now_ms = int(time.time() * 1000)
@@ -273,6 +306,43 @@ class BitbankStreamIngestor:
                 )
         logger.info("Bitbank stream queue window: %s", " ".join(queue_fields))
 
+        service_metrics = dict(self._service_window)
+        self._service_window.clear()
+        service_fields: list[str] = []
+        for channel in ("ticker", "transactions"):
+            queue_samples = int(service_metrics.get(f"{channel}_queue_wait_count", 0))
+            queue_total_ms = int(service_metrics.get(f"{channel}_queue_wait_total_ms", 0))
+            queue_max_ms = int(service_metrics.get(f"{channel}_queue_wait_max_ms", 0))
+            queue_avg_ms = queue_total_ms // queue_samples if queue_samples else 0
+            process_samples = int(service_metrics.get(f"{channel}_processing_count", 0))
+            process_total_ms = int(service_metrics.get(f"{channel}_processing_total_ms", 0))
+            process_max_ms = int(service_metrics.get(f"{channel}_processing_max_ms", 0))
+            process_avg_ms = process_total_ms // process_samples if process_samples else 0
+            service_fields.extend((
+                f"{channel}_queue_wait_samples={queue_samples}",
+                f"{channel}_queue_wait_ms_avg={queue_avg_ms}",
+                f"{channel}_queue_wait_ms_max={queue_max_ms}",
+                f"{channel}_processing_samples={process_samples}",
+                f"{channel}_processing_ms_avg={process_avg_ms}",
+                f"{channel}_processing_ms_max={process_max_ms}",
+            ))
+        transaction_envelopes = int(service_metrics.get("transactions_envelopes", 0))
+        transaction_records = int(service_metrics.get("transactions_trade_records_total", 0))
+        transaction_records_max = int(
+            service_metrics.get("transactions_trade_records_max_per_envelope", 0)
+        )
+        records_per_envelope_avg = (
+            transaction_records // transaction_envelopes
+            if transaction_envelopes else 0
+        )
+        service_fields.extend((
+            f"transactions_envelopes={transaction_envelopes}",
+            f"transactions_trade_records_total={transaction_records}",
+            f"transactions_trade_records_per_envelope_avg={records_per_envelope_avg}",
+            f"transactions_trade_records_per_envelope_max={transaction_records_max}",
+        ))
+        logger.info("Bitbank stream service window: %s", " ".join(service_fields))
+
     async def run(self, pairs: list[str]) -> None:
         valid_pairs = sorted({pair.strip().lower() for pair in pairs if pair.strip()})
         if not valid_pairs:
@@ -309,6 +379,7 @@ class BitbankStreamIngestor:
                         last_health_log = time.monotonic()
                         continue
                     self._record_event(event)
+                    self._record_service_dequeue(event)
                     processing_started = time.monotonic()
                     try:
                         await self.processor.ingest_stream_event(event)
@@ -327,6 +398,9 @@ class BitbankStreamIngestor:
                         self.processing_duration_ms_total[event.channel] += duration_ms
                         self.processing_duration_ms_max[event.channel] = max(
                             self.processing_duration_ms_max[event.channel], duration_ms
+                        )
+                        self._record_service_processing_duration(
+                            event.channel, duration_ms
                         )
                     if time.monotonic() - last_health_log >= self.health_log_interval_seconds:
                         self._log_health(stream)
