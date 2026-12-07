@@ -99,7 +99,11 @@ class FakeBacktest:
 
 
 class FakeNewsRepository:
+    def __init__(self):
+        self.calls = []
+
     async def list_recent(self, *, limit=50, asset=None, impact=None):
+        self.calls.append(limit)
         return []
 
 
@@ -141,7 +145,7 @@ class FakeStrategyResearchService:
 
     async def research(
         self, pair, *, limit, now_ms, fee_bps_per_side=None,
-        fee_source="configured_assumption", preloaded_frames=None,
+        fee_source="configured_assumption", preloaded_frames=None, preloaded_articles=None,
     ):
         self.research_kwargs.append({
             "pair": pair,
@@ -150,6 +154,7 @@ class FakeStrategyResearchService:
             "preloaded_frame_counts": {
                 interval: len(rows) for interval, rows in (preloaded_frames or {}).items()
             },
+            "preloaded_article_count": len(preloaded_articles or []),
         })
         self.calls.append("python")
         return SimpleNamespace(
@@ -303,7 +308,9 @@ async def test_auto_entry_runs_gemini_then_python_then_walkforward_then_paper_ex
         "fee_bps_per_side": Decimal("10.0000"),
         "fee_source": "bitbank_pair_metadata",
         "preloaded_frame_counts": {"1min": 60, "5min": 60, "15min": 60},
+        "preloaded_article_count": 0,
     }]
+    assert service.strategy_research_service.news_repository.calls == [200]
     request, used_now = execution.requests[0]
     assert request.pair == "btc_jpy"
     assert request.strategy == "trend_pullback"
@@ -714,7 +721,7 @@ async def test_python_rejection_records_one_shadow_sample_per_strategy():
 
     async def research_two_rejected_strategies(
         pair, *, limit, now_ms, fee_bps_per_side=None,
-        fee_source="configured_assumption", preloaded_frames=None,
+        fee_source="configured_assumption", preloaded_frames=None, preloaded_articles=None,
     ):
         return SimpleNamespace(
             news_guard=SimpleNamespace(state="clear", flags=[]),
@@ -800,7 +807,7 @@ async def test_walkforward_records_same_pair_strategy_that_was_not_selected():
 
     async def research_two_strategies(
         pair, *, limit, now_ms, fee_bps_per_side=None,
-        fee_source="configured_assumption", preloaded_frames=None,
+        fee_source="configured_assumption", preloaded_frames=None, preloaded_articles=None,
     ):
         return SimpleNamespace(
             news_guard=SimpleNamespace(state="clear"),
