@@ -1,7 +1,7 @@
 """Central market-data ingestion and quality-control pipeline."""
 
 import asyncio
-from collections import Counter
+from collections import Counter, OrderedDict
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
@@ -16,6 +16,10 @@ from sanny_crypto.market_data.normalization import (
     trade_event,
 )
 from sanny_crypto.market_data.quality import DataQualityGate
+
+
+HISTORICAL_CANDLE_ID_CACHE_CAPACITY = 500_000
+HISTORICAL_CANDLE_ID_CACHE_WINDOW_MS = 60 * 60 * 1000
 
 
 class MarketEventRepository(Protocol):
@@ -53,7 +57,40 @@ class MarketDataProcessor:
         # Serialize market-data writes so candle batches cannot starve live
         # Socket.IO writes, scheduler work, or dashboard reads.
         self._write_semaphore = asyncio.Semaphore(1)
+        # The REST candle refresh re-reads a rolling one-hour window. Keep a
+        # separate bounded cache for those immutable IDs so the shared
+        # 100k quality-gate cache can continue serving live ticker/trade events.
+        self._recent_historical_candle_ids: OrderedDict[str, None] = OrderedDict()
         self.metrics: Counter[str] = Counter()
+
+    def _is_recent_historical_candle(
+        self, event: NormalizedMarketEvent, *, now_ms: int
+    ) -> bool:
+        return (
+            event.event_type == "candle"
+            and event.source == "rest_historical"
+            and event.event_timestamp_ms >= now_ms - HISTORICAL_CANDLE_ID_CACHE_WINDOW_MS
+        )
+
+    def _has_recent_historical_candle(
+        self, event: NormalizedMarketEvent, *, now_ms: int
+    ) -> bool:
+        if not self._is_recent_historical_candle(event, now_ms=now_ms):
+            return False
+        if event.event_id not in self._recent_historical_candle_ids:
+            return False
+        self._recent_historical_candle_ids.move_to_end(event.event_id)
+        return True
+
+    def _remember_recent_historical_candle(
+        self, event: NormalizedMarketEvent, *, now_ms: int
+    ) -> None:
+        if not self._is_recent_historical_candle(event, now_ms=now_ms):
+            return
+        self._recent_historical_candle_ids[event.event_id] = None
+        self._recent_historical_candle_ids.move_to_end(event.event_id)
+        while len(self._recent_historical_candle_ids) > HISTORICAL_CANDLE_ID_CACHE_CAPACITY:
+            self._recent_historical_candle_ids.popitem(last=False)
 
     async def ingest_event(
         self,
@@ -69,12 +106,18 @@ class MarketDataProcessor:
         # committed only after the repository confirms the event is persisted
         # or already exists, so a failed write remains safely retryable.
         async with self._write_semaphore:
+            if self._has_recent_historical_candle(event, now_ms=clock):
+                self.metrics["duplicate"] += 1
+                return "duplicate"
             decision = self.quality_gate.check(event, now_ms=clock, commit=False)
             if decision.status != "accepted":
                 self.metrics[decision.status] += 1
+                if decision.status == "duplicate":
+                    self._remember_recent_historical_candle(event, now_ms=clock)
                 return decision.status
             inserted = await self.repository.append_event(event)
             self.quality_gate.commit(event)
+            self._remember_recent_historical_candle(event, now_ms=clock)
 
         if not inserted:
             self.metrics["duplicate"] += 1
@@ -127,12 +170,19 @@ class MarketDataProcessor:
                     self.metrics["duplicate"] += 1
                     self._add_result(summary, "duplicate")
                     continue
+                if self._has_recent_historical_candle(event, now_ms=clock):
+                    batch_seen.add(event.event_id)
+                    self.metrics["duplicate"] += 1
+                    self._add_result(summary, "duplicate")
+                    continue
                 decision = self.quality_gate.check(
                     event, now_ms=clock, commit=False
                 )
                 if decision.status != "accepted":
                     self.metrics[decision.status] += 1
                     self._add_result(summary, decision.status)
+                    if decision.status == "duplicate":
+                        self._remember_recent_historical_candle(event, now_ms=clock)
                     continue
                 batch_seen.add(event.event_id)
                 accepted_events.append(event)
@@ -145,6 +195,7 @@ class MarketDataProcessor:
                 inserted = await append_many(accepted_events)
                 for event in accepted_events:
                     self.quality_gate.commit(event)
+                    self._remember_recent_historical_candle(event, now_ms=clock)
                 duplicates = len(accepted_events) - inserted
                 summary.accepted += inserted
                 summary.duplicates += duplicates
@@ -156,6 +207,7 @@ class MarketDataProcessor:
             for event in accepted_events:
                 inserted = await self.repository.append_event(event)
                 self.quality_gate.commit(event)
+                self._remember_recent_historical_candle(event, now_ms=clock)
                 result = "accepted" if inserted else "duplicate"
                 self._add_result(summary, result)
                 self.metrics[result] += 1
