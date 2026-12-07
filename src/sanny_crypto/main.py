@@ -8,6 +8,8 @@ from pathlib import Path
 
 from fastapi.responses import FileResponse, HTMLResponse
 
+from sanny_crypto.api_telemetry import APIRequestTelemetryMiddleware
+
 from fastapi import FastAPI
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -531,6 +533,10 @@ async def lifespan(application: FastAPI):
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.6.0", lifespan=lifespan)
+app.add_middleware(
+    APIRequestTelemetryMiddleware,
+    api_prefix=settings.api_prefix,
+)
 
 @app.get("/dashboard", include_in_schema=False)
 def paper_dashboard():
