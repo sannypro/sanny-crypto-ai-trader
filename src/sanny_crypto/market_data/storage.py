@@ -41,16 +41,14 @@ Index("ix_market_events_exchange_timestamp", market_events.c.exchange, market_ev
 
 
 def _build_postgresql_candle_history_statement(*, pair: str, interval: str, limit: int, start_timestamp_ms: int | None = None, end_timestamp_ms: int | None = None):
-    """Build a narrow latest-revision selector, then fetch full candle rows.
+    """Select complete latest-revision candle rows in one ordered index scan.
 
-    Keeping JSON payload columns out of the DISTINCT ON sort reduces sort width
-    and temporary I/O while preserving the same newest-revision selection.
+    Selecting the payload directly avoids a second primary-key lookup for every
+    candle selected by DISTINCT ON. The partial index already supports the pair,
+    interval, closed-candle filter, and newest-first revision ordering.
     """
-    latest_revisions = (
-        select(
-            market_events.c.event_id,
-            market_events.c.event_timestamp_ms,
-        )
+    return (
+        select(market_events)
         .where(
             market_events.c.pair == pair.strip().lower(),
             market_events.c.event_type == "candle",
@@ -69,12 +67,6 @@ def _build_postgresql_candle_history_statement(*, pair: str, interval: str, limi
             market_events.c.event_id.desc(),
         )
         .limit(limit)
-        .subquery("latest_candle_revisions")
-    )
-    return (
-        select(market_events)
-        .join(latest_revisions, market_events.c.event_id == latest_revisions.c.event_id)
-        .order_by(latest_revisions.c.event_timestamp_ms.desc())
     )
 
 
