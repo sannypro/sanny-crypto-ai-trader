@@ -479,3 +479,47 @@ The 14:17:35, 14:18:35, and 14:19:37 throughput windows showed transaction queue
 5. Preserve queue bounds, transaction FIFO semantics, ticker coalescing, fairness limit, write semaphore, pool settings, and paper-only trading. Do not increase concurrency or change queue capacity until producer/consumer evidence identifies the bottleneck.
 
 **Acceptance criteria:** Ruff, pytest, dashboard build, and secret-history audit pass; Render remains paper-only with live trading disabled; at least three consecutive production windows expose raw enqueue vs dequeue/process rates and transaction queue depth/age. No throughput or pool tuning is included in this diagnostic stage. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
+
+## Stage 2.31 — Stream producer/consumer backlog diagnostics (implemented, merged, deployed; production acceptance complete)
+
+PR [#163](https://github.com/sannypro/sanny-crypto-ai-trader/pull/163) merged as `2cf616478b2a3cc428e58e63506c378dda066709`. Ruff/pytest CI, dashboard Tailwind build, and secret-history audit all passed. Render deployment `dep-dcbc42q9lscs73bkp9og` became Live.
+
+### Implementation
+
+- Count valid raw websocket envelopes at the Bitbank boundary separately from queue additions and worker dequeues.
+- Track per-channel ticker coalescing, true drops, queue high-water depth, and oldest pending event age in bounded per-health-window counters.
+- Log the queue window beside existing stream throughput, repository write-phase, and SQLAlchemy pool lifecycle windows.
+- Preserve transaction FIFO, ticker latest-value coalescing, transaction-first fairness limit, bounded queues, and write semaphore. No schema, pool, concurrency, persistence, or trading behavior was changed.
+- Tests cover transaction overflow, ticker coalescing, raw receive/enqueue/dequeue counters, high-water depth, pending age, and worker log output.
+
+### Production acceptance (2026-12-07)
+
+Replacement instance `srv-dc992o7lk1mc73e6o2og-c94h8` completed startup at 14:27:36 UTC, connected Bitbank for 43 pairs, and returned repeated `/api/v1/health` HTTP 200 responses. Startup preflight confirmed `trading_mode=paper` and `live_trading_enabled=False`.
+
+Three consecutive queue/health windows:
+
+| UTC snapshot | Ticker raw / added / coalesced / dequeued | Transaction raw / added / dequeued | Transaction queue depth | Transaction high-water | Oldest pending transaction |
+|---|---:|---:|---:|---:|---:|
+| 14:28:40 | 1,904 / 48 / 1,856 / 5 | 41 / 41 / 16 | 25 | 25 | 36,064 ms |
+| 14:29:44 | 1,758 / 7 / 1,751 / 7 | 20 / 20 / 30 | 15 | 25 | 43,398 ms |
+| 14:30:45 | 1,820 / 6 / 1,814 / 6 | 82 / 82 / 24 | 73 | 73 | 39,202 ms |
+
+Ticker high-water stayed at 43 in all three windows. Ticker coalescing is expected latest-value behavior, not a true dropped ticker event; true ticker drops and true transaction drops were zero. The transaction queue had net message deltas of +25, -10, and +58 across the windows. Thus the queue first held steady at a nonzero depth, then drained somewhat, then expanded sharply to 73 pending messages. This is an intermittent but material producer/consumer imbalance. Oldest pending age remained approximately 36–43 seconds, showing that queue depth alone does not tell the full latency story.
+
+Across all three windows the stream stayed connected, reconnects were zero, and ingest failures were zero. At 14:30:45, repository connection checkout averaged 612 ms, SQL execution 452 ms, and transaction completion 151 ms; pool lifecycle metrics recorded 71 checkouts, 72 check-ins, zero invalidations/soft invalidations/closes, and zero new physical connections. Candle refresh completed all 43 configured pairs with zero request or ingest failures. No pool, concurrency, queue-capacity, fairness, or persistence setting was changed.
+
+**Conclusion:** Stage 2.31 diagnostic acceptance is complete. The logs now distinguish websocket envelopes received, queue additions, dequeues, coalescing/drops, high-water depth, and oldest pending age. They demonstrate intermittent transaction backlog growth but do not yet establish the limiting unit or safe optimization. Do not increase concurrency or queue capacity based on message counts alone.
+
+## Stage 2.32 — Transaction envelope, queue residence, and service-cost diagnostics (next)
+
+**Goal:** identify why transaction websocket messages can accumulate faster than the worker dequeues them, while separating envelope counts from the number of trade records carried in each envelope.
+
+**Scope:**
+1. Record bounded per-window transaction records per websocket envelope (count, total, average, and maximum), separately from envelope counts.
+2. Measure each dequeued event's queue residence time from its receive timestamp to worker dequeue; aggregate samples/average/max per channel without per-pair or per-event labels.
+3. Correlate transaction envelope size and queue residence with existing event processing duration, write-lock wait, repository connection checkout, SQL execution, and transaction completion.
+4. Add deterministic tests for empty, single-record, and multi-record transaction envelopes; queue-age calculations; bounded aggregation/drain; and no sensitive payload logging.
+5. Evaluate a batch-drain design only after the new measurements show whether many small messages or a few large messages dominate. Any later optimization must preserve transaction FIFO and event-ID deduplication.
+
+**Acceptance criteria:** Ruff, pytest, dashboard build, and secret-history audit pass; Render remains paper-only with live trading disabled; at least three consecutive production windows expose envelope count, underlying trade-record count, queue residence, and service-cost correlation. No queue capacity, fairness, write concurrency, pool, persistence, or trading setting changes in this diagnostic stage. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
