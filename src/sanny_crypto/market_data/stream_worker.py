@@ -37,6 +37,9 @@ class BitbankStreamIngestor:
         self.last_event_received_at_ms: dict[str, int] = {}
         self.last_event_timestamp_ms: dict[str, int] = {}
         self.ingest_failures: Counter[str] = Counter()
+        self.events_processed: Counter[str] = Counter()
+        self.processing_duration_ms_total: Counter[str] = Counter()
+        self.processing_duration_ms_max: Counter[str] = Counter()
         self.health_log_interval_seconds = STREAM_HEALTH_LOG_INTERVAL_SECONDS
 
     def _record_event(self, event: PublicStreamEvent) -> None:
@@ -85,16 +88,22 @@ class BitbankStreamIngestor:
             }
         logger.info(
             "Bitbank public stream health: connected=%s reconnects=%d "
-            "queue_size=%d dropped_messages=%d coalesced_ticker_messages=%d "
+            "queue_size=%d ticker_queue_size=%d transaction_queue_size=%d "
+            "dropped_messages=%d coalesced_ticker_messages=%d "
             "dropped_ticker_messages=%d dropped_transaction_messages=%d "
             "ticker_pairs=%d ticker_events=%d "
             "ticker_max_receive_age_seconds=%d ticker_max_exchange_event_age_seconds=%d "
             "transaction_pairs=%d transaction_events=%d "
             "transaction_max_receive_age_seconds=%d transaction_max_exchange_event_age_seconds=%d "
+            "processed_ticker_events=%d processed_transaction_events=%d "
+            "ticker_ingest_ms_avg=%d ticker_ingest_ms_max=%d "
+            "transaction_ingest_ms_avg=%d transaction_ingest_ms_max=%d "
             "ingest_failures=%d",
             self.connected,
             self.reconnect_count,
             getattr(stream, "queue_size", -1),
+            getattr(stream, "ticker_queue_size", -1),
+            getattr(stream, "transaction_queue_size", -1),
             getattr(stream, "dropped_messages", 0),
             getattr(stream, "coalesced_ticker_messages", 0),
             getattr(stream, "dropped_ticker_messages", 0),
@@ -107,6 +116,12 @@ class BitbankStreamIngestor:
             channels["transactions"]["events"],
             channels["transactions"]["max_receive_age_seconds"],
             channels["transactions"]["max_exchange_event_age_seconds"],
+            self.events_processed["ticker"],
+            self.events_processed["transactions"],
+            self.processing_duration_ms_total["ticker"] // max(1, self.events_processed["ticker"]),
+            self.processing_duration_ms_max["ticker"],
+            self.processing_duration_ms_total["transactions"] // max(1, self.events_processed["transactions"]),
+            self.processing_duration_ms_max["transactions"],
             sum(self.ingest_failures.values()),
         )
 
@@ -146,8 +161,10 @@ class BitbankStreamIngestor:
                         last_health_log = time.monotonic()
                         continue
                     self._record_event(event)
+                    processing_started = time.monotonic()
                     try:
                         await self.processor.ingest_stream_event(event)
+                        self.events_processed[event.channel] += 1
                     except asyncio.CancelledError:
                         raise
                     except Exception:
@@ -156,6 +173,12 @@ class BitbankStreamIngestor:
                             "Bitbank stream event ingestion failed: channel=%s pair=%s",
                             event.channel,
                             event.pair,
+                        )
+                    finally:
+                        duration_ms = round((time.monotonic() - processing_started) * 1000)
+                        self.processing_duration_ms_total[event.channel] += duration_ms
+                        self.processing_duration_ms_max[event.channel] = max(
+                            self.processing_duration_ms_max[event.channel], duration_ms
                         )
                     if time.monotonic() - last_health_log >= self.health_log_interval_seconds:
                         self._log_health(stream)
