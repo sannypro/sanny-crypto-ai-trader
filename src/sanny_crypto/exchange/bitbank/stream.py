@@ -275,6 +275,45 @@ class BitbankPublicStream:
                 self._event_ready.clear()
             return event
 
+    async def get_event_batch(
+        self, *, max_transaction_events: int | None = None
+    ) -> list[PublicStreamEvent]:
+        """Return one fair event batch, draining only contiguous FIFO transactions.
+
+        The batch never exceeds the transaction burst budget. If a ticker is
+        waiting, the next call after the burst still serves that ticker before
+        more transactions.
+        """
+        batch_limit = (
+            self.TRANSACTION_BURST_LIMIT
+            if max_transaction_events is None
+            else max_transaction_events
+        )
+        if batch_limit < 1:
+            raise ValueError("max_transaction_events must be at least 1.")
+        batch_limit = min(batch_limit, self.TRANSACTION_BURST_LIMIT)
+
+        first = await self.get_event()
+        events = [first]
+        if first.channel != "transactions":
+            return events
+
+        while len(events) < batch_limit and not self._transaction_queue.empty():
+            has_tickers = bool(self._ticker_pending)
+            if has_tickers and self._transaction_burst >= self.TRANSACTION_BURST_LIMIT:
+                break
+            event = self._transaction_queue.get_nowait()
+            self._transaction_queue.task_done()
+            if self._transaction_received_at_ms:
+                self._transaction_received_at_ms.popleft()
+            self._queue_metrics_window["transactions_dequeued"] += 1
+            self._transaction_burst += 1
+            events.append(event)
+
+        if not self._has_pending_events():
+            self._event_ready.clear()
+        return events
+
     async def iter_events(self) -> AsyncIterator[PublicStreamEvent]:
         while True:
             yield await self.get_event()

@@ -103,6 +103,22 @@ class BitbankStreamIngestor:
             self._service_window[f"{channel}_processing_max_ms"], duration_ms
         )
 
+    def _record_service_batch_processing_duration(
+        self, channel: str, duration_ms: int, envelope_count: int
+    ) -> None:
+        """Record one batch duration and its amortized per-envelope service cost."""
+        self._service_window[f"{channel}_processing_count"] += envelope_count
+        self._service_window[f"{channel}_processing_total_ms"] += duration_ms
+        self._service_window[f"{channel}_processing_max_ms"] = max(
+            self._service_window[f"{channel}_processing_max_ms"], duration_ms
+        )
+        self._service_window[f"{channel}_batch_count"] += 1
+        self._service_window[f"{channel}_batch_envelopes_total"] += envelope_count
+        self._service_window[f"{channel}_batch_duration_total_ms"] += duration_ms
+        self._service_window[f"{channel}_batch_duration_max_ms"] = max(
+            self._service_window[f"{channel}_batch_duration_max_ms"], duration_ms
+        )
+
     def _record_ingest_outcomes(self, channel: str, summary: object) -> None:
         """Aggregate bounded accepted/duplicate/rejected outcome counts."""
         for outcome in (
@@ -379,6 +395,24 @@ class BitbankStreamIngestor:
                 f"{channel}_ingest_failures="
                 f"{int(service_metrics.get(f'{channel}_ingest_failures', 0))}",
             ))
+        for channel in ("ticker", "transactions"):
+            batch_count = int(service_metrics.get(f"{channel}_batch_count", 0))
+            batch_envelopes = int(
+                service_metrics.get(f"{channel}_batch_envelopes_total", 0)
+            )
+            batch_total_ms = int(
+                service_metrics.get(f"{channel}_batch_duration_total_ms", 0)
+            )
+            batch_max_ms = int(
+                service_metrics.get(f"{channel}_batch_duration_max_ms", 0)
+            )
+            batch_avg_ms = batch_total_ms // batch_count if batch_count else 0
+            service_fields.extend((
+                f"{channel}_batch_count={batch_count}",
+                f"{channel}_batch_envelopes={batch_envelopes}",
+                f"{channel}_batch_duration_ms_avg={batch_avg_ms}",
+                f"{channel}_batch_duration_ms_max={batch_max_ms}",
+            ))
         logger.info("Bitbank stream service window: %s", " ".join(service_fields))
 
     async def run(self, pairs: list[str]) -> None:
@@ -408,40 +442,77 @@ class BitbankStreamIngestor:
 
                 while True:
                     try:
-                        event = await asyncio.wait_for(
-                            stream.get_event(),
-                            timeout=self.health_log_interval_seconds,
-                        )
+                        get_event_batch = getattr(stream, "get_event_batch", None)
+                        if callable(get_event_batch):
+                            events = await asyncio.wait_for(
+                                get_event_batch(),
+                                timeout=self.health_log_interval_seconds,
+                            )
+                        else:
+                            events = [await asyncio.wait_for(
+                                stream.get_event(),
+                                timeout=self.health_log_interval_seconds,
+                            )]
                     except TimeoutError:
                         self._log_health(stream)
                         last_health_log = time.monotonic()
                         continue
-                    self._record_event(event)
-                    self._record_service_dequeue(event)
+
+                    for event in events:
+                        self._record_event(event)
+                        self._record_service_dequeue(event)
+                    channel = events[0].channel
+                    transaction_batch = (
+                        len(events) > 1
+                        and channel == "transactions"
+                        and all(event.channel == "transactions" for event in events)
+                    )
                     processing_started = time.monotonic()
                     try:
-                        summary = await self.processor.ingest_stream_event(event)
-                        self._record_ingest_outcomes(event.channel, summary)
-                        self.events_processed[event.channel] += 1
+                        if transaction_batch:
+                            batch_ingest = getattr(
+                                self.processor, "ingest_transaction_events", None
+                            )
+                            if callable(batch_ingest):
+                                summary = await batch_ingest(events)
+                                self._record_ingest_outcomes(channel, summary)
+                                self.events_processed[channel] += len(events)
+                            else:
+                                for event in events:
+                                    summary = await self.processor.ingest_stream_event(event)
+                                    self._record_ingest_outcomes(channel, summary)
+                                    self.events_processed[channel] += 1
+                        else:
+                            for event in events:
+                                summary = await self.processor.ingest_stream_event(event)
+                                self._record_ingest_outcomes(event.channel, summary)
+                                self.events_processed[event.channel] += 1
                     except asyncio.CancelledError:
                         raise
                     except Exception:
-                        self.ingest_failures[event.channel] += 1
-                        self._service_window[f"{event.channel}_ingest_failures"] += 1
+                        self.ingest_failures[channel] += len(events)
+                        self._service_window[f"{channel}_ingest_failures"] += len(events)
                         logger.exception(
-                            "Bitbank stream event ingestion failed: channel=%s pair=%s",
-                            event.channel,
-                            event.pair,
+                            "Bitbank stream event batch ingestion failed: channel=%s "
+                            "batch_size=%d first_pair=%s",
+                            channel,
+                            len(events),
+                            events[0].pair,
                         )
                     finally:
                         duration_ms = round((time.monotonic() - processing_started) * 1000)
-                        self.processing_duration_ms_total[event.channel] += duration_ms
-                        self.processing_duration_ms_max[event.channel] = max(
-                            self.processing_duration_ms_max[event.channel], duration_ms
+                        self.processing_duration_ms_total[channel] += duration_ms
+                        self.processing_duration_ms_max[channel] = max(
+                            self.processing_duration_ms_max[channel], duration_ms
                         )
-                        self._record_service_processing_duration(
-                            event.channel, duration_ms
-                        )
+                        if transaction_batch:
+                            self._record_service_batch_processing_duration(
+                                channel, duration_ms, len(events)
+                            )
+                        else:
+                            self._record_service_processing_duration(
+                                channel, duration_ms
+                            )
                     if time.monotonic() - last_health_log >= self.health_log_interval_seconds:
                         self._log_health(stream)
                         last_health_log = time.monotonic()

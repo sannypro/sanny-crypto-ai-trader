@@ -85,6 +85,11 @@ class DataQualityGate:
             self.commit(event)
         return QualityDecision("accepted", "Event passed data-quality checks.")
 
+    def last_timestamp_for(self, event: NormalizedMarketEvent) -> int | None:
+        """Return the committed timestamp for an event's monotonicity key."""
+        key = (event.exchange, event.pair, event.event_type)
+        return self._last_timestamp.get(key)
+
     def commit(self, event: NormalizedMarketEvent) -> None:
         """Remember an event only after its persistence operation succeeds."""
         self._remember(event.event_id)

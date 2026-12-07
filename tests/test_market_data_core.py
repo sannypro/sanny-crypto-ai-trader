@@ -588,3 +588,179 @@ def test_processor_drains_repository_write_subphase_window():
     assert first["repository_sql_execute_count"] == 2
     assert first["repository_sql_execute_total_ms"] == 2400
     assert processor.drain_stream_timing_window() == {}
+
+
+@pytest.mark.asyncio
+async def test_processor_batches_transaction_envelopes_in_one_write_and_keeps_receive_times():
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    received_first = int(time.time() * 1000) - 2_000
+    received_second = received_first + 500
+    events = [
+        PublicStreamEvent(
+            room_name="transactions_btc_jpy",
+            channel="transactions",
+            pair="btc_jpy",
+            data={"transactions": [
+                _trade(801, received_first - 1_000, "100"),
+                _trade(802, received_first - 900, "101"),
+            ]},
+            received_at_ms=received_first,
+        ),
+        PublicStreamEvent(
+            room_name="transactions_eth_jpy",
+            channel="transactions",
+            pair="eth_jpy",
+            data={"transactions": [
+                _trade(803, received_second - 800, "200"),
+            ]},
+            received_at_ms=received_second,
+        ),
+    ]
+
+    summary = await processor.ingest_transaction_events(events)
+
+    assert summary.accepted == 3
+    assert summary.duplicates == 0
+    assert repo.batch_id_append_calls == 1
+    trades = [event for event in repo.events.values() if event.event_type == "trade"]
+    assert [event.pair for event in trades] == ["btc_jpy", "btc_jpy", "eth_jpy"]
+    assert [event.received_at_ms for event in trades] == [
+        received_first, received_first, received_second,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_processor_transaction_batch_preserves_per_pair_order_and_outcomes():
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    received_at = int(time.time() * 1000) - 1_000
+    events = [
+        PublicStreamEvent(
+            room_name="transactions_btc_jpy",
+            channel="transactions",
+            pair="btc_jpy",
+            data={"transactions": [_trade(811, received_at - 1_000, "100")]},
+            received_at_ms=received_at,
+        ),
+        PublicStreamEvent(
+            room_name="transactions_btc_jpy",
+            channel="transactions",
+            pair="btc_jpy",
+            data={"transactions": [_trade(812, received_at - 2_000, "99")]},
+            received_at_ms=received_at + 100,
+        ),
+    ]
+
+    summary = await processor.ingest_transaction_events(events)
+
+    assert summary.accepted == 1
+    assert summary.out_of_order == 1
+    trades = [event for event in repo.events.values() if event.event_type == "trade"]
+    assert len(trades) == 1
+    assert trades[0].event_timestamp_ms == received_at - 1_000
+
+
+@pytest.mark.asyncio
+async def test_processor_transaction_batch_checks_freshness_at_each_envelopes_receive_time():
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    received_at = int(time.time() * 1000) - 90_000
+    events = [
+        PublicStreamEvent(
+            room_name="transactions_btc_jpy",
+            channel="transactions",
+            pair="btc_jpy",
+            data={"transactions": [_trade(821, received_at - 30_000, "100")]},
+            received_at_ms=received_at,
+        ),
+        PublicStreamEvent(
+            room_name="transactions_eth_jpy",
+            channel="transactions",
+            pair="eth_jpy",
+            data={"transactions": [_trade(822, received_at - 60_001, "200")]},
+            received_at_ms=received_at,
+        ),
+    ]
+
+    summary = await processor.ingest_transaction_events(events)
+
+    assert summary.accepted == 1
+    assert summary.stale == 1
+    assert {event.pair for event in repo.events.values() if event.event_type == "trade"} == {
+        "btc_jpy"
+    }
+
+
+@pytest.mark.asyncio
+async def test_processor_transaction_batch_does_not_commit_quality_state_on_write_failure():
+    class FailOnceRepository(MemoryRepository):
+        def __init__(self):
+            super().__init__()
+            self.fail_once = True
+
+        async def append_events_with_ids(self, events):
+            if self.fail_once:
+                self.fail_once = False
+                raise RuntimeError("synthetic transaction batch failure")
+            return await super().append_events_with_ids(events)
+
+    repo = FailOnceRepository()
+    processor = MarketDataProcessor(repo)
+    received_at = int(time.time() * 1000)
+    event = PublicStreamEvent(
+        room_name="transactions_btc_jpy",
+        channel="transactions",
+        pair="btc_jpy",
+        data={"transactions": [_trade(831, received_at - 1_000, "100")]},
+        received_at_ms=received_at,
+    )
+
+    with pytest.raises(RuntimeError, match="synthetic transaction batch failure"):
+        await processor.ingest_transaction_events([event, event])
+
+    retry = await processor.ingest_transaction_events([event, event])
+
+    assert retry.accepted == 1
+    assert retry.duplicates == 1
+    assert len([item for item in repo.events.values() if item.event_type == "trade"]) == 1
+    assert repo.batch_id_append_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_processor_transaction_batch_persists_closed_candles_after_trade_batch():
+    repo = MemoryRepository()
+    processor = MarketDataProcessor(repo)
+    current_ms = int(time.time() * 1000)
+    minute_base = (current_ms // 60_000 - 2) * 60_000
+    first_received = minute_base + 10_000
+    second_received = minute_base + 70_000
+    events = [
+        PublicStreamEvent(
+            room_name="transactions_btc_jpy",
+            channel="transactions",
+            pair="btc_jpy",
+            data={"transactions": [_trade(841, first_received, "100")]},
+            received_at_ms=first_received,
+        ),
+        PublicStreamEvent(
+            room_name="transactions_btc_jpy",
+            channel="transactions",
+            pair="btc_jpy",
+            data={"transactions": [_trade(842, second_received, "101")]},
+            received_at_ms=second_received,
+        ),
+    ]
+
+    summary = await processor.ingest_transaction_events(events)
+
+    candles = [
+        event for event in repo.events.values()
+        if event.event_type == "candle" and event.payload["interval"] == "1min"
+    ]
+    assert summary.accepted == 2
+    assert len(candles) == 1
+    assert candles[0].event_timestamp_ms == minute_base
+    assert candles[0].received_at_ms == second_received
+    assert repo.single_append_calls == 1
+    assert processor.metrics["aggregated_candle_updates"] == 1

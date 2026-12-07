@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from sanny_crypto.exchange.bitbank.stream import BitbankPublicStream
 
 
@@ -113,5 +115,49 @@ def test_stream_queue_window_tracks_raw_enqueue_dequeue_and_backlog_age():
         assert after_dequeue["transactions_queue_high_water"] == 2
         assert after_dequeue["ticker_queue_high_water"] == 1
         assert stream.drain_queue_metrics_window()["transactions_queue_high_water"] == 0
+
+    asyncio.run(scenario())
+
+
+def test_transaction_batch_drains_fifo_up_to_fairness_budget_then_serves_ticker():
+    async def scenario():
+        stream = BitbankPublicStream(socket_client=FakeSocketClient(), queue_maxsize=10)
+        for value in range(5):
+            await stream._handle_message(message("transactions", "btc_jpy", value))
+        await stream._handle_message(message("ticker", "btc_jpy", 500))
+
+        batch = await stream.get_event_batch()
+        assert [event.data["value"] for event in batch] == [0, 1, 2, 3]
+        assert all(event.channel == "transactions" for event in batch)
+        assert stream.transaction_queue_size == 1
+        assert stream.ticker_queue_size == 1
+
+        ticker = await stream.get_event()
+        assert ticker.channel == "ticker"
+        assert ticker.data["value"] == 500
+
+        remaining = await stream.get_event()
+        assert remaining.channel == "transactions"
+        assert remaining.data["value"] == 4
+
+        metrics = stream.drain_queue_metrics_window()
+        assert metrics["transactions_dequeued"] == 5
+        assert metrics["ticker_dequeued"] == 1
+
+    asyncio.run(scenario())
+
+
+def test_transaction_batch_limit_is_bounded_and_validated():
+    async def scenario():
+        stream = BitbankPublicStream(socket_client=FakeSocketClient(), queue_maxsize=10)
+        for value in range(5):
+            await stream._handle_message(message("transactions", "btc_jpy", value))
+
+        batch = await stream.get_event_batch(max_transaction_events=2)
+        assert [event.data["value"] for event in batch] == [0, 1]
+        assert stream.transaction_queue_size == 3
+
+        with pytest.raises(ValueError, match="at least 1"):
+            await stream.get_event_batch(max_transaction_events=0)
 
     asyncio.run(scenario())
