@@ -2,6 +2,7 @@
 
 import logging
 import time
+from contextlib import asynccontextmanager
 from collections import Counter
 from typing import Any
 
@@ -95,6 +96,57 @@ class SQLAlchemyMarketEventRepository:
         async with self.engine.begin() as connection:
             await initialize_metadata(connection, metadata)
 
+    @asynccontextmanager
+    async def _write_transaction(self):
+        """Time connection checkout, transaction begin/finish, and connection release separately."""
+        connection_context = self.engine.connect()
+        acquire_started = time.perf_counter()
+        connection = await connection_context.__aenter__()
+        self._record_write_timing(
+            "repository_connection_acquire",
+            round((time.perf_counter() - acquire_started) * 1000),
+        )
+        try:
+            begin_started = time.perf_counter()
+            transaction = connection.begin()
+            await transaction.__aenter__()
+            self._record_write_timing(
+                "repository_transaction_begin",
+                round((time.perf_counter() - begin_started) * 1000),
+            )
+            try:
+                yield connection
+            except BaseException as exc:
+                completion_started = time.perf_counter()
+                try:
+                    await transaction.__aexit__(
+                        type(exc), exc, exc.__traceback__
+                    )
+                finally:
+                    self._record_write_timing(
+                        "repository_transaction_complete",
+                        round((time.perf_counter() - completion_started) * 1000),
+                    )
+                raise
+            else:
+                completion_started = time.perf_counter()
+                try:
+                    await transaction.__aexit__(None, None, None)
+                finally:
+                    self._record_write_timing(
+                        "repository_transaction_complete",
+                        round((time.perf_counter() - completion_started) * 1000),
+                    )
+        finally:
+            release_started = time.perf_counter()
+            try:
+                await connection_context.__aexit__(None, None, None)
+            finally:
+                self._record_write_timing(
+                    "repository_connection_release",
+                    round((time.perf_counter() - release_started) * 1000),
+                )
+
     async def append_event(self, event: NormalizedMarketEvent) -> bool:
         started = time.perf_counter()
         values: dict[str, Any] = event.model_dump()
@@ -119,14 +171,7 @@ class SQLAlchemyMarketEventRepository:
             round((time.perf_counter() - statement_started) * 1000),
         )
 
-        acquire_started = time.perf_counter()
-        transaction = self.engine.begin()
-        connection = await transaction.__aenter__()
-        self._record_write_timing(
-            "repository_connection_acquire",
-            round((time.perf_counter() - acquire_started) * 1000),
-        )
-        try:
+        async with self._write_transaction() as connection:
             execute_started = time.perf_counter()
             result = await connection.execute(statement)
             self._record_write_timing(
@@ -138,21 +183,6 @@ class SQLAlchemyMarketEventRepository:
             self._record_write_timing(
                 "repository_result_materialize",
                 round((time.perf_counter() - materialize_started) * 1000),
-            )
-        except BaseException as exc:
-            completion_started = time.perf_counter()
-            await transaction.__aexit__(type(exc), exc, exc.__traceback__)
-            self._record_write_timing(
-                "repository_transaction_complete",
-                round((time.perf_counter() - completion_started) * 1000),
-            )
-            raise
-        else:
-            completion_started = time.perf_counter()
-            await transaction.__aexit__(None, None, None)
-            self._record_write_timing(
-                "repository_transaction_complete",
-                round((time.perf_counter() - completion_started) * 1000),
             )
         return inserted
 
@@ -174,14 +204,7 @@ class SQLAlchemyMarketEventRepository:
         # 100 rows x 9 columns stays below SQLite's conservative bind limit.
         batch_size = 100
         dialect = self.engine.dialect.name
-        acquire_started = time.perf_counter()
-        transaction = self.engine.begin()
-        connection = await transaction.__aenter__()
-        self._record_write_timing(
-            "repository_connection_acquire",
-            round((time.perf_counter() - acquire_started) * 1000),
-        )
-        try:
+        async with self._write_transaction() as connection:
             for offset in range(0, len(unique_events), batch_size):
                 serialization_started = time.perf_counter()
                 batch_events = unique_events[offset : offset + batch_size]
@@ -227,21 +250,6 @@ class SQLAlchemyMarketEventRepository:
                     "repository_result_materialize",
                     round((time.perf_counter() - materialize_started) * 1000),
                 )
-        except BaseException as exc:
-            completion_started = time.perf_counter()
-            await transaction.__aexit__(type(exc), exc, exc.__traceback__)
-            self._record_write_timing(
-                "repository_transaction_complete",
-                round((time.perf_counter() - completion_started) * 1000),
-            )
-            raise
-        else:
-            completion_started = time.perf_counter()
-            await transaction.__aexit__(None, None, None)
-            self._record_write_timing(
-                "repository_transaction_complete",
-                round((time.perf_counter() - completion_started) * 1000),
-            )
         return inserted_ids
 
     async def append_events(self, events: list[NormalizedMarketEvent]) -> int:
