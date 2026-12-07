@@ -253,6 +253,26 @@ class BitbankStreamIngestor:
         ))
         logger.info("Bitbank database pool window: %s", " ".join(pool_fields))
 
+        drain_queue_metrics = getattr(stream, "drain_queue_metrics_window", None)
+        queue_metrics = (
+            drain_queue_metrics() if callable(drain_queue_metrics) else {}
+        )
+        queue_fields: list[str] = []
+        for channel in ("ticker", "transactions"):
+            for metric in (
+                "raw_received",
+                "queue_added",
+                "dequeued",
+                "coalesced",
+                "dropped",
+                "queue_high_water",
+                "oldest_pending_age_ms",
+            ):
+                queue_fields.append(
+                    f"{channel}_{metric}={int(queue_metrics.get(f'{channel}_{metric}', 0))}"
+                )
+        logger.info("Bitbank stream queue window: %s", " ".join(queue_fields))
+
     async def run(self, pairs: list[str]) -> None:
         valid_pairs = sorted({pair.strip().lower() for pair in pairs if pair.strip()})
         if not valid_pairs:
