@@ -272,7 +272,7 @@ class PaperSchedulerStatus(BaseModel):
     last_auto_entry_success_at_ms: int | None = None
     last_auto_entry_state: str | None = None
     last_auto_entry_error: str | None = None
-    last_auto_entry_result: PaperAutoEntryCycleResponse | None = None
+    last_auto_entry_model: str | None = None
     last_started_at_ms: int | None = None
     last_completed_at_ms: int | None = None
     last_success_at_ms: int | None = None

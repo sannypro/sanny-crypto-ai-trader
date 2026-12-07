@@ -1209,7 +1209,7 @@ function renderBot(scheduler,performance){
   if(lastEntryStarted)manualRunCooldownUntil=Math.max(manualRunCooldownUntil,lastEntryStarted+120000);
   updateRunNowControl();
   setText("heroPositions",performance?performance.open_positions:"—");
-  const model=scheduler.last_auto_entry_result?.gemini_assessments?.[0]?.model_used;
+  const model=scheduler.last_auto_entry_model;
   if(model){
     const isOpen=String(model).startsWith("openrouter:");
     $("flowOpenRouter").classList.toggle("active",isOpen);

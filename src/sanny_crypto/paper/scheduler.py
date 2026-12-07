@@ -388,6 +388,12 @@ class PaperPositionScheduler:
         )
         lease = status_snapshot["lease"]
         auto_job = status_snapshot["job"]
+        assessments = getattr(self.last_auto_entry_result, "gemini_assessments", None)
+        last_auto_entry_model = (
+            assessments[0].get("model_used")
+            if assessments and isinstance(assessments[0], dict)
+            else None
+        )
         return PaperSchedulerStatus(
             enabled=self.enabled,
             running=self._running or self._pass_active,
@@ -410,7 +416,7 @@ class PaperPositionScheduler:
             last_auto_entry_error=(
                 auto_job.get("last_error") if auto_job else self.last_auto_entry_error
             ),
-            last_auto_entry_result=self.last_auto_entry_result,
+            last_auto_entry_model=last_auto_entry_model,
             last_started_at_ms=self.last_started_at_ms,
             last_completed_at_ms=self.last_completed_at_ms,
             last_success_at_ms=self.last_success_at_ms,
