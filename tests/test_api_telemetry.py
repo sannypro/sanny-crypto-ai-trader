@@ -1,4 +1,5 @@
 import logging
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -86,7 +87,6 @@ async def test_api_telemetry_ignores_non_api_and_unmatched_routes(caplog):
     assert not any("api_request_telemetry" in record.getMessage() for record in caplog.records)
 
 
-
 @pytest.mark.asyncio
 async def test_api_telemetry_marks_unhandled_500_response_size_as_incomplete(caplog):
     app = FastAPI()
@@ -115,3 +115,56 @@ async def test_api_telemetry_marks_unhandled_500_response_size_as_incomplete(cap
     assert "response_bytes=0" in event
     assert "response_complete=False" in event
     assert "internal failure" not in event
+
+
+@pytest.mark.asyncio
+async def test_api_telemetry_counts_only_successfully_sent_response_bytes(caplog):
+    logger = logging.getLogger("test.api.telemetry")
+    middleware = APIRequestTelemetryMiddleware(
+        None,
+        api_prefix="/api/v1",
+        logger=logger,
+    )
+
+    async def app(scope, receive, send):
+        scope["route"] = SimpleNamespace(path="/api/v1/paper/send-failure")
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({
+            "type": "http.response.body",
+            "body": b"abc",
+            "more_body": True,
+        })
+        await send({
+            "type": "http.response.body",
+            "body": b"def",
+            "more_body": False,
+        })
+
+    middleware.app = app
+    sent_messages = []
+
+    async def send(message):
+        if message.get("body") == b"def":
+            raise OSError("simulated client disconnect")
+        sent_messages.append(message)
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    caplog.set_level(logging.INFO, logger="test.api.telemetry")
+    with pytest.raises(OSError, match="simulated client disconnect"):
+        await middleware(
+            {"type": "http", "method": "GET"},
+            receive,
+            send,
+        )
+
+    event = next(
+        record.getMessage()
+        for record in caplog.records
+        if "api_request_telemetry" in record.getMessage()
+    )
+    assert len(sent_messages) == 2
+    assert "status_code=200" in event
+    assert "response_bytes=3" in event
+    assert "response_complete=False" in event
