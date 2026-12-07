@@ -2,6 +2,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import event
 
 from sanny_crypto.paper.models import PaperAutoEntryCycleResponse
 from sanny_crypto.paper.shadow import HORIZONS_MS, PaperShadowTradeTracker
@@ -320,10 +321,34 @@ async def test_shadow_analytics_aggregates_all_candidates_and_reports_bounded_re
             updated_at_ms=NOW + 11_000,
         )
 
-        analytics = await repository.get_shadow_trade_analytics(
-            now_ms=NOW + 20_000,
-            sample_limit=2,
+        analytics_selects = []
+
+        def count_analytics_reads(
+            _connection, _cursor, statement, _parameters, _context, _many
+        ):
+            normalized = statement.lstrip().upper()
+            if normalized.startswith(("SELECT", "WITH")):
+                analytics_selects.append(statement)
+
+        event.listen(
+            repository.engine.sync_engine,
+            "before_cursor_execute",
+            count_analytics_reads,
         )
+        try:
+            analytics = await repository.get_shadow_trade_analytics(
+                now_ms=NOW + 20_000,
+                sample_limit=2,
+            )
+        finally:
+            event.remove(
+                repository.engine.sync_engine,
+                "before_cursor_execute",
+                count_analytics_reads,
+            )
+
+        # Two combined overall/by-stage CTE reads plus one bounded sample read.
+        assert len(analytics_selects) == 3
 
         all_time = analytics["all_time"]
         assert all_time["total_candidates"] == 3
@@ -349,6 +374,33 @@ async def test_shadow_analytics_aggregates_all_candidates_and_reports_bounded_re
     finally:
         await repository.close()
 
+
+
+@pytest.mark.asyncio
+async def test_shadow_analytics_returns_zero_scope_when_no_candidates_exist():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        analytics = await repository.get_shadow_trade_analytics(
+            now_ms=NOW + 1,
+            sample_limit=10,
+        )
+        for scope_name in ("all_time", "last_7d"):
+            scope = analytics[scope_name]
+            assert scope["total_candidates"] == 0
+            assert scope["tracking_candidates"] == 0
+            assert scope["fully_resolved_candidates"] == 0
+            assert scope["by_stage"] == []
+            assert scope["horizons"]["1h"]["resolved"] == 0
+            assert scope["horizons"]["1h"]["win_rate_pct"] is None
+        assert analytics["reason_sample"]["sampled_candidates"] == 0
+        assert analytics["reason_sample"]["complete"] is True
+    finally:
+        await repository.close()
 
 
 @pytest.mark.asyncio

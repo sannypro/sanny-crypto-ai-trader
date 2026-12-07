@@ -2,7 +2,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import inspect as sqlalchemy_inspect, text
+from sqlalchemy import event, inspect as sqlalchemy_inspect, text
 
 from sanny_crypto.paper.storage import (
     InsufficientPaperCashError,
@@ -452,11 +452,24 @@ async def test_decision_analytics_counts_primary_and_fallback_models_from_bounde
             )
             await repository.record_auto_entry_decision(response)
 
-        analytics = await repository.get_auto_entry_decision_analytics(
-            now_ms=NOW + 10,
-            timezone_name="Asia/Tokyo",
-            sample_limit=10,
-        )
+        select_statements = []
+
+        def count_selects(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.lstrip().upper().startswith("SELECT"):
+                select_statements.append(statement)
+
+        event.listen(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+        try:
+            analytics = await repository.get_auto_entry_decision_analytics(
+                now_ms=NOW + 10,
+                timezone_name="Asia/Tokyo",
+                sample_limit=10,
+            )
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+
+        # Six combined all-time/today audit reads plus five ledger summary reads.
+        assert len(select_statements) == 11
         all_time = analytics["all_time"]
         today = analytics["today"]
 
@@ -471,6 +484,57 @@ async def test_decision_analytics_counts_primary_and_fallback_models_from_bounde
         assert all_time["gemini_model_usage_sampled_decisions"] == 2
         assert all_time["gemini_model_usage_counts_complete"] is True
         assert today["gemini_fallback_used_decisions_count"] == 1
+    finally:
+        await repository.close()
+
+
+
+@pytest.mark.asyncio
+async def test_decision_analytics_derives_today_sample_from_newest_all_time_sample():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"), quote_currency="JPY", now_ms=NOW,
+        )
+        day_ms = 24 * 60 * 60 * 1000
+        for offset, state, reason in (
+            (-2 * day_ms, "disabled", "previous_day_old"),
+            (-day_ms, "no_trade", "previous_day_new"),
+            (-1, "no_trade", "today_only"),
+        ):
+            response = SimpleNamespace(
+                generated_at_ms=NOW + offset,
+                state=state,
+                scanner_eligible_pairs=2,
+                pairs_evaluated=1,
+                selected_pair=None,
+                selected_strategy=None,
+                selection_status=None,
+                gemini_assessments=[],
+                python_validations=[],
+                rejection_reasons=[reason],
+                paper_execution=None,
+            )
+            await repository.record_auto_entry_decision(response)
+
+        analytics = await repository.get_auto_entry_decision_analytics(
+            now_ms=NOW + 10,
+            timezone_name="Asia/Tokyo",
+            sample_limit=2,
+        )
+        all_time = analytics["all_time"]
+        today = analytics["today"]
+
+        assert all_time["total_decisions"] == 3
+        assert all_time["rejection_reason_sampled_decisions"] == 2
+        assert all_time["rejection_reason_counts_complete"] is False
+        assert today["total_decisions"] == 1
+        assert today["state_counts"] == {"no_trade": 1}
+        assert today["rejection_reason_sampled_decisions"] == 1
+        assert today["rejection_reason_counts_complete"] is True
+        assert today["rejection_reason_counts"] == [
+            {"reason": "today_only", "count": 1}
+        ]
     finally:
         await repository.close()
 
