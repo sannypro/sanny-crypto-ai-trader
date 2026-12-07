@@ -197,3 +197,46 @@ def test_dashboard_refresh_telemetry_sums_streamed_response_body_chunks(caplog):
     )
     assert "status=202" in record.message
     assert "response_bytes=12" in record.message
+
+
+def test_dashboard_refresh_telemetry_logs_500_when_app_raises_before_response_start(caplog):
+    import asyncio
+
+    import pytest
+
+    async def app(scope, receive, send):
+        raise RuntimeError("endpoint failed before response")
+
+    async def run_request():
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            return None
+
+        middleware = DashboardRefreshTelemetryMiddleware(app)
+        with pytest.raises(RuntimeError, match="endpoint failed before response"):
+            await middleware(
+                {
+                    "type": "http",
+                    "method": "GET",
+                    "path": "/api/v1/paper/activity",
+                    "headers": [],
+                    "query_string": b"",
+                    "server": ("test", 80),
+                    "client": ("127.0.0.1", 1234),
+                    "scheme": "http",
+                    "http_version": "1.1",
+                },
+                receive,
+                send,
+            )
+
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        asyncio.run(run_request())
+
+    record = next(
+        record for record in caplog.records if "dashboard_api_request" in record.message
+    )
+    assert "status=500" in record.message
+    assert "response_bytes=0" in record.message
