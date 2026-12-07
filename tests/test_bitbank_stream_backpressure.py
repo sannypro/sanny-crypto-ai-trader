@@ -67,7 +67,7 @@ def test_transaction_queue_overflow_is_separately_counted():
 def test_ticker_gets_service_after_bounded_transaction_burst():
     async def scenario():
         stream = BitbankPublicStream(socket_client=FakeSocketClient(), queue_maxsize=40)
-        for value in range(33):
+        for value in range(5):
             await stream._handle_message(message("transactions", "btc_jpy", value))
         await stream._handle_message(message("ticker", "btc_jpy", 500))
 

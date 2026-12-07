@@ -37,7 +37,7 @@ class BitbankPublicStream:
     bounded FIFO and are preferred over ticker snapshots to protect trade data.
     """
 
-    TRANSACTION_BURST_LIMIT = 32
+    TRANSACTION_BURST_LIMIT = 4
 
     def __init__(
         self,
