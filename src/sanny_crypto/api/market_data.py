@@ -370,14 +370,28 @@ async def market_wide_data_readiness(
     async def inspect_candidate(candidate):
         async with semaphore:
             try:
-                frames = await backtest_service.load_frames(
-                    candidate.pair,
-                    limit=settings.paper_auto_entry_candle_limit,
-                    now_ms=generated_at_ms,
+                summary_loader = getattr(backtest_service, "get_readiness_summary", None)
+                summary = (
+                    await summary_loader(
+                        candidate.pair,
+                        now_ms=generated_at_ms,
+                        required_counts={"1min": 9600, "5min": 1920, "15min": 640},
+                    )
+                    if callable(summary_loader) else None
                 )
-                readiness = readiness_engine.evaluate(
-                    candidate.pair, frames, now_ms=generated_at_ms
-                )
+                if summary is not None:
+                    readiness = readiness_engine.evaluate_summary(
+                        candidate.pair, summary, now_ms=generated_at_ms
+                    )
+                else:
+                    frames = await backtest_service.load_frames(
+                        candidate.pair,
+                        limit=settings.paper_auto_entry_candle_limit,
+                        now_ms=generated_at_ms,
+                    )
+                    readiness = readiness_engine.evaluate(
+                        candidate.pair, frames, now_ms=generated_at_ms
+                    )
                 return MarketWideReadinessCandidate(
                     scanner_candidate=candidate,
                     data_readiness=readiness,
