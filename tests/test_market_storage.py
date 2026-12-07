@@ -100,7 +100,13 @@ async def test_sqlite_repository_tracks_read_path_rows_and_drains_metrics():
         assert metrics["repository_read_count_candle_events_by_utc_day_rows_total"] == 1
         assert metrics["repository_read_get_persisted_candle_timestamps_count"] == 1
         assert metrics["repository_read_get_persisted_candle_timestamps_rows_total"] == 1
-        for method in ("list_events", "list_candle_events"):
+        for method in (
+            "count_candle_events_by_utc_day",
+            "count_candle_events_for_range",
+            "list_events",
+            "list_candle_events",
+            "get_persisted_candle_timestamps",
+        ):
             for phase in (
                 "connection_checkout", "statement_execution",
                 "result_materialization", "connection_release",
