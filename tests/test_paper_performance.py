@@ -25,6 +25,50 @@ class FakeMarket:
 
 
 @pytest.mark.asyncio
+async def test_valuation_position_read_is_one_narrow_query(tmp_path):
+    from sqlalchemy import event
+
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'valuation-read.db'}"
+    )
+    try:
+        await repository.initialize(now_ms=NOW - 1)
+        await repository.record_fill(
+            pair="btc_jpy",
+            side="buy",
+            quantity=Decimal("0.001"),
+            price=Decimal("10000000"),
+            fee_jpy=Decimal("12"),
+            idempotency_key="valuation-read-buy",
+            now_ms=NOW,
+        )
+        statements = []
+
+        def count_selects(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.lstrip().upper().startswith("SELECT"):
+                statements.append(statement)
+
+        event.listen(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+        try:
+            positions = await repository.get_open_positions_for_valuation()
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+
+        assert len(statements) == 1
+        assert "paper_positions.pair" in statements[0]
+        assert "paper_positions.quantity" in statements[0]
+        assert "paper_positions.cost_basis_jpy" in statements[0]
+        assert "paper_position_controls" not in statements[0]
+        assert positions == [{
+            "pair": "btc_jpy",
+            "quantity": Decimal("0.001"),
+            "cost_basis_jpy": Decimal("10012"),
+        }]
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_performance_report_marks_open_position_and_uses_ledger_fees(tmp_path):
     repository = SQLAlchemyPaperLedgerRepository(
         f"sqlite+aiosqlite:///{tmp_path / 'performance-open.db'}"
