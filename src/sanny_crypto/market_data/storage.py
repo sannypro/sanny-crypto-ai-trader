@@ -632,8 +632,10 @@ class SQLAlchemyMarketEventRepository:
                 ) m
             ),
             parsed AS (
-                -- Drop the wide JSON document immediately after extracting only
-                -- the fields needed for readiness validation and aggregation.
+                -- event_timestamp_ms is the canonical indexed timestamp. Keep the
+                -- payload timestamp integrity check as text equality, avoiding a
+                -- per-row regex and bigint cast while preserving malformed-row rejection.
+                -- Drop the wide JSON document after extracting required fields.
                 SELECT interval_name, interval_ms, now_ms, pair,
                        event_timestamp_ms, received_at_ms, event_id, source,
                        payload->>'pair' AS payload_pair,
