@@ -2,6 +2,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import event
 
 from sanny_crypto.paper.models import PaperAutoEntryCycleResponse
 from sanny_crypto.paper.shadow import HORIZONS_MS, PaperShadowTradeTracker
@@ -320,10 +321,34 @@ async def test_shadow_analytics_aggregates_all_candidates_and_reports_bounded_re
             updated_at_ms=NOW + 11_000,
         )
 
-        analytics = await repository.get_shadow_trade_analytics(
-            now_ms=NOW + 20_000,
-            sample_limit=2,
+        analytics_selects = []
+
+        def count_analytics_reads(
+            _connection, _cursor, statement, _parameters, _context, _many
+        ):
+            normalized = statement.lstrip().upper()
+            if normalized.startswith(("SELECT", "WITH")):
+                analytics_selects.append(statement)
+
+        event.listen(
+            repository.engine.sync_engine,
+            "before_cursor_execute",
+            count_analytics_reads,
         )
+        try:
+            analytics = await repository.get_shadow_trade_analytics(
+                now_ms=NOW + 20_000,
+                sample_limit=2,
+            )
+        finally:
+            event.remove(
+                repository.engine.sync_engine,
+                "before_cursor_execute",
+                count_analytics_reads,
+            )
+
+        # Two combined overall/by-stage CTE reads plus one bounded sample read.
+        assert len(analytics_selects) == 3
 
         all_time = analytics["all_time"]
         assert all_time["total_candidates"] == 3
