@@ -1,0 +1,62 @@
+"""Privacy-safe ASGI request telemetry for API read-path baselining."""
+
+from __future__ import annotations
+
+import logging
+from time import perf_counter_ns
+from typing import Any
+
+
+class APIRequestTelemetryMiddleware:
+    """Log bounded request metadata without URLs, headers, or response contents."""
+
+    def __init__(
+        self,
+        app: Any,
+        *,
+        api_prefix: str,
+        logger: logging.Logger | None = None,
+    ) -> None:
+        self.app = app
+        self.api_prefix = api_prefix.rstrip("/") or "/"
+        self.logger = logger or logging.getLogger("uvicorn.error")
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started_ns = perf_counter_ns()
+        status_code = 500
+        response_bytes = 0
+
+        async def measured_send(message: dict) -> None:
+            nonlocal status_code, response_bytes
+            if message.get("type") == "http.response.start":
+                status_code = int(message.get("status", 500))
+            elif message.get("type") == "http.response.body":
+                response_bytes += len(message.get("body", b""))
+            await send(message)
+
+        try:
+            await self.app(scope, receive, measured_send)
+        finally:
+            route = scope.get("route")
+            route_path = getattr(route, "path", None)
+            if (
+                isinstance(route_path, str)
+                and (
+                    route_path == self.api_prefix
+                    or route_path.startswith(self.api_prefix + "/")
+                )
+            ):
+                duration_ms = (perf_counter_ns() - started_ns) / 1_000_000
+                self.logger.info(
+                    "api_request_telemetry method=%s route=%s status_code=%d "
+                    "duration_ms=%.2f response_bytes=%d",
+                    scope.get("method", "UNKNOWN"),
+                    route_path,
+                    status_code,
+                    duration_ms,
+                    response_bytes,
+                )
