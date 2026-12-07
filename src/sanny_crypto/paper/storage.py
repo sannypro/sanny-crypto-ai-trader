@@ -23,6 +23,7 @@ from sqlalchemy import (
     update,
     func,
     or_,
+    true,
 )
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -1973,16 +1974,32 @@ class SQLAlchemyPaperLedgerRepository:
     ) -> dict:
         """Aggregate order, fill, fee and realized-exit metrics from persisted paper history."""
         async with self.engine.connect() as connection:
-            account = (await connection.execute(
-                select(paper_accounts).where(paper_accounts.c.account_id == account_id)
-            )).mappings().first()
-            if account is None:
-                raise LookupError("Paper account is not initialized.")
-            order_rows = (await connection.execute(
-                select(paper_orders.c.side, func.count().label("order_count"))
+            order_counts = (
+                select(
+                    paper_orders.c.side.label("side"),
+                    func.count().label("order_count"),
+                )
                 .where(paper_orders.c.account_id == account_id)
                 .group_by(paper_orders.c.side)
-            )).all()
+                .cte("paper_order_counts")
+            )
+            account_order_rows = (await connection.execute(
+                select(
+                    paper_accounts.c.initial_cash_jpy,
+                    paper_accounts.c.cash_balance_jpy,
+                    order_counts.c.side,
+                    order_counts.c.order_count,
+                )
+                .select_from(paper_accounts.outerjoin(order_counts, true()))
+                .where(paper_accounts.c.account_id == account_id)
+            )).mappings().all()
+            if not account_order_rows:
+                raise LookupError("Paper account is not initialized.")
+            account = account_order_rows[0]
+            order_rows = [
+                row for row in account_order_rows
+                if row["side"] is not None
+            ]
             fill_rows = (await connection.execute(
                 select(
                     paper_fills.c.side,
