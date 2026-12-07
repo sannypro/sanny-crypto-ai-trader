@@ -92,15 +92,15 @@ COMMON_FIELDS = """
            payload->>'interval' AS payload_interval,
            payload->>'timestamp' AS payload_timestamp,
            payload->>'is_closed' AS is_closed,
-           CASE WHEN payload->>'open' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
+           CASE WHEN payload->>'open' ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'
                 THEN (payload->>'open')::numeric END AS open_value,
-           CASE WHEN payload->>'high' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
+           CASE WHEN payload->>'high' ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'
                 THEN (payload->>'high')::numeric END AS high_value,
-           CASE WHEN payload->>'low' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
+           CASE WHEN payload->>'low' ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'
                 THEN (payload->>'low')::numeric END AS low_value,
-           CASE WHEN payload->>'close' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
+           CASE WHEN payload->>'close' ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'
                 THEN (payload->>'close')::numeric END AS close_value,
-           CASE WHEN payload->>'volume' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
+           CASE WHEN payload->>'volume' ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'
                 THEN (payload->>'volume')::numeric END AS volume_value
     FROM selected
 """
