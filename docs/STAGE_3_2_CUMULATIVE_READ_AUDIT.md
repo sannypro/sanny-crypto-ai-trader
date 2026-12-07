@@ -37,7 +37,7 @@ Several branches modify shared files:
 - `tests/test_paper_ledger.py` is changed by PRs #191, #192, and #193.
 - `tests/test_paper_performance.py` is changed by PRs #187 and #190.
 
-Although the code paths are intended to be distinct, same-file edits and test insertion points require an integration review. Do not merge all branches blindly. Integrate one change at a time onto a temporary integration branch, resolve only mechanical conflicts, run the full suite and PostgreSQL 16 isolated tests, inspect the resulting diff, and then update the draft PRs. Keep main untouched until explicit approval.
+Although the code paths are intended to be distinct, same-file edits and test insertion points require an integration review. Specifically, PRs #187 and #190 both insert tests at the top of `tests/test_paper_performance.py`, so that test file may need a manual conflict resolution. PR #187 also asserts that a portfolio snapshot performs 6 SELECTs; after PR #193 is applied, that expectation must become 5 in the combined integration test tree. This is an expected cross-PR test adjustment, not a reason to change PR #187's standalone test. Do not merge all branches blindly. Integrate one change at a time onto a temporary integration branch, resolve only mechanical conflicts, run the full suite and PostgreSQL 16 isolated tests, inspect the resulting diff, and then update the draft PRs. Keep main untouched until explicit approval.
 
 ## Correctness and safety boundaries
 
