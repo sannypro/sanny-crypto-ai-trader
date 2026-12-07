@@ -192,6 +192,9 @@ def test_manual_run_button_is_part_of_authenticated_overview():
     assert "if(refreshPromise===task)" in dashboard
     assert "let dashboardSessionGeneration = 0;" in dashboard
     assert "sessionGeneration!==dashboardSessionGeneration" in dashboard
+    assert dashboard.count("dashboardSessionGeneration+=1;") == 4
+    assert "async function logout()" in dashboard
+    assert "refreshPromise=null;" in dashboard
     assert "refreshPending" not in dashboard
 
 
