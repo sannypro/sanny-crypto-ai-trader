@@ -96,6 +96,9 @@ async def test_refresh_ingests_only_recent_fully_closed_candles():
     assert result["request_ms_avg"] >= 0
     assert result["request_ms_p95"] >= 0
     assert result["request_ms_max"] >= 0
+    assert result["ingest_ms_avg"] >= 0
+    assert result["ingest_ms_p95"] >= 0
+    assert result["ingest_ms_max"] >= 0
     assert all(source == "rest_historical" for source, _ in processor.calls)
     assert all(len(candles) == 1 for _, candles in processor.calls)
 
