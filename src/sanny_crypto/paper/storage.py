@@ -226,6 +226,7 @@ paper_entry_decision_audits = Table(
     Column("python_validations_json", JSON, nullable=False),
     Column("rejection_reasons_json", JSON, nullable=False),
     Column("execution_summary_json", JSON, nullable=True),
+    Column("decision_summary_json", JSON, nullable=True),
 )
 Index(
     "ix_paper_entry_decisions_generated",
@@ -319,6 +320,10 @@ class SQLAlchemyPaperLedgerRepository:
                     "ALTER TABLE public.paper_realized_exits "
                     "ADD COLUMN IF NOT EXISTS sell_order_id VARCHAR(64)"
                 ))
+                await connection.execute(text(
+                    "ALTER TABLE public.paper_entry_decision_audits "
+                    "ADD COLUMN IF NOT EXISTS decision_summary_json JSONB"
+                ))
                 # initialize_metadata() already enables RLS and conditionally revokes
                 # public/anon/authenticated grants for every table in this metadata.
                 # Repeating unconditional REVOKE statements here causes redundant
@@ -329,6 +334,7 @@ class SQLAlchemyPaperLedgerRepository:
                     ("paper_positions", "entry_order_id", "VARCHAR(64)"),
                     ("paper_realized_exits", "entry_order_id", "VARCHAR(64)"),
                     ("paper_realized_exits", "sell_order_id", "VARCHAR(64)"),
+                    ("paper_entry_decision_audits", "decision_summary_json", "JSON"),
                 )
                 for table_name, column_name, column_type in migrations:
                     existing_columns = await connection.run_sync(
@@ -1026,6 +1032,52 @@ class SQLAlchemyPaperLedgerRepository:
             ],
             "execution_summary_json": execution_summary,
         }
+        # Compact list projection: retain only fields needed for filtering and
+        # status badges. Full thesis, observations, and detailed execution/risk
+        # evidence remain exclusively in the canonical audit columns.
+        pair_summaries = {}
+        for item in gemini_items:
+            pair = str(item.get("pair", "")).strip().lower()
+            if pair:
+                pair_summaries.setdefault(pair, {})["ai"] = {
+                    key: item[key]
+                    for key in (
+                        "market_bias", "trend_state", "momentum_state",
+                        "volatility_risk", "liquidity_risk", "news_risk",
+                        "abstain", "model_used", "fallback_used",
+                    )
+                    if key in item
+                }
+        for item in python_items:
+            pair = str(item.get("pair", "")).strip().lower()
+            if pair:
+                pair_summaries.setdefault(pair, {})["python"] = {
+                    key: item[key]
+                    for key in (
+                        "state", "news_guard_state", "error_type",
+                        "passing_strategies", "rejection_reasons",
+                    )
+                    if key in item
+                }
+        for reason in values["rejection_reasons_json"]:
+            pair = self._pair_from_decision_reason(reason)
+            if pair:
+                pair_summaries.setdefault(pair, {}).setdefault(
+                    "rejection_reasons", []
+                ).append(reason)
+        values["decision_summary_json"] = {
+            "version": 1,
+            "pairs": [
+                {"pair": pair, **summary}
+                for pair, summary in sorted(pair_summaries.items())
+            ],
+            "rejection_reasons": values["rejection_reasons_json"][:40],
+            "execution": ({
+                "state": execution_summary.get("state"),
+                "pair": execution_summary.get("pair"),
+                "strategy": execution_summary.get("strategy"),
+            } if execution_summary else None),
+        }
         shadow_rows = []
         horizon_ms = {
             "1h": 60 * 60 * 1000,
@@ -1493,6 +1545,19 @@ class SQLAlchemyPaperLedgerRepository:
             "has_more": has_more,
             "next_cursor": next_cursor,
         }
+
+    @staticmethod
+    def _pair_from_decision_reason(reason: str) -> str | None:
+        """Extract a normalized pair suffix from a bounded decision reason."""
+        candidate = str(reason).rsplit(":", 1)[-1].strip().lower()
+        parts = candidate.split("_")
+        if (
+            len(parts) == 2
+            and all(part.isalnum() for part in parts)
+            and candidate.replace("_", "").isalnum()
+        ):
+            return candidate
+        return None
 
     async def get_auto_entry_decision_detail(self, audit_id: str) -> dict | None:
         """Return the complete private evidence for one decision audit."""
