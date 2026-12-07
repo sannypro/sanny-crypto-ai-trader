@@ -376,6 +376,32 @@ async def get_paper_activity(
     }
 
 
+@router.get("/activity/{audit_id}")
+async def get_paper_activity_detail(request: Request, audit_id: str) -> dict:
+    """Return complete private evidence for one decision after dashboard authentication."""
+    await require_dashboard_auth(request)
+    if (
+        len(audit_id) != 32
+        or any(char not in "0123456789abcdef" for char in audit_id)
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="audit_id must be a 32-character lowercase hex ID.",
+        )
+    repository = request.app.state.paper_ledger_repository
+    try:
+        decision = await repository.get_auto_entry_decision_detail(audit_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if decision is None:
+        raise HTTPException(status_code=404, detail="Decision audit not found.")
+    return {
+        "environment": "paper",
+        "live_trading_enabled": False,
+        "decision": decision,
+    }
+
+
 @router.get("/shadow-trades")
 async def get_paper_shadow_trades(
     request: Request,
