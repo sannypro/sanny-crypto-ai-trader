@@ -334,3 +334,20 @@ Ticker sample counts were 6–7 per window; transaction repository-write sample 
 5. Do not increase database write concurrency, alter transaction batching, change pool sizing, or modify strategy/risk/order execution until production subphase measurements identify a specific safe optimization.
 
 **Acceptance criteria:** CI (Ruff, pytest, dashboard build, secret-history audit) passes; Render deploy remains paper-only with live trading disabled; production logs show the new subphase metrics and per-window event deltas; at least three consecutive windows are observed to determine whether transaction queue depth is stable, rising, or falling. This stage is diagnostics only and must not claim a performance improvement.
+
+
+## Stage 2.28 — Repository write subphase and stream backlog diagnostics (implemented, merged, deployed; production windows pending)
+
+PR [#156](https://github.com/sannypro/sanny-crypto-ai-trader/pull/156) merged as `34841c7b1f07a97a59c1aaab6854e6e87b25b1f4`; merge commit `34841c7b1f07a97a59c1aaab6854e6e87b25b1f4`. Ruff passed and pytest reported 452 passed; dashboard Tailwind build and secret-history audit passed.
+
+Render deployment `dep-dcbb89k9v7es738p9q60` became Live. Replacement instance `srv-dc992o7lk1mc73e6o2og-z2tsc` completed startup at 13:28:23 UTC, connected Bitbank for 43 pairs at 13:28:24 UTC, and returned repeated `/api/v1/health` HTTP 200 responses. Startup preflight explicitly confirmed `trading_mode=paper` and `live_trading_enabled=False`.
+
+### Implemented diagnostics
+- Repository timing window: deduplication, connection/transaction acquisition, model serialization, SQL statement preparation, SQL execution, returned-result materialization, and transaction completion. Both single-event ticker writes and batched trade/candle writes contribute metrics.
+- Stream throughput window: ticker and transaction envelope arrival deltas, processed deltas, and queue depth at the start and end of each health interval.
+- Repository timing counters are drained with the existing per-health-window processor snapshot; cumulative stream counters remain compatible.
+- Tests cover repository phase counts and drain/reset behavior, processor aggregation of repository timing, and stream arrival/processed window fields.
+
+No schema, connection-pool size, write concurrency, batch size, queue bounds, fairness policy, persistence semantics, strategy, risk, ledger, or order-execution behavior changed.
+
+**Runtime status:** New instance startup and stream connection are verified, but the first Stage 2.28 health snapshot has not yet been captured. Collect at least three consecutive health windows and compare repository subphase averages/maxima, stream arrival versus processed deltas, queue start/end depths, and true drop/failure counters. Treat connection acquisition as SQLAlchemy transaction/connection acquisition (not a pure pool-checkout metric). Do not choose an optimization or claim a performance gain until these production observations are complete. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
