@@ -80,10 +80,10 @@ class SQLAlchemyMarketEventRepository:
         self._write_timing_window: Counter[str] = Counter()
 
     def _record_write_timing(self, phase: str, duration_ms: int) -> None:
-        self._write_timing_window[f\"{phase}_count\"] += 1
-        self._write_timing_window[f\"{phase}_total_ms\"] += duration_ms
-        self._write_timing_window[f\"{phase}_max_ms\"] = max(
-            self._write_timing_window[f\"{phase}_max_ms\"], duration_ms
+        self._write_timing_window[f"{phase}_count"] += 1
+        self._write_timing_window[f"{phase}_total_ms"] += duration_ms
+        self._write_timing_window[f"{phase}_max_ms"] = max(
+            self._write_timing_window[f"{phase}_max_ms"], duration_ms
         )
 
     def drain_write_timing_window(self) -> dict[str, int]:
