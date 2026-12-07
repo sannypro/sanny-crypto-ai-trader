@@ -186,11 +186,7 @@ class MarketDataProcessor:
                 self._add_result(summary, result)
             return summary
 
-        clock = (
-            received_at_ms
-            if received_at_ms is not None
-            else int(datetime.now(timezone.utc).timestamp() * 1000)
-        )
+        clock = int(datetime.now(timezone.utc).timestamp() * 1000)
         accepted: list[tuple[NormalizedMarketEvent, Transaction]] = []
         batch_seen: set[str] = set()
         async with self._write_semaphore:
