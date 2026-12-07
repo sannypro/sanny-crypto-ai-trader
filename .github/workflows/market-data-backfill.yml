@@ -9,6 +9,7 @@ on:
       - "src/sanny_crypto/database.py"
       - "src/sanny_crypto/backtest/service.py"
       - "src/sanny_crypto/market_data/backfill_worker.py"
+      - "src/sanny_crypto/api/market_data.py"
       - "src/sanny_crypto/market_data/storage.py"
   schedule:
     - cron: "*/5 * * * *"
