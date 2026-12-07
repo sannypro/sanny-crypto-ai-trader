@@ -82,6 +82,9 @@ class MarketDataProcessor:
         drain_repository = getattr(self.repository, "drain_write_timing_window", None)
         if callable(drain_repository):
             snapshot.update(drain_repository())
+        drain_pool = getattr(self.repository, "drain_pool_lifecycle_window", None)
+        if callable(drain_pool):
+            snapshot.update(drain_pool())
         return snapshot
 
     def _is_recent_historical_candle(
