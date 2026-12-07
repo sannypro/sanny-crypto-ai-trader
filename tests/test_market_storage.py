@@ -38,15 +38,52 @@ async def test_sqlite_repository_persists_and_deduplicates_events():
         assert timing["repository_serialize_count"] == 2
         assert timing["repository_statement_prepare_count"] == 2
         assert timing["repository_connection_acquire_count"] == 2
+        assert timing["repository_transaction_begin_count"] == 2
         assert timing["repository_sql_execute_count"] == 2
         assert timing["repository_result_materialize_count"] == 2
         assert timing["repository_transaction_complete_count"] == 2
+        assert timing["repository_connection_release_count"] == 2
         assert repository.drain_write_timing_window() == {}
 
         rows = await repository.list_events(limit=10, pair="BTC_JPY", event_type="ticker")
         assert len(rows) == 1
         assert rows[0].event_id == event.event_id
         assert rows[0].payload["last"] == "100"
+    finally:
+        await repository.close()
+
+
+
+
+@pytest.mark.asyncio
+async def test_sqlite_repository_rolls_back_and_releases_connection_after_write_error():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    fail_once = True
+
+    def fail_first_insert(connection, cursor, statement, parameters, context, executemany):
+        nonlocal fail_once
+        if fail_once and statement.lstrip().upper().startswith("INSERT INTO MARKET_EVENTS"):
+            fail_once = False
+            raise RuntimeError("synthetic repository write failure")
+
+    event.listen(repository.engine.sync_engine, "before_cursor_execute", fail_first_insert)
+    try:
+        item = _event()
+        with pytest.raises(RuntimeError, match="synthetic repository write failure"):
+            await repository.append_event(item)
+    finally:
+        event.remove(repository.engine.sync_engine, "before_cursor_execute", fail_first_insert)
+
+    try:
+        assert await repository.append_event(item) is True
+        timing = repository.drain_write_timing_window()
+        assert timing["repository_connection_acquire_count"] == 2
+        assert timing["repository_transaction_begin_count"] == 2
+        assert timing["repository_transaction_complete_count"] == 2
+        assert timing["repository_connection_release_count"] == 2
+        rows = await repository.list_events(limit=10)
+        assert len(rows) == 1
     finally:
         await repository.close()
 
@@ -72,6 +109,8 @@ async def test_sqlite_repository_bulk_appends_events_and_deduplicates():
         timing = repository.drain_write_timing_window()
         assert timing["repository_deduplication_count"] == 2
         assert timing["repository_connection_acquire_count"] == 2
+        assert timing["repository_transaction_begin_count"] == 2
+        assert timing["repository_connection_release_count"] == 2
         assert timing["repository_serialize_count"] == 2
         assert timing["repository_statement_prepare_count"] == 2
         assert timing["repository_sql_execute_count"] == 2

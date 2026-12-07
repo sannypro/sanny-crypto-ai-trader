@@ -208,11 +208,13 @@ class BitbankStreamIngestor:
         repository_phases = (
             "repository_deduplication",
             "repository_connection_acquire",
+            "repository_transaction_begin",
             "repository_serialize",
             "repository_statement_prepare",
             "repository_sql_execute",
             "repository_result_materialize",
             "repository_transaction_complete",
+            "repository_connection_release",
         )
         repository_fields: list[str] = []
         for phase in repository_phases:
