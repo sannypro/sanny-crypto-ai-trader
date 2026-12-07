@@ -1414,6 +1414,8 @@ function renderPositionActivity(scheduler,portfolio){
 
 let decisionAuditRows=[];
 let decisionRecords=[];
+const decisionDetailCache=new Map();
+const decisionDetailRequests=new Map();
 const decisionPageSize=20;
 let decisionNextCursor=null;
 let decisionHasMore=false;
@@ -1608,7 +1610,7 @@ function renderPairDecision(d,pair,ai,py,reasons,index){
   const aiEvidence=ai?'<div class="chips">'+signals.map(([k,v])=>'<span class="chip">'+safe(k)+': '+safe(v)+'</span>').join("")+'</div><p>'+safe(ai.thesis||"No AI thesis available.")+'</p><div class="subheading">AI observations</div>'+bulletItems(ai.observations)+'<div class="subheading">Risk flags</div>'+bulletItems(ai.risk_flags)+'<div class="subheading">Data gaps</div>'+bulletItems(ai.data_gaps):'<p>No AI assessment is recorded.</p>';
   const pyEvidence=py?'<div class="validation-row"><span>Python state</span><b>'+safe(py.state)+'</b></div><div class="validation-row"><span>News guard</span><b>'+safe(py.news_guard_state||"unknown")+'</b></div><div class="validation-row"><span>Passing strategies</span><b>'+safe(arr(py.passing_strategies).join(", ")||"None")+'</b></div><div class="subheading">Python rejection checks</div>'+bulletItems(arr(py.rejection_reasons).map(reasonCodeText)):'<p>No Python validation is recorded.</p>';
   const technical={audit_id:d.audit_id,pair,cycle_state:d.state,selection_status:d.selection_status,selected_pair:d.selected_pair,selected_strategy:d.selected_strategy,ai_assessment:ai,python_validation:py,execution_summary:executionSummary,risk_summary:riskSummary,pair_rejection_codes:reasons,cycle_rejection_codes:arr(d.rejection_reasons_json)};
-  return '<details class="decision" data-kind="pair" data-pair="'+safe(pair)+'"><summary><span class="tag '+kind+'">'+safe(headline)+'</span><div class="decision-main"><div class="decision-title">'+safe(pairLabel(pair))+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(ai?.model_used?providerText(ai.model_used):"AI model information unavailable")+'</div></div><span class="decision-time tag blue">'+safe(d.selected_strategy||"No strategy selected")+'</span></summary><div class="decision-content"><div class="cycle-context">Cycle context: '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated · Audit '+safe(String(d.audit_id||"").slice(0,8))+'</div>'+auditCoverageNote(d)+'<div class="subheading">Decision summary</div>'+why.map(r=>'<div class="reason-detail '+(filled?"good":"")+'">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Market scanner","Eligible",scannerDesc,"good")+stageRow("2","AI market review",dataBlock?"Blocked by data":aiBlock?"Not approved":ai?"Reviewed":"Not evaluated",aiDesc,dataBlock||aiBlock?"warn":ai?"good":"neutral")+stageRow("3","Python strategy",py?"Reached Python": "Not reached",pyDesc,py?.state==="passed"?"good":pythonFailed?"warn":"neutral")+stageRow("4","Walk-forward selection",passedPython?(selected?"Selected":"Not selected"):"Not run",wfDesc,selected?"good":"neutral")+stageRow("5","Paper execution",filled?"Simulated fill":executionBlocked?"Blocked":"No fill",exDesc,filled?"good":executionBlocked?"warn":"neutral")+'</div><div class="decision-evidence"><div class="evidence-box"><h4>AI analysis evidence</h4>'+aiEvidence+'</div><div class="evidence-box"><h4>Independent Python check</h4>'+pyEvidence+'</div></div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
+  return '<details class="decision" data-kind="pair" data-audit-id="'+safe(d.audit_id||"")+'" data-pair="'+safe(pair)+'"><summary><span class="tag '+kind+'">'+safe(headline)+'</span><div class="decision-main"><div class="decision-title">'+safe(pairLabel(pair))+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(ai?.model_used?providerText(ai.model_used):"AI model information unavailable")+'</div></div><span class="decision-time tag blue">'+safe(d.selected_strategy||"No strategy selected")+'</span></summary><div class="decision-content"><div class="decision-help" data-detail-status hidden>Full evidence loads when this decision is expanded.</div><div class="cycle-context">Cycle context: '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated · Audit '+safe(String(d.audit_id||"").slice(0,8))+'</div>'+auditCoverageNote(d)+'<div class="subheading">Decision summary</div>'+why.map(r=>'<div class="reason-detail '+(filled?"good":"")+'">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Market scanner","Eligible",scannerDesc,"good")+stageRow("2","AI market review",dataBlock?"Blocked by data":aiBlock?"Not approved":ai?"Reviewed":"Not evaluated",aiDesc,dataBlock||aiBlock?"warn":ai?"good":"neutral")+stageRow("3","Python strategy",py?"Reached Python": "Not reached",pyDesc,py?.state==="passed"?"good":pythonFailed?"warn":"neutral")+stageRow("4","Walk-forward selection",passedPython?(selected?"Selected":"Not selected"):"Not run",wfDesc,selected?"good":"neutral")+stageRow("5","Paper execution",filled?"Simulated fill":executionBlocked?"Blocked":"No fill",exDesc,filled?"good":executionBlocked?"warn":"neutral")+'</div><div class="decision-evidence"><div class="evidence-box"><h4>AI analysis evidence</h4>'+aiEvidence+'</div><div class="evidence-box"><h4>Independent Python check</h4>'+pyEvidence+'</div></div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
 }
 function renderCycleDecision(d,index){
   const reasons=arr(d.rejection_reasons_json);
@@ -1616,7 +1618,7 @@ function renderCycleDecision(d,index){
   const title=isCapacity?"Market capacity reached — full coin comparison unavailable":d.pairs_evaluated===0?"No pairs were evaluated":"Cycle-level decision";
   const reasonText=reasons.map(cycleReasonText);
   const technical={audit_id:d.audit_id,cycle_state:d.state,scanner_eligible_pairs:d.scanner_eligible_pairs,pairs_evaluated:d.pairs_evaluated,rejection_codes:reasons};
-  return '<details class="decision" data-kind="cycle"><summary><span class="tag warn">'+safe(stateText(d.state))+'</span><div class="decision-main"><div class="decision-title">'+safe(title)+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated</div></div><span class="decision-time tag blue">Cycle</span></summary><div class="decision-content"><div class="subheading">Why no coin-level decision is available</div>'+reasonText.map(r=>'<div class="reason-detail">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Scanner",d.scanner_eligible_pairs?"Eligible pairs found":"No eligible pair","Eligible pair: "+(d.scanner_eligible_pairs??0),"neutral")+stageRow("2","AI analysis",d.pairs_evaluated?"Reviewed":"Not run",(d.pairs_evaluated??0)+" coin(s) evaluated by AI.","neutral")+stageRow("3","Python / execution",d.state==="filled"?"Paper fill recorded":"Not reached",d.state==="filled"?"This cycle recorded a simulated paper fill.":"No coin-level Python or execution record was included in this cycle summary.","neutral")+'</div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
+  return '<details class="decision" data-kind="cycle" data-audit-id="'+safe(d.audit_id||"")+'"><summary><span class="tag warn">'+safe(stateText(d.state))+'</span><div class="decision-main"><div class="decision-title">'+safe(title)+'</div><div class="decision-caption">'+safe(dateTime(d.generated_at_ms))+' · '+safe(d.scanner_eligible_pairs??0)+' eligible · '+safe(d.pairs_evaluated??0)+' evaluated</div></div><span class="decision-time tag blue">Cycle</span></summary><div class="decision-content"><div class="subheading">Why no coin-level decision is available</div>'+reasonText.map(r=>'<div class="reason-detail">'+safe(r)+'</div>').join("")+'<div class="decision-stage-list">'+stageRow("1","Scanner",d.scanner_eligible_pairs?"Eligible pairs found":"No eligible pair","Eligible pair: "+(d.scanner_eligible_pairs??0),"neutral")+stageRow("2","AI analysis",d.pairs_evaluated?"Reviewed":"Not run",(d.pairs_evaluated??0)+" coin(s) evaluated by AI.","neutral")+stageRow("3","Python / execution",d.state==="filled"?"Paper fill recorded":"Not reached",d.state==="filled"?"This cycle recorded a simulated paper fill.":"No coin-level Python or execution record was included in this cycle summary.","neutral")+'</div><details class="technical"><summary>Technical details · developer view</summary><pre>'+safe(JSON.stringify(technical,null,2))+'</pre></details></div></details>';
 }
 function buildDecisionRecords(rows){
   const records=[];
@@ -2099,6 +2101,9 @@ async function recoverDashboardPassword(){
 async function logout(){
   try{await request("auth/logout",{method:"POST"})}catch(error){console.warn("Dashboard logout request failed",error)}
   connected=false;
+  decisionPageGeneration+=1;
+  decisionDetailCache.clear();
+  decisionDetailRequests.clear();
   if(timer)clearInterval(timer);
   timer=null;
   setAuthUI(false);
@@ -2303,6 +2308,48 @@ $("decisionSearch").addEventListener("input",renderDecisionExplorer);
 $("loadOlderDecisionsBtn").addEventListener("click",loadOlderDecisions);
 $("decisionFilter").addEventListener("change",renderDecisionExplorer);
 $("decisionSort").addEventListener("change",renderDecisionExplorer);
+$("activityList").addEventListener("toggle",event=>{
+  const card=event.target;
+  if(card instanceof HTMLDetailsElement&&card.matches("details.decision")&&card.open){
+    loadDecisionDetailOnExpand(card);
+  }
+},true);
+async function loadDecisionDetailOnExpand(card){
+  const auditId=String(card.dataset.auditId||"");
+  if(!connected||!auditId||decisionDetailCache.has(auditId)||decisionDetailRequests.has(auditId))return;
+  const generation=decisionPageGeneration;
+  const pair=String(card.dataset.pair||"");
+  const status=card.querySelector("[data-detail-status]");
+  if(status){status.hidden=false;status.textContent="Loading complete private evidence…";}
+  const task=(async()=>{
+    try{
+      const payload=await request("activity/"+encodeURIComponent(auditId));
+      if(!connected||generation!==decisionPageGeneration)return;
+      const detail=obj(payload.decision);
+      const row=decisionAuditRows.find(item=>String(item.audit_id||"")===auditId);
+      if(!row)return;
+      for(const key of ["gemini_assessments_json","python_validations_json","rejection_reasons_json","execution_summary_json"]){
+        if(Object.prototype.hasOwnProperty.call(detail,key))row[key]=detail[key];
+      }
+      decisionDetailCache.set(auditId,true);
+      decisionRecords=buildDecisionRecords(decisionAuditRows);
+      renderDecisionExplorer();
+      const replacement=[...document.querySelectorAll("#activityList details.decision")]
+        .find(item=>item.dataset.auditId===auditId&&(!pair||item.dataset.pair===pair));
+      if(replacement)replacement.open=true;
+    }catch(error){
+      if(status){status.hidden=false;status.textContent="Full evidence could not load. Expand again to retry.";}
+      if(connected&&generation===decisionPageGeneration){
+        showToast("Decision details unavailable",error.message||"Could not load the complete audit evidence.","error");
+      }
+    }finally{
+      decisionDetailRequests.delete(auditId);
+    }
+  })();
+  decisionDetailRequests.set(auditId,task);
+  await task;
+}
+
 $("expandDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=true));
 $("collapseDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=false));
 $("dashboardPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
