@@ -152,3 +152,38 @@ async def test_strategy_research_loads_each_timeframe_with_its_own_limit():
         ("btc_jpy", "5min", 60),
         ("btc_jpy", "15min", 60),
     ]
+
+@pytest.mark.asyncio
+async def test_strategy_research_reuses_preloaded_closed_frames_without_market_reads():
+    now = 1_800_000_000_000
+    market = IntervalMarketRepo({
+        interval: make_candle_events("btc_jpy", interval, now_ms=now, count=300)
+        for interval in ("1min", "5min", "15min")
+    })
+    news = NewsRepo([])
+    engine = CaptureStrategyEngine()
+    service = StrategyResearchService(market, news, engine=engine)
+
+    preloaded = {
+        interval: [
+            candle
+            for event in events
+            if (candle := service._closed_candle(event, now_ms=now)) is not None
+        ]
+        for interval, events in market.rows_by_interval.items()
+    }
+
+    result = await service.research(
+        "btc_jpy",
+        limit=250,
+        now_ms=now,
+        preloaded_frames=preloaded,
+    )
+
+    assert set(result) == {"1min", "5min", "15min"}
+    assert all(len(result[interval]) == 250 for interval in result)
+    assert market.calls == []
+    assert all(
+        result[interval][0].timestamp == preloaded[interval][-250].timestamp
+        for interval in result
+    )
