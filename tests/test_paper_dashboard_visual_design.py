@@ -20,7 +20,7 @@ def test_paper_dashboard_uses_tailwind_utilities_without_changing_trading_contro
     assert 'id="runNowBtn"' in dashboard
     assert 'id="dashboardCategoryTabs"' in dashboard
     assert 'request("scheduler/run-now"' in dashboard
-    assert 'request("activity?limit=100")' in dashboard
+    assert 'request("activity?limit=20")' in dashboard
 
 
 def test_paper_dashboard_keeps_reduced_motion_and_paper_only_notice():
