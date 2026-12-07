@@ -141,8 +141,9 @@ async def test_refresh_worker_forwards_priority_and_concurrency_settings(monkeyp
     captured = {}
 
     async def fake_refresh(client, processor, pairs, **kwargs):
-        captured.update(kwargs)
-        stop_event.set()
+        captured[tuple(kwargs["intervals"])] = kwargs
+        if len(captured) == 2:
+            stop_event.set()
         return {
             "requests": 0,
             "candles_received": 0,
@@ -163,9 +164,9 @@ async def test_refresh_worker_forwards_priority_and_concurrency_settings(monkeyp
         pair_concurrency=3,
     )
 
-    assert captured["priority_pairs"] == ["eth_jpy", "btc_jpy"]
-    assert captured["pair_concurrency"] == 3
-    assert captured["intervals"] == ("5min", "15min")
+    assert set(captured) == {("1min",), ("5min", "15min")}
+    assert all(item["priority_pairs"] == ["eth_jpy", "btc_jpy"] for item in captured.values())
+    assert all(item["pair_concurrency"] == 3 for item in captured.values())
 
 
 @pytest.mark.asyncio
@@ -246,16 +247,26 @@ async def test_refresh_rejects_empty_or_unsupported_interval_selection():
 
 
 @pytest.mark.asyncio
-async def test_refresh_worker_runs_slow_phase_before_fast_phase_to_preserve_1m_freshness(monkeypatch):
+async def test_slow_refresh_does_not_block_repeated_fast_refresh(monkeypatch):
     import sanny_crypto.market_data.candle_refresh as module
 
     stop_event = asyncio.Event()
-    calls = []
+    slow_started = asyncio.Event()
+    release_slow = asyncio.Event()
+    fast_calls = 0
 
     async def fake_refresh(client, processor, pairs, **kwargs):
-        calls.append(kwargs["intervals"])
-        if len(calls) == 2:
-            stop_event.set()
+        nonlocal fast_calls
+        intervals = kwargs["intervals"]
+        if intervals == ("5min", "15min"):
+            slow_started.set()
+            await release_slow.wait()
+        else:
+            fast_calls += 1
+            await asyncio.sleep(0)
+            if fast_calls == 2:
+                release_slow.set()
+                stop_event.set()
         return {
             "requests": 0,
             "candles_received": 0,
@@ -265,7 +276,15 @@ async def test_refresh_worker_runs_slow_phase_before_fast_phase_to_preserve_1m_f
             "failures": 0,
         }
 
+    async def immediate_wait_for(awaitable, timeout):
+        await asyncio.sleep(0)
+        if stop_event.is_set():
+            return await awaitable
+        awaitable.close()
+        raise TimeoutError
+
     monkeypatch.setattr(module, "refresh_recent_candles", fake_refresh)
+    monkeypatch.setattr(module.asyncio, "wait_for", immediate_wait_for)
     await run_candle_refresh_worker(
         object(),
         object(),
@@ -274,7 +293,8 @@ async def test_refresh_worker_runs_slow_phase_before_fast_phase_to_preserve_1m_f
         interval_seconds=30,
     )
 
-    assert calls == [("5min", "15min"), ("1min",)]
+    assert slow_started.is_set()
+    assert fast_calls == 2
 
 
 def test_slow_refresh_interval_protects_one_minute_freshness():
