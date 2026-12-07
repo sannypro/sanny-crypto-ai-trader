@@ -187,8 +187,12 @@ def test_manual_run_button_is_part_of_authenticated_overview():
     assert "The cycle did not complete within 15 minutes" in dashboard
     assert "the scheduler did not claim the job within 30 seconds" in dashboard
     assert "manualRunCooldownUntil,startedAt+120000" in dashboard
-    assert "refreshPending=true" in dashboard
-    assert "if(refreshPending&&connected)" in dashboard
+    assert "let refreshPromise = null;" in dashboard
+    assert "if(refreshPromise)return refreshPromise;" in dashboard
+    assert "if(refreshPromise===task)" in dashboard
+    assert "let dashboardSessionGeneration = 0;" in dashboard
+    assert "sessionGeneration!==dashboardSessionGeneration" in dashboard
+    assert "refreshPending" not in dashboard
 
 
 
