@@ -85,7 +85,9 @@ class BitbankStreamIngestor:
             }
         logger.info(
             "Bitbank public stream health: connected=%s reconnects=%d "
-            "queue_size=%d dropped_messages=%d ticker_pairs=%d ticker_events=%d "
+            "queue_size=%d dropped_messages=%d coalesced_ticker_messages=%d "
+            "dropped_ticker_messages=%d dropped_transaction_messages=%d "
+            "ticker_pairs=%d ticker_events=%d "
             "ticker_max_receive_age_seconds=%d ticker_max_exchange_event_age_seconds=%d "
             "transaction_pairs=%d transaction_events=%d "
             "transaction_max_receive_age_seconds=%d transaction_max_exchange_event_age_seconds=%d "
@@ -94,6 +96,9 @@ class BitbankStreamIngestor:
             self.reconnect_count,
             getattr(stream, "queue_size", -1),
             getattr(stream, "dropped_messages", 0),
+            getattr(stream, "coalesced_ticker_messages", 0),
+            getattr(stream, "dropped_ticker_messages", 0),
+            getattr(stream, "dropped_transaction_messages", 0),
             channels["ticker"]["pairs_seen"],
             channels["ticker"]["events"],
             channels["ticker"]["max_receive_age_seconds"],
