@@ -9,6 +9,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     cast,
+    case,
     Column,
     ForeignKey,
     Index,
@@ -1417,12 +1418,13 @@ class SQLAlchemyPaperLedgerRepository:
         sample_limit: int = 500,
         account_id: str = DEFAULT_PAPER_ACCOUNT_ID,
     ) -> dict:
-        """Return bounded, private decision aggregates and separately labelled ledger outcomes.
+        """Return bounded decision analytics for all-time and local-day periods.
 
-        Counts and strategy/fill-reference totals are SQL aggregates over the full audit
-        history. Rejection-reason details are calculated from at most sample_limit recent
-        audits per period and explicitly marked incomplete when older rows are omitted.
-        Realized P&L is account-level: realized-exit rows currently have no source decision ID.
+        Aggregate counts are computed for both periods in shared SQL statements.
+        The newest all-time sample also contains every row needed for the local-day
+        sample: if today's population exceeds the limit, its newest rows are the
+        all-time newest rows; otherwise all today's rows fit in that sample.
+        Rejection/model details remain explicitly sample-bounded.
         """
         if not 1 <= sample_limit <= 500:
             raise ValueError("Decision analytics sample limit must be between 1 and 500.")
@@ -1437,84 +1439,128 @@ class SQLAlchemyPaperLedgerRepository:
         )
         day_start_ms = int(day_start.timestamp() * 1000)
         audit_table = paper_entry_decision_audits
+        generated_at = audit_table.c.generated_at_ms
+        all_time_conditions = [generated_at <= now_ms]
+        today_condition = (generated_at >= day_start_ms) & (generated_at <= now_ms)
         order_id_expression = audit_table.c.execution_summary_json["paper_order_id"].as_string()
         fill_id_expression = audit_table.c.execution_summary_json["paper_fill_id"].as_string()
 
-        async def aggregate_period(connection, *, since_ms: int | None) -> dict:
-            conditions = [audit_table.c.generated_at_ms <= now_ms]
-            if since_ms is not None:
-                conditions.append(audit_table.c.generated_at_ms >= since_ms)
-            total_decisions = int((await connection.execute(
-                select(func.count()).select_from(audit_table).where(*conditions)
-            )).scalar_one())
+        async with self.engine.connect() as connection:
+            period_totals = (await connection.execute(
+                select(
+                    func.count().label("all_time_count"),
+                    func.count(case((today_condition, 1))).label("today_count"),
+                )
+                .select_from(audit_table)
+                .where(*all_time_conditions)
+            )).one()
+            total_all_time = int(period_totals.all_time_count)
+            total_today = int(period_totals.today_count)
 
             state_rows = (await connection.execute(
-                select(audit_table.c.state, func.count().label("decision_count"))
-                .where(*conditions)
+                select(
+                    audit_table.c.state,
+                    func.count().label("all_time_count"),
+                    func.count(case((today_condition, 1))).label("today_count"),
+                )
+                .where(*all_time_conditions)
                 .group_by(audit_table.c.state)
             )).all()
-            state_counts = {
-                str(row.state): int(row.decision_count) for row in state_rows
-            }
-            no_trade_count = state_counts.get("no_trade", 0)
-            filled_count = state_counts.get("filled", 0)
 
             strategy_rows = (await connection.execute(
                 select(
                     audit_table.c.selected_strategy,
-                    func.count().label("decision_count"),
+                    func.count().label("all_time_count"),
+                    func.count(case((today_condition, 1))).label("today_count"),
                 )
                 .where(
-                    *conditions,
+                    *all_time_conditions,
                     audit_table.c.selected_strategy.is_not(None),
                 )
                 .group_by(audit_table.c.selected_strategy)
                 .order_by(audit_table.c.selected_strategy.asc())
             )).all()
-            strategy_counts = {
-                str(row.selected_strategy): int(row.decision_count)
-                for row in strategy_rows
-            }
 
-            order_linked_count = int((await connection.execute(
-                select(func.count()).select_from(audit_table).where(
-                    *conditions, order_id_expression.is_not(None)
+            linked_counts = (await connection.execute(
+                select(
+                    func.count(case((order_id_expression.is_not(None), 1))).label(
+                        "all_time_orders"
+                    ),
+                    func.count(case((
+                        today_condition & order_id_expression.is_not(None), 1
+                    ))).label("today_orders"),
+                    func.count(case((fill_id_expression.is_not(None), 1))).label(
+                        "all_time_fills"
+                    ),
+                    func.count(case((
+                        today_condition & fill_id_expression.is_not(None), 1
+                    ))).label("today_fills"),
                 )
-            )).scalar_one())
-            fill_linked_count = int((await connection.execute(
-                select(func.count()).select_from(audit_table).where(
-                    *conditions, fill_id_expression.is_not(None)
-                )
-            )).scalar_one())
+                .select_from(audit_table)
+                .where(*all_time_conditions)
+            )).one()
 
             totals = (await connection.execute(
                 select(
-                    func.coalesce(func.sum(audit_table.c.scanner_eligible_pairs), 0),
-                    func.coalesce(func.sum(audit_table.c.pairs_evaluated), 0),
-                ).where(*conditions)
+                    func.coalesce(
+                        func.sum(audit_table.c.scanner_eligible_pairs), 0
+                    ).label("all_time_eligible"),
+                    func.coalesce(
+                        func.sum(case((
+                            today_condition, audit_table.c.scanner_eligible_pairs
+                        ), else_=0)), 0
+                    ).label("today_eligible"),
+                    func.coalesce(
+                        func.sum(audit_table.c.pairs_evaluated), 0
+                    ).label("all_time_evaluated"),
+                    func.coalesce(
+                        func.sum(case((
+                            today_condition, audit_table.c.pairs_evaluated
+                        ), else_=0)), 0
+                    ).label("today_evaluated"),
+                )
+                .select_from(audit_table)
+                .where(*all_time_conditions)
             )).one()
-            eligible_pair_evaluations = int(totals[0] or 0)
-            evaluated_pair_total = int(totals[1] or 0)
 
             sampled_rows = (await connection.execute(
                 select(
                     audit_table.c.rejection_reasons_json,
                     audit_table.c.gemini_assessments_json,
-                    audit_table.c.generated_at_ms,
+                    generated_at,
                 )
-                .where(*conditions)
+                .where(*all_time_conditions)
                 .order_by(
-                    audit_table.c.generated_at_ms.desc(),
+                    generated_at.desc(),
                     audit_table.c.audit_id.desc(),
                 )
                 .limit(sample_limit)
             )).mappings().all()
+
+        state_counts = {
+            str(row.state): int(row.all_time_count)
+            for row in state_rows if row.all_time_count
+        }
+        today_state_counts = {
+            str(row.state): int(row.today_count)
+            for row in state_rows if row.today_count
+        }
+        strategy_counts = {
+            str(row.selected_strategy): int(row.all_time_count)
+            for row in strategy_rows if row.all_time_count
+        }
+        today_strategy_counts = {
+            str(row.selected_strategy): int(row.today_count)
+            for row in strategy_rows if row.today_count
+        }
+
+        def summarize_sample(rows: list[dict], total_decisions: int) -> dict:
             reason_counts: dict[str, int] = {}
             gemini_model_assessment_counts: dict[str, int] = {}
             gemini_decisions_with_model_metadata = 0
             gemini_primary_model_decisions_count = 0
             gemini_fallback_used_decisions_count = 0
-            for row in sampled_rows:
+            for row in rows:
                 reasons = row["rejection_reasons_json"] or []
                 if isinstance(reasons, list):
                     for reason in reasons:
@@ -1545,7 +1591,7 @@ class SQLAlchemyPaperLedgerRepository:
                     if any(value is True for value in metadata_items):
                         gemini_fallback_used_decisions_count += 1
 
-            sampled_decisions = len(sampled_rows)
+            sampled_decisions = len(rows)
             reason_rows = [
                 {"reason": reason, "count": count}
                 for reason, count in sorted(
@@ -1555,23 +1601,16 @@ class SQLAlchemyPaperLedgerRepository:
             ]
             return {
                 "total_decisions": total_decisions,
-                "state_counts": state_counts,
-                "no_trade_count": no_trade_count,
-                "no_trade_rate_pct": (
-                    Decimal(no_trade_count) * Decimal("100") / Decimal(total_decisions)
-                    if total_decisions else Decimal("0")
-                ),
-                "filled_decisions_count": filled_count,
-                "order_linked_decisions_count": order_linked_count,
-                "fill_linked_decisions_count": fill_linked_count,
-                "unlinked_filled_decisions_count": max(0, filled_count - order_linked_count),
-                "fill_conversion_rate_pct": (
-                    Decimal(order_linked_count) * Decimal("100") / Decimal(total_decisions)
-                    if total_decisions else Decimal("0")
-                ),
-                "selected_strategy_counts": strategy_counts,
-                "scanner_eligible_pair_evaluations": eligible_pair_evaluations,
-                "evaluated_pair_total": evaluated_pair_total,
+                "state_counts": {},
+                "no_trade_count": 0,
+                "no_trade_rate_pct": Decimal("0"),
+                "filled_decisions_count": 0,
+                "order_linked_decisions_count": 0,
+                "fill_linked_decisions_count": 0,
+                "unlinked_filled_decisions_count": 0,
+                "selected_strategy_counts": {},
+                "scanner_eligible_pair_evaluations": 0,
+                "evaluated_pair_total": 0,
                 "rejection_reason_counts": reason_rows,
                 "rejection_reason_sample_limit": sample_limit,
                 "rejection_reason_sampled_decisions": sampled_decisions,
@@ -1590,9 +1629,47 @@ class SQLAlchemyPaperLedgerRepository:
                 "gemini_model_usage_counts_complete": sampled_decisions == total_decisions,
             }
 
-        async with self.engine.connect() as connection:
-            all_time = await aggregate_period(connection, since_ms=None)
-            today = await aggregate_period(connection, since_ms=day_start_ms)
+        all_time_sample = summarize_sample(sampled_rows, total_all_time)
+        today_rows = [
+            row for row in sampled_rows
+            if int(row["generated_at_ms"]) >= day_start_ms
+        ]
+        today_sample = summarize_sample(today_rows, total_today)
+
+        for summary, states, strategies, period_linked_orders, period_linked_fills, eligible, evaluated in (
+            (
+                all_time_sample, state_counts, strategy_counts,
+                int(linked_counts.all_time_orders), int(linked_counts.all_time_fills),
+                int(totals.all_time_eligible or 0), int(totals.all_time_evaluated or 0),
+            ),
+            (
+                today_sample, today_state_counts, today_strategy_counts,
+                int(linked_counts.today_orders), int(linked_counts.today_fills),
+                int(totals.today_eligible or 0), int(totals.today_evaluated or 0),
+            ),
+        ):
+            no_trade_count = states.get("no_trade", 0)
+            filled_count = states.get("filled", 0)
+            summary.update({
+                "state_counts": states,
+                "no_trade_count": no_trade_count,
+                "no_trade_rate_pct": (
+                    Decimal(no_trade_count) * Decimal("100") / Decimal(summary["total_decisions"])
+                    if summary["total_decisions"] else Decimal("0")
+                ),
+                "filled_decisions_count": filled_count,
+                "order_linked_decisions_count": period_linked_orders,
+                "fill_linked_decisions_count": period_linked_fills,
+                "unlinked_filled_decisions_count": max(0, filled_count - period_linked_orders),
+                "fill_conversion_rate_pct": (
+                    Decimal(period_linked_orders) * Decimal("100")
+                    / Decimal(summary["total_decisions"])
+                    if summary["total_decisions"] else Decimal("0")
+                ),
+                "selected_strategy_counts": strategies,
+                "scanner_eligible_pair_evaluations": eligible,
+                "evaluated_pair_total": evaluated,
+            })
 
         ledger = await self.get_performance_ledger_summary(account_id=account_id)
         return {
@@ -1600,8 +1677,8 @@ class SQLAlchemyPaperLedgerRepository:
             "timezone": timezone_name,
             "local_date": now_local.date().isoformat(),
             "today_start_ms": day_start_ms,
-            "all_time": all_time,
-            "today": today,
+            "all_time": all_time_sample,
+            "today": today_sample,
             "realized_ledger_outcomes": {
                 "attribution_scope": "account_level_only",
                 "individual_decision_attribution_available": False,
