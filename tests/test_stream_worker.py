@@ -127,6 +127,8 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
         if "Bitbank repository write window:" in record.message
     )
     assert "repository_sql_execute_samples=0" in repository_timing
+    assert "repository_transaction_begin_samples=0" in repository_timing
+    assert "repository_connection_release_samples=0" in repository_timing
 
     with caplog.at_level(logging.INFO):
         worker._log_health(FakeStream())
