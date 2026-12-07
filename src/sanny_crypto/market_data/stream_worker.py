@@ -350,13 +350,13 @@ class BitbankStreamIngestor:
             service_metrics.get("transactions_trade_records_max_per_envelope", 0)
         )
         records_per_envelope_avg = (
-            transaction_records // transaction_envelopes
-            if transaction_envelopes else 0
+            transaction_records / transaction_envelopes
+            if transaction_envelopes else 0.0
         )
         service_fields.extend((
             f"transactions_envelopes={transaction_envelopes}",
             f"transactions_trade_records_total={transaction_records}",
-            f"transactions_trade_records_per_envelope_avg={records_per_envelope_avg}",
+            f"transactions_trade_records_per_envelope_avg={records_per_envelope_avg:.2f}",
             f"transactions_trade_records_per_envelope_max={transaction_records_max}",
         ))
         for channel in ("ticker", "transactions"):

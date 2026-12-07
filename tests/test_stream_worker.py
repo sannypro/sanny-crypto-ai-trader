@@ -99,6 +99,16 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     )
     worker._record_service_dequeue(
         PublicStreamEvent(
+            room_name="transactions_btc_jpy",
+            channel="transactions",
+            pair="btc_jpy",
+            data={"transactions": [{"executed_at": 1_700_000_004_200}]},
+            received_at_ms=1_700_000_005_800,
+        ),
+        now_ms=1_700_000_006_000,
+    )
+    worker._record_service_dequeue(
+        PublicStreamEvent(
             room_name="ticker_btc_jpy",
             channel="ticker",
             pair="btc_jpy",
@@ -193,13 +203,13 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
         record.message for record in caplog.records
         if "Bitbank stream service window:" in record.message
     )
-    assert "transactions_queue_wait_samples=1" in service_timing
-    assert "transactions_queue_wait_ms_avg=500" in service_timing
+    assert "transactions_queue_wait_samples=2" in service_timing
+    assert "transactions_queue_wait_ms_avg=350" in service_timing
     assert "transactions_queue_wait_ms_max=500" in service_timing
     assert "transactions_processing_samples=1" in service_timing
     assert "transactions_processing_ms_avg=2500" in service_timing
-    assert "transactions_trade_records_total=2" in service_timing
-    assert "transactions_trade_records_per_envelope_avg=2" in service_timing
+    assert "transactions_trade_records_total=3" in service_timing
+    assert "transactions_trade_records_per_envelope_avg=1.50" in service_timing
     assert "transactions_trade_records_per_envelope_max=2" in service_timing
     assert "transactions_empty_envelopes=0" in service_timing
     assert "transactions_invalid_envelopes=0" in service_timing
