@@ -11,6 +11,21 @@ class FakeStream:
     transaction_queue_size = 2
     dropped_messages = 2
 
+    def drain_queue_metrics_window(self):
+        return {
+            "ticker_raw_received": 1,
+            "ticker_queue_added": 1,
+            "ticker_dequeued": 1,
+            "ticker_queue_high_water": 1,
+            "ticker_oldest_pending_age_ms": 25,
+            "transactions_raw_received": 3,
+            "transactions_queue_added": 3,
+            "transactions_dequeued": 2,
+            "transactions_dropped": 1,
+            "transactions_queue_high_water": 2,
+            "transactions_oldest_pending_age_ms": 250,
+        }
+
 
 def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     worker = object.__new__(BitbankStreamIngestor)
@@ -137,6 +152,22 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     assert "pool_connect_samples=0" in pool_timing
     assert "pool_checkout_samples=0" in pool_timing
     assert "pool_connection_age_samples=0" in pool_timing
+
+    queue_timing = next(
+        record.message for record in caplog.records
+        if "Bitbank stream queue window:" in record.message
+    )
+    assert "ticker_raw_received=1" in queue_timing
+    assert "ticker_queue_added=1" in queue_timing
+    assert "ticker_dequeued=1" in queue_timing
+    assert "ticker_queue_high_water=1" in queue_timing
+    assert "ticker_oldest_pending_age_ms=25" in queue_timing
+    assert "transactions_raw_received=3" in queue_timing
+    assert "transactions_queue_added=3" in queue_timing
+    assert "transactions_dequeued=2" in queue_timing
+    assert "transactions_dropped=1" in queue_timing
+    assert "transactions_queue_high_water=2" in queue_timing
+    assert "transactions_oldest_pending_age_ms=250" in queue_timing
 
     with caplog.at_level(logging.INFO):
         worker._log_health(FakeStream())
