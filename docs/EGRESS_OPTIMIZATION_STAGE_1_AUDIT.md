@@ -137,3 +137,22 @@ The Supabase organization Usage page's previous-cycle Total Egress breakdown is 
 ### Latest deployment safety
 
 The latest cache-boundary hardening commit passed GitHub CI (Ruff and Pytest). Render deployed it successfully; the new instance completed startup and returned `200 OK` from `/api/v1/health`. Paper mode remains enabled and live trading remains disabled.
+
+
+### Stage 2.4 — PostgreSQL-side backfill readiness summaries
+
+**Production status at 2026-12-07 03:25 UTC:** deployed and exercised by the scheduled backfill cycle.
+
+The historical backfill readiness scan previously called `BacktestService.load_frames()` for each candidate and transferred up to 9,600 1m + 1,920 5m + 640 15m candle models per pair into the application just to calculate readiness.
+
+The PostgreSQL repository now exposes `get_candle_readiness_summary()`. It selects the latest closed candle revisions, validates the OHLCV payload, deduplicates candle timestamps, and computes counts, first/last timestamps, large-gap counts, and timeframe overlap inside PostgreSQL. The worker consumes the compact three-interval summary and falls back to the existing full-frame implementation for repositories without PostgreSQL support.
+
+The summary query is bounded by a transaction-local `statement_timeout` (`CANDLE_COVERAGE_QUERY_TIMEOUT_MS`). The implementation does not change candle records, trading decisions, paper fills, or live-trading state.
+
+Regression coverage compares compact-summary readiness with the existing full-frame readiness for complete history and tests missing history, gaps, invalid OHLC, stale data, the worker's no-full-frame fast path, and SQLite fallback.
+
+**Live evidence:** the latest Render deployment (`dceb3798b5e6daa8c18c1f49b2414c302f65badf`) is `live`. The scheduled backfill cycle started normally, completed a four-pair readiness batch, and logged `Backfill readiness summary loaded` for all four checked pairs. Render health checks returned `200 OK`; no application warning/error logs were observed in the inspected deployment window. GitHub CI and dashboard CSS build both passed for the deployed commit.
+
+### Updated performance-measurement caveat
+
+A fresh `pg_stat_statements` inspection still shows the older full-frame window-function query at 15,878 calls / 47,037,424 rows and 669.82 ms mean execution time. These counters accumulated since the last statistics reset and include earlier deployments; they are **not** a post-Stage-2.4 baseline and must not be presented as current-cycle traffic. The new production worker logs prove the compact-summary code path is executing, but a clean before/after egress delta still requires a controlled observation window and a fresh counter snapshot.
