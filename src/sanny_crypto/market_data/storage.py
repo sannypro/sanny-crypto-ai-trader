@@ -609,8 +609,8 @@ class SQLAlchemyMarketEventRepository:
             ),
             selected AS (
                 SELECT c.interval_name, c.interval_ms, c.required_count,
-                       p.now_ms, m.pair, m.received_at_ms,
-                       m.event_id, m.source, m.payload
+                       p.now_ms, m.pair, m.event_timestamp_ms,
+                       m.received_at_ms, m.event_id, m.source, m.payload
                 FROM interval_config c
                 CROSS JOIN params p
                 CROSS JOIN LATERAL (
@@ -635,14 +635,11 @@ class SQLAlchemyMarketEventRepository:
                 -- Drop the wide JSON document immediately after extracting only
                 -- the fields needed for readiness validation and aggregation.
                 SELECT interval_name, interval_ms, now_ms, pair,
-                       received_at_ms, event_id, source,
+                       event_timestamp_ms, received_at_ms, event_id, source,
                        payload->>'pair' AS payload_pair,
                        payload->>'interval' AS payload_interval,
+                       payload->>'timestamp' AS payload_timestamp,
                        payload->>'is_closed' AS is_closed,
-                       CASE
-                           WHEN payload->>'timestamp' ~ '^-?[0-9]+$'
-                           THEN (payload->>'timestamp')::bigint
-                       END AS candle_ts,
                        CASE
                            WHEN payload->>'open' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
                            THEN (payload->>'open')::numeric
@@ -667,11 +664,12 @@ class SQLAlchemyMarketEventRepository:
             ),
             classified AS (
                 SELECT interval_name, interval_ms, received_at_ms, event_id,
-                    candle_ts,
+                    event_timestamp_ms AS candle_ts,
                     COALESCE(
-                        payload_pair = pair
+                        payload_timestamp = event_timestamp_ms::text
+                        AND payload_pair = pair
                         AND payload_interval = interval_name
-                        AND candle_ts IS NOT NULL AND candle_ts >= 0
+                        AND event_timestamp_ms >= 0
                         AND open_value > 0 AND high_value > 0
                         AND low_value > 0 AND close_value > 0
                         AND volume_value >= 0,
@@ -682,7 +680,7 @@ class SQLAlchemyMarketEventRepository:
                             WHEN is_closed = 'false' THEN false
                             WHEN is_closed = 'true' THEN true
                             WHEN source = 'rest_historical'
-                                THEN candle_ts + interval_ms <= now_ms
+                                THEN event_timestamp_ms + interval_ms <= now_ms
                             ELSE false
                         END,
                         false
