@@ -33,12 +33,21 @@ class APIRequestTelemetryMiddleware:
 
         async def measured_send(message: dict) -> None:
             nonlocal status_code, response_bytes, response_complete
-            if message.get("type") == "http.response.start":
+            message_type = message.get("type")
+            if message_type == "http.response.start":
+                await send(message)
                 status_code = int(message.get("status", 500))
-            elif message.get("type") == "http.response.body":
+                return
+
+            if message_type == "http.response.body":
+                # Count only bytes accepted by the ASGI server. A failed send
+                # must not be reported as transferred or as a complete response.
+                await send(message)
                 response_bytes += len(message.get("body", b""))
                 if not message.get("more_body", False):
                     response_complete = True
+                return
+
             await send(message)
 
         try:
