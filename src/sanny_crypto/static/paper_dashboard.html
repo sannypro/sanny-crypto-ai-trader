@@ -2109,6 +2109,7 @@ async function recoverDashboardPassword(){
     $("dashboardRecoveryToken").value="";
     $("dashboardNewPassword").value="";
     recoveryMode=false;passwordSetupRequired=false;
+    dashboardSessionGeneration+=1;
     connected=true;setAuthUI(true);setConnection("Authenticated","good");
     showToast("Password reset","Your dashboard password has been changed securely.","success");
     await refreshDashboard();
