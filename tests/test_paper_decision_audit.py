@@ -535,6 +535,12 @@ async def test_paginated_decision_page_uses_compact_projection_and_legacy_fallba
         assert "Long private thesis" not in str(listed)
         assert "private observation" not in str(listed)
         assert listed["decision_summary_json"]["version"] == 1
+        import json
+
+        full_detail = await repository.get_auto_entry_decision_detail(audit_id)
+        compact_bytes = len(json.dumps(listed, default=str, separators=(",", ":")).encode())
+        detail_bytes = len(json.dumps(full_detail, default=str, separators=(",", ":")).encode())
+        assert compact_bytes < detail_bytes
 
         # Simulate a historical row created before the nullable summary column.
         async with repository.engine.begin() as connection:
