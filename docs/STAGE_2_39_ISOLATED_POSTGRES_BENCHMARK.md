@@ -17,7 +17,7 @@ data, or production credentials.
 The workflow starts a disposable PostgreSQL 16 service container on a standard
 GitHub-hosted `ubuntu-latest` runner. It seeds deterministic synthetic candles
 for 43 pairs and all three readiness intervals, with two revisions per timestamp
-and occasional payload-timestamp mismatches. The fixture is created and destroyed
+with payload timestamps matching the indexed timestamp. The fixture is created and destroyed
 with the runner. No GitHub secrets are needed.
 
 ## Comparison method
