@@ -130,6 +130,14 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     assert "repository_transaction_begin_samples=0" in repository_timing
     assert "repository_connection_release_samples=0" in repository_timing
 
+    pool_timing = next(
+        record.message for record in caplog.records
+        if "Bitbank database pool window:" in record.message
+    )
+    assert "pool_connect_samples=0" in pool_timing
+    assert "pool_checkout_samples=0" in pool_timing
+    assert "pool_connection_age_samples=0" in pool_timing
+
     with caplog.at_level(logging.INFO):
         worker._log_health(FakeStream())
 
