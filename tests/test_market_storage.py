@@ -805,6 +805,10 @@ async def test_postgres_readiness_summary_uses_narrow_single_pass_aggregation():
     assert params["pair"] == "btc_jpy"
     assert "DISTINCT ON (interval_name, candle_ts)" in readiness_sql
     assert "payload->>'open'" in readiness_sql
+    assert "event_timestamp_ms AS candle_ts" in readiness_sql
+    assert "payload->>'timestamp' AS payload_timestamp" in readiness_sql
+    assert "payload_timestamp = event_timestamp_ms::text" in readiness_sql
+    assert "payload->>'timestamp' ~" not in readiness_sql
     assert "SELECT *" not in readiness_sql
     assert "gap_stats AS" not in readiness_sql
     assert readiness_sql.count("FROM payload_deduped") == 1
