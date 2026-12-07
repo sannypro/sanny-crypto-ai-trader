@@ -490,3 +490,28 @@ def test_stream_timing_window_drains_without_resetting_cumulative_metrics():
     assert processor.drain_stream_timing_window() == {}
     assert processor.metrics["stream_ticker_lock_wait_count"] == 2
     assert processor.metrics["stream_ticker_lock_wait_total_ms"] == 40
+
+    
+def test_processor_drains_repository_write_subphase_window():
+    class TimedRepository(MemoryRepository):
+        def __init__(self):
+            super().__init__()
+            self.window = {
+                "repository_sql_execute_count": 2,
+                "repository_sql_execute_total_ms": 2400,
+                "repository_sql_execute_max_ms": 1300,
+            }
+
+        def drain_write_timing_window(self):
+            snapshot = dict(self.window)
+            self.window.clear()
+            return snapshot
+
+    processor = MarketDataProcessor(TimedRepository())
+    processor._record_stream_timing("stream_ticker", "lock_wait", 25)
+
+    first = processor.drain_stream_timing_window()
+    assert first["stream_ticker_lock_wait_count"] == 1
+    assert first["repository_sql_execute_count"] == 2
+    assert first["repository_sql_execute_total_ms"] == 2400
+    assert processor.drain_stream_timing_window() == {}
