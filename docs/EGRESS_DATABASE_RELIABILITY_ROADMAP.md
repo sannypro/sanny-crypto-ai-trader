@@ -304,3 +304,20 @@ This first window overlapped initial 1m and 5m/15m candle refresh phases and a s
 
 **Next action:** Collect at least one full follow-up 60-second window after startup candle refresh and backfill-readiness work have ended. Compare the per-window ticker/transaction lock-wait and repository-write metrics, sample counts, queue depths, and true drop/failure counters. Do not change queue limits, fairness, write concurrency, schema, or trading behavior until the clean window confirms a persistent bottleneck. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
 
+
+
+## Stage 2.27 — Clean production windows and Stage 2.28 gate (2026-12-07)
+
+Documentation PR [#153](https://github.com/sannypro/sanny-crypto-ai-trader/pull/153) merged as 2810705f after all four checks passed (pytest, build, GitGuardian, reachable-history scan). Additional clean Render health snapshots at 12:58:38, 12:59:38, 13:00:40, and 13:01:43 UTC show stable per-window repository write time: ticker averages 1,174 ms in each sampled window; transaction averages 1,195–1,204 ms. Lock-wait averages were lower and variable (ticker 169–680 ms; transactions 232–345 ms). Stream remained connected with zero reconnects, zero true ticker/transaction drops, and zero ingestion failures. Queue depths were ticker 40–43 and transaction 21–37. Four consecutive 1m candle refreshes completed 43/43 pairs in 39.6–40.3 seconds with zero failures.
+
+The evidence confirms the steady measured cost is inside the repository call rather than primarily the shared semaphore wait. Code inspection shows ticker snapshots use SQLAlchemyMarketEventRepository.append_event (single-row INSERT in engine.begin()), while transaction batches use bounded multi-row append_events_with_ids. Existing repository_write timing wraps the entire repository call and cannot isolate SQLAlchemy pool checkout, statement execution, and transaction commit.
+
+### Stage 2.28 — Repository write sub-phase diagnostics (planned; no production behavior change)
+
+1. Add bounded per-health-window counters for repository connection/pool checkout, statement execution, and transaction commit, separately for single-event and batch append paths.
+2. Expose sample count, average, and maximum through the existing 60-second stream health snapshot; preserve cumulative metrics and avoid per-event log spam.
+3. Add deterministic unit tests for window drain/reset, cumulative preservation, empty windows, and timing attribution on success/failure paths.
+4. Keep SQL statements, batch sizes, pool size, transaction boundaries, schema/indexes, queue limits, fairness, and trading configuration unchanged in this diagnostic stage.
+5. Deploy only after CI passes; compare at least three clean production windows before selecting a later optimization. If checkout dominates, inspect pool saturation; if execute dominates, investigate Supavisor/Postgres statement latency and index/constraint work; if commit dominates, investigate transaction/network round-trip cost.
+
+Do not claim database write optimization or Supabase egress reduction from instrumentation alone. Keep TRADING_MODE=paper and LIVE_TRADING_ENABLED=false.
