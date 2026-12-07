@@ -4,7 +4,7 @@
 **Plan version:** 1.0  
 **Created:** 2026-12-07  
 **Target deadline:** 2027-01-06  
-**Status:** Stage 1 audit complete (previous-cycle billing attribution remains an evidence gap); Stage 2 database query optimization in progress. See the dated implementation evidence in `docs/EGRESS_OPTIMIZATION_STAGE_1_AUDIT.md` and verify production state before advancing.
+**Status:** Stage 1 audit complete (previous-cycle billing attribution remains an evidence gap); Stage 2 database query optimization complete through Stage 2.39. Stage 3 dashboard/API optimization is in progress. See the dated implementation evidence in `docs/EGRESS_OPTIMIZATION_STAGE_1_AUDIT.md` and verify production state before advancing.
 
 ## Mission
 
@@ -648,5 +648,38 @@ A cumulative `pg_stat_statements` snapshot for the readiness query showed 557 ca
 
 **Conclusion:** Stage 2.38 read-subphase instrumentation and four-window production acceptance pass. The main measured readiness cost is SQL execution plus a separate timeout-setup round trip; candle-history reads are faster and result materialization is negligible. Existing index selection is already appropriate. The transaction backlog recovered to a small stable queue with no drops or failures.
 
-**Next:** Stage 2.39 should prototype a semantics-preserving readiness-query optimization off the production path. Focus on reducing repeated JSON parsing and/or the extra timeout-setup round trip only if the current 15-second timeout guarantee can be retained. First prove payload timestamp consistency and exact result equivalence against representative persisted data; benchmark the candidate with bounded test data and compare query plans. Do not add another index, change production SQL, weaken statement timeouts, or change pool/concurrency settings without evidence. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+## Stage 2.39 — Readiness timestamp parsing optimization and isolated benchmark (complete; 2026-12-07)
+
+PR [#182](https://github.com/sannypro/sanny-crypto-ai-trader/pull/182) merged as `c6e06cca81f857c317c80a164250fae61626628f`. The readiness query uses indexed `event_timestamp_ms` as its canonical timestamp and retains payload integrity validation through exact text equality. Payload deduplication ordering, numeric/OHLC validation, closed-candle checks, gap checks, and the 15-second statement timeout remain unchanged. No schema/index/DDL, pool, concurrency, or timeout changes were made.
+
+Production read-only validation sampled the newest 1,000 candle rows for each of 43 pairs (43,000 rows) and the full selected readiness input for BTC, ETH, and XRP across all three intervals (36,480 rows): zero invalid timestamp values, zero payload/column timestamp mismatches, and zero pair mismatches. A warm-cache BTC readiness `EXPLAIN ANALYZE` with identical parameters measured 1,486 ms for the original query and 802 ms for the candidate. Both used the existing partial functional index and wrote no temp blocks. This is a bounded query experiment, not a universal latency or egress-reduction guarantee.
+
+Three independent isolated PostgreSQL 16 GitHub Actions benchmark runs compared regex/bigint timestamp parsing with indexed timestamp/text validation on 129,000 deterministic synthetic rows. All required exact result equivalence for the canonical fixture and passed. Seven-run median client-side results were:
+- Run 1: 6.063 ms baseline vs 4.609 ms candidate (23.98% lower).
+- Run 2: 6.351 ms vs 5.399 ms (14.99% lower).
+- Run 3: 9.826 ms vs 7.779 ms (20.83% lower).
+
+The synthetic fixture covers canonical positive-integer timestamp strings matching the indexed timestamp. It does not prove equivalence for malformed, non-canonical, negative, or leading-zero historical payloads. CI timings are comparative only and are not a Supabase production performance prediction. The benchmark used disposable PostgreSQL and synthetic data only; no Supabase development branch, production database connection/write, Render deployment, or trading configuration change was introduced.
+
+**Conclusion:** Stage 2.39 code and bounded validation are complete. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
+## Stage 3 — Initial dashboard/API read-path inventory (read-only; 2026-12-07)
+
+A static source review of `src/sanny_crypto/static/paper_dashboard.html` and its API handlers found:
+- The visible dashboard refreshes five resources in parallel every 30 seconds: activity, performance, portfolio, scheduler, and shadow trades.
+- Polling pauses while the tab is hidden and refreshes immediately when visible again; preserve this behavior.
+- Activity, shadow-trade, and portfolio reads are bounded. Market-wide readiness and Bitbank account assets are manual actions, not part of the periodic refresh.
+- The dashboard uses same-origin credentials and `cache: no-store`; preserve authentication and private-data boundaries.
+
+This source-level inventory does not establish actual production request counts, response bytes, cache hit rates, or Supabase egress contribution. A read-only Render log inspection found no existing per-request endpoint telemetry, so the runtime baseline cannot yet be quantified.
+
+## Stage 3.1 — Privacy-safe dashboard refresh telemetry (implementation; validation pending)
+
+The isolated integration branch adds ASGI middleware for only five dashboard refresh endpoints: `/paper/activity`, `/paper/performance`, `/paper/portfolio`, `/paper/scheduler`, and `/paper/shadow-trades`. Each completed request logs a fixed endpoint label, HTTP status, elapsed milliseconds, and actual ASGI response-body bytes.
+
+The middleware excludes query strings, headers, cookies, credentials, client IPs, response bodies, authentication endpoints, and unrelated API traffic. It adds no database queries, schema changes, external services, or persistent telemetry storage. It does not measure compressed wire bytes or Supabase egress.
+
+Tests cover successful responses, error status, emitted body-byte counting, and exclusion of auth/unrelated endpoints. CI and production verification are still pending for the integrated branch. Production measurement requires a separately approved Render deployment and bounded observation window.
+
+**Next:** validate Stage 3.1 against the current `main` tree, then obtain explicit approval before deployment. After deployment, measure per-endpoint request counts, status distribution, duration, and response bytes over a bounded observation window. Database-read timing and Supabase egress attribution remain separate evidence gaps; do not infer them from HTTP telemetry.
 
