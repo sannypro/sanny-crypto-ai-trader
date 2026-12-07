@@ -347,16 +347,14 @@ async def test_postgres_candle_history_uses_single_ordered_distinct_on_query():
     assert "SELECT DISTINCT ON (market_events.event_timestamp_ms)" in compiled
     assert "ORDER BY market_events.event_timestamp_ms DESC" in compiled
     assert "market_events.received_at_ms DESC" in compiled
+    assert "market_events.event_id DESC" in compiled
     assert "LIMIT 12000" in compiled
     assert "event_timestamp_ms >= 1799999000000" in compiled
     assert "event_timestamp_ms < 1799999500000" in compiled
-    assert "latest_candle_revisions" in compiled
-    assert "latest_candle_revisions.event_id" in compiled
-    assert "JOIN (" in compiled
-    # The DISTINCT ON selector carries only identifiers/timestamps, not the wide JSON payload.
-    selector = compiled.split("SELECT DISTINCT ON", 1)[1].split("FROM market_events", 1)[0]
-    assert "market_events.payload" not in selector
+    # Complete candle rows are selected directly; there is no per-row primary-key rejoin.
     assert "market_events.payload" in compiled
+    assert "JOIN (" not in compiled
+    assert "latest_candle_revisions" not in compiled
 
 
 
