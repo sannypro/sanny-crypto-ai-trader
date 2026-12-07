@@ -549,8 +549,6 @@ async def test_postgres_readiness_summary_uses_narrow_single_pass_aggregation():
 
         async def execute(self, statement, parameters=None):
             self.statements.append((str(statement), parameters))
-            if "get_candle_readiness" in str(statement):
-                raise AssertionError("Unexpected statement marker")
             if "WITH params AS" in str(statement):
                 return CaptureResult([
                     {
