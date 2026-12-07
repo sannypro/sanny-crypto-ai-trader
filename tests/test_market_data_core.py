@@ -496,11 +496,11 @@ def test_processor_drains_repository_write_subphase_window():
     class TimedRepository(MemoryRepository):
         def __init__(self):
             super().__init__()
-            self.window = Counter({
+            self.window = {
                 "repository_sql_execute_count": 2,
                 "repository_sql_execute_total_ms": 2400,
                 "repository_sql_execute_max_ms": 1300,
-            })
+            }
 
         def drain_write_timing_window(self):
             snapshot = dict(self.window)
