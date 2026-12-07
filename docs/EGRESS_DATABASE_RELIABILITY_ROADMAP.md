@@ -780,3 +780,18 @@ The following stages are ordered work packages, not claims of completion. Each o
 - Do not introduce schema/index changes merely to make a benchmark faster; first establish measured need and an approved migration path.
 - Preserve authentication, private data boundaries, historical decision evidence, candle readiness requirements, and existing exchange request pacing.
 - For every stage, report the exact commit/PR, tests and workflows, deployment state, and production observation separately. A green PR is not a production deployment; a live deployment is not proof of reduced egress.
+
+
+---
+
+## Stage 3.4 merge and production deployment verification (2026-12-07 22:36 UTC)
+
+PR [#207](https://github.com/sannypro/sanny-crypto-ai-trader/pull/207) was squash-merged with explicit user approval as commit `33741c26ebe7f2005bb91ce658f3c09ee4fa335c`. Render service `srv-dc992o7lk1mc73e6o2og` automatically deployed that exact commit as deploy `dep-dcbj8vjtqb8s73d3soo0`; Render reported status `live` at 22:35:56 UTC. The build completed successfully. The new instance logged `Application startup complete`, Bitbank stream connection for 43 pairs, and repeated `GET /api/v1/health` responses with HTTP 200. The prior instance began graceful shutdown and logged a bounded stream queue drain with 41 pending events. This verifies deployment and health, not a signed-in dashboard's pagination behavior or a measured production payload reduction. No manual deploy was triggered because auto-deploy was enabled and the merge commit already initiated deployment.
+
+## Stage 3.5 — compact decision summaries and detail-on-demand (started; design/audit only)
+
+Implementation branch: `perf/stage-3-5-decision-detail`, based on the Stage 3.4 merge commit. Design note: `docs/STAGE_3_5_DECISION_DETAIL_DESIGN.md`.
+
+Initial source audit confirms the current activity page selects and returns the complete audit rows, including verbose Gemini assessments, Python validations, rejection reasons, and execution/risk details. The dashboard immediately expands those payloads into coin-level decision cards, even when the user never opens a card. Stage 3.5 will retain the canonical full audit unchanged, return a compact summary projection for list/filter/count behavior, and load complete evidence from an authenticated detail endpoint on demand. Legacy rows must remain accessible without a bulk production backfill. Implementation, tests, and exact-head validation are pending; Stage 3.5 is not complete.
+
+The isolated Stage 3.5 branch must preserve cursor pagination, first-page analytics, all decision evidence, authentication, private RLS/grant boundaries, and dashboard behavior. Any additive nullable schema migration must be idempotent and tested on disposable SQLite/PostgreSQL. No production database write, Supabase development branch, or Render deployment is permitted during isolated implementation/benchmark validation.
