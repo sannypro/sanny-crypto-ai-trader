@@ -199,3 +199,50 @@ Next:
 5. Do not begin Stage 3 until Stage 2's bounded-query and reduced-unnecessary-read exit criteria are verified.
 
 No schema, data, credentials, scheduler settings, trading settings, or production rows were changed during this continuation.
+
+
+
+## Stage 2 production verification — Render and live database snapshot (2026-12-07 04:26 UTC)
+
+### Deployment verified
+
+Render workspace `My Workspace` was explicitly confirmed by the user for inspection. The correct service `sanny-crypto-ai-trader` is configured from this repository's `main` branch with automatic deploys on commit. Its latest deployment is **Live**:
+
+- Render service: `srv-dc992o7lk1mc73e6o2og`
+- Deployment: `dep-dcb35he8bjmc739u0eog`
+- Commit: `ed79e42c4293cdbdcf42b2085fd391b0e0e674ac`
+- Deploy finished: `2026-12-07T04:16:31Z`
+- Health-check requests in the observed logs returned HTTP 200.
+- Runtime readiness logs show the historical backfill readiness scanner loading compact summaries for individual pairs (three intervals per pair). This confirms the compact-summary path is active in the deployed runtime.
+- No error-level logs were found in the inspected 10-minute window. One shutdown interruption warning at the deployment boundary was observed and is consistent with the previous instance being replaced; it is not evidence of an active stuck cycle.
+
+### Production query statistics (read-only)
+
+A fresh read-only inspection of `pg_stat_statements` identified the compact readiness SQL by its `interval_config` / `CROSS JOIN LATERAL` shape:
+
+- Query ID `-7518966939622282953`: 48 calls, 144 result rows, 2,714.27 ms mean, 3,531.10 ms max.
+- Query ID `-2141068801297036676`: 20 calls, 60 result rows, 2,452.59 ms mean, 2,849.42 ms max.
+- A further related shape had one call, three rows, and 2,866.29 ms.
+- These are cumulative counters, not a clean isolated observation-window delta. Do not describe them as a measured before/after improvement.
+- The query returns only three interval summary rows per pair, but its multi-second execution time is a material optimization target. Investigate the full plan and index access patterns before making changes. Do not run `EXPLAIN ANALYZE` against the live production workload without a bounded load/safety review.
+- The existing partial index was previously confirmed in the planner-only `EXPLAIN` for a closed 1m candle lookup.
+
+### Deployment/region and runtime observations
+
+- Render service region is **Virginia**; the active Supabase database region is **Tokyo (ap-northeast-1)**. This cross-region placement is a plausible source of added round-trip latency and should be evaluated with actual connection/query timings before any region migration. Do not change regions or migrate resources in this stage.
+- The Render metrics endpoint returned sparse samples for the one-hour window; HTTP request count and latency series were empty, so no reliable p95 or request-volume claim is possible from this sample.
+- The observed candle refresh loop took about 82 seconds for a configured 60-second cadence and logged `next_delay_seconds=0.0`. This is a separate ingestion cadence finding, not proof of a Stage 2 query regression; carry it to the relevant ingestion/scheduler stage and do not change its behavior here.
+- Backfill readiness scanning continued to process compact summaries and completed historical tasks were visible in logs. A few task results reported all received candles as duplicates; this is normal deduplication evidence, not a failed persistence claim.
+
+### Updated Stage 2 decision
+
+**Stage 2 remains in progress; do not start Stage 3 yet.** Render deployment is now verified, and the compact readiness path is active. However, the query mean around 2.5–2.7 seconds, missing clean observation-window deltas, unavailable HTTP/cache endpoint metrics, and unresolved billing-period egress attribution prevent the Stage 2 exit criteria from being fully evidenced.
+
+Next safe actions:
+1. Trace the two compact readiness query variants to their exact callers and parameters; distinguish market-wide readiness scans from per-pair backfill readiness and real strategy-frame loads.
+2. Capture a time-bounded query-stat snapshot, wait through a representative production interval, then capture a second snapshot. Calculate deltas without resetting global statistics.
+3. Retrieve the application's status endpoint/cache metrics through a supported authenticated/read-only route, or instrument a compact safe status log if no route is accessible. Do not expose secrets.
+4. Evaluate the Virginia-to-Tokyo database round-trip cost before proposing any region move.
+5. Optimize only the identified slow readiness SQL if its plan and tests justify it; preserve the 9,600 / 1,920 / 640 readiness thresholds, freshness/continuity checks, authorization, idempotency, ledger, and risk behavior.
+
+No production configuration, database schema, rows, credentials, scheduler settings, or trading settings were changed during this verification.
