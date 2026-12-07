@@ -4,6 +4,8 @@ import time
 
 import pytest
 
+from sanny_crypto.backtest.engine import ShortTermBacktestEngine
+from sanny_crypto.backtest.service import BacktestService
 from sanny_crypto.market_data.models import NormalizedMarketEvent
 from sanny_crypto.news.models import NewsArticle
 from sanny_crypto.strategy.service import StrategyResearchService
@@ -154,36 +156,50 @@ async def test_strategy_research_loads_each_timeframe_with_its_own_limit():
     ]
 
 @pytest.mark.asyncio
-async def test_strategy_research_reuses_preloaded_closed_frames_without_market_reads():
+async def test_strategy_research_reuses_backtest_frames_without_market_reads():
     now = 1_800_000_000_000
-    market = IntervalMarketRepo({
+    rows = {
         interval: make_candle_events("btc_jpy", interval, now_ms=now, count=300)
         for interval in ("1min", "5min", "15min")
-    })
-    news = NewsRepo([])
-    engine = CaptureStrategyEngine()
-    service = StrategyResearchService(market, news, engine=engine)
-
-    preloaded = {
-        interval: [
-            candle
-            for event in events
-            if (candle := service._closed_candle(event, now_ms=now)) is not None
-        ]
-        for interval, events in market.rows_by_interval.items()
     }
+    snapshot_repository = IntervalMarketRepo(rows)
+    preloaded = await BacktestService(
+        snapshot_repository, ShortTermBacktestEngine()
+    ).load_frames("btc_jpy", limit=250, now_ms=now)
 
-    result = await service.research(
+    shared_repository = IntervalMarketRepo(rows)
+    shared_engine = CaptureStrategyEngine()
+    shared_service = StrategyResearchService(
+        shared_repository, NewsRepo([]), engine=shared_engine
+    )
+    shared_result = await shared_service.research(
         "btc_jpy",
         limit=250,
         now_ms=now,
         preloaded_frames=preloaded,
     )
 
-    assert set(result) == {"1min", "5min", "15min"}
-    assert all(len(result[interval]) == 250 for interval in result)
-    assert market.calls == []
-    assert all(
-        result[interval][0].timestamp == preloaded[interval][-250].timestamp
-        for interval in result
+    baseline_repository = IntervalMarketRepo(rows)
+    baseline_engine = CaptureStrategyEngine()
+    baseline_service = StrategyResearchService(
+        baseline_repository, NewsRepo([]), engine=baseline_engine
     )
+    baseline_result = await baseline_service.research(
+        "btc_jpy", limit=250, now_ms=now,
+    )
+
+    assert set(shared_result) == {"1min", "5min", "15min"}
+    assert all(len(shared_result[interval]) == 250 for interval in shared_result)
+    assert shared_repository.calls == []
+    assert snapshot_repository.calls == [
+        ("btc_jpy", "1min", 250),
+        ("btc_jpy", "5min", 250),
+        ("btc_jpy", "15min", 250),
+    ]
+    assert baseline_repository.calls == [
+        ("btc_jpy", "1min", 250),
+        ("btc_jpy", "5min", 250),
+        ("btc_jpy", "15min", 250),
+    ]
+    assert shared_engine.frames == baseline_engine.frames
+    assert shared_result == baseline_result
