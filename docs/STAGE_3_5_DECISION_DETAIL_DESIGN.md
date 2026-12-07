@@ -1,6 +1,6 @@
 # Stage 3.5 — Compact Decision Summaries and Detail-on-Demand
 
-Status: implementation branch opened; source audit complete; implementation and validation pending.
+Status: implementation in progress; authenticated detail endpoint, versioned compact projection, nullable schema migration, compact paginated read path, legacy compatibility, and dashboard lazy-loading are implemented on the isolated branch. Final exact-head validation and payload measurement remain pending.
 
 ## Baseline and source findings
 
