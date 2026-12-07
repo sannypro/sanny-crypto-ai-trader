@@ -141,12 +141,15 @@ class FakeStrategyResearchService:
 
     async def research(
         self, pair, *, limit, now_ms, fee_bps_per_side=None,
-        fee_source="configured_assumption",
+        fee_source="configured_assumption", preloaded_frames=None,
     ):
         self.research_kwargs.append({
             "pair": pair,
             "fee_bps_per_side": fee_bps_per_side,
             "fee_source": fee_source,
+            "preloaded_frame_counts": {
+                interval: len(rows) for interval, rows in (preloaded_frames or {}).items()
+            },
         })
         self.calls.append("python")
         return SimpleNamespace(
@@ -292,13 +295,14 @@ async def test_auto_entry_runs_gemini_then_python_then_walkforward_then_paper_ex
     assert calls == ["gemini", "python", "walkforward", "execution"]
     assert len(gemini.calls) == 1
     assert gemini.calls[0]["pair"] == "btc_jpy"
-    assert service.backtest_service.load_limits == [("btc_jpy", 300)]
+    assert service.backtest_service.load_limits == [("btc_jpy", 250)]
     assert gemini.calls[0]["closed_candles"]["1min"]
     assert market.depth_calls == 1
     assert service.strategy_research_service.research_kwargs == [{
         "pair": "btc_jpy",
         "fee_bps_per_side": Decimal("10.0000"),
         "fee_source": "bitbank_pair_metadata",
+        "preloaded_frame_counts": {"1min": 60, "5min": 60, "15min": 60},
     }]
     request, used_now = execution.requests[0]
     assert request.pair == "btc_jpy"
