@@ -188,3 +188,42 @@ def test_signed_supabase_cron_can_trigger_bounded_backfill_cycle():
     assert response.json()["trigger_source"] == "supabase-cron"
     assert response.json()["run_id"] == f"supabase-cron:{timestamp}"
     assert response.json()["max_tasks_per_cycle"] == 4
+
+
+def test_github_actions_backfill_verification_accepts_workflow_path_with_ref(monkeypatch):
+    from sanny_crypto.api import market_data
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "id": 47717518081,
+                "repository": {"full_name": "sannypro/sanny-crypto-ai-trader"},
+                "path": ".github/workflows/market-data-backfill.yml@refs/heads/main",
+                "event": "schedule",
+                "status": "in_progress",
+                "head_branch": "main",
+            }
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url, headers):
+            assert url.endswith("/actions/runs/47717518081")
+            assert headers["Authorization"] == "Bearer " + ("t" * 40)
+            return FakeResponse()
+
+    monkeypatch.setattr(
+        market_data.httpx, "AsyncClient", lambda timeout: FakeClient()
+    )
+    assert asyncio.run(
+        market_data.verify_github_actions_backfill_run(
+            "47717518081", "t" * 40
+        )
+    )
