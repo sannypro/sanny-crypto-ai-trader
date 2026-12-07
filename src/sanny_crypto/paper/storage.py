@@ -24,6 +24,7 @@ from sqlalchemy import (
     update,
     func,
     or_,
+    true,
 )
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -1157,12 +1158,7 @@ class SQLAlchemyPaperLedgerRepository:
         now_ms: int,
         sample_limit: int = 500,
     ) -> dict:
-        """Aggregate shadow markout quality over all rows and a trailing seven-day window.
-
-        Counts and horizon return statistics are database aggregates over the full
-        requested scope. Rejection-reason rankings are sampled from the newest bounded
-        rows and expose their coverage so a partial sample is never presented as complete.
-        """
+        """Aggregate shadow markouts with one combined overall/by-stage read per scope."""
         if not 1 <= sample_limit <= 2000:
             raise ValueError("Shadow analytics sample limit must be between 1 and 2000.")
 
@@ -1195,31 +1191,15 @@ class SQLAlchemyPaperLedgerRepository:
                 ),
             }
 
-        aggregate_columns = [
-            func.count().label("total_candidates"),
-            func.count().filter(
-                table.c.all_horizons_resolved.is_(False)
-            ).label("tracking_candidates"),
-            func.count().filter(
-                table.c.all_horizons_resolved.is_(True)
-            ).label("fully_resolved_candidates"),
-        ]
-        for horizon in horizon_names:
-            aggregate_columns.extend(
-                expression.label(name)
-                for name, expression in horizon_expressions(horizon).items()
-            )
-
-        def format_scope(row) -> dict:
-            raw = dict(row._mapping)
+        def format_scope(raw: dict, prefix: str) -> dict:
             horizons = {}
             for horizon in horizon_names:
-                resolved = int(raw[f"{horizon}_resolved"] or 0)
-                profitable = int(raw[f"{horizon}_profitable"] or 0)
-                losses = int(raw[f"{horizon}_loss"] or 0)
-                breakeven = int(raw[f"{horizon}_breakeven"] or 0)
-                average_return = raw[f"{horizon}_average_net_return_bps"]
-                average_pnl = raw[f"{horizon}_average_net_pnl_jpy"]
+                resolved = int(raw[f"{prefix}{horizon}_resolved"] or 0)
+                profitable = int(raw[f"{prefix}{horizon}_profitable"] or 0)
+                losses = int(raw[f"{prefix}{horizon}_loss"] or 0)
+                breakeven = int(raw[f"{prefix}{horizon}_breakeven"] or 0)
+                average_return = raw[f"{prefix}{horizon}_average_net_return_bps"]
+                average_pnl = raw[f"{prefix}{horizon}_average_net_pnl_jpy"]
                 horizons[horizon] = {
                     "resolved": resolved,
                     "profitable": profitable,
@@ -1238,9 +1218,11 @@ class SQLAlchemyPaperLedgerRepository:
                     ),
                 }
             return {
-                "total_candidates": int(raw["total_candidates"] or 0),
-                "tracking_candidates": int(raw["tracking_candidates"] or 0),
-                "fully_resolved_candidates": int(raw["fully_resolved_candidates"] or 0),
+                "total_candidates": int(raw[f"{prefix}total_candidates"] or 0),
+                "tracking_candidates": int(raw[f"{prefix}tracking_candidates"] or 0),
+                "fully_resolved_candidates": int(
+                    raw[f"{prefix}fully_resolved_candidates"] or 0
+                ),
                 "horizons": horizons,
             }
 
@@ -1248,11 +1230,30 @@ class SQLAlchemyPaperLedgerRepository:
             conditions = [table.c.generated_at_ms <= int(now_ms)]
             if since_ms is not None:
                 conditions.append(table.c.generated_at_ms >= since_ms)
-            overall_row = (await connection.execute(
-                select(*aggregate_columns).select_from(table).where(*conditions)
-            )).one()
+
+            overall_columns = [
+                func.count().label("total_candidates"),
+                func.count().filter(
+                    table.c.all_horizons_resolved.is_(False)
+                ).label("tracking_candidates"),
+                func.count().filter(
+                    table.c.all_horizons_resolved.is_(True)
+                ).label("fully_resolved_candidates"),
+            ]
+            for horizon in horizon_names:
+                overall_columns.extend(
+                    expression.label(name)
+                    for name, expression in horizon_expressions(horizon).items()
+                )
+            overall = (
+                select(*overall_columns)
+                .select_from(table)
+                .where(*conditions)
+                .cte("shadow_overall")
+            )
+
             stage_columns = [
-                table.c.blocked_stage,
+                table.c.blocked_stage.label("blocked_stage"),
                 func.count().label("total_candidates"),
                 func.count().filter(
                     table.c.all_horizons_resolved.is_(False)
@@ -1265,39 +1266,84 @@ class SQLAlchemyPaperLedgerRepository:
                     expressions[f"{horizon}_profitable"].label(f"{horizon}_profitable"),
                     expressions[f"{horizon}_loss"].label(f"{horizon}_loss"),
                 ])
-            stage_rows = (await connection.execute(
+            stages = (
                 select(*stage_columns)
                 .select_from(table)
                 .where(*conditions)
                 .group_by(table.c.blocked_stage)
-                .order_by(func.count().desc(), table.c.blocked_stage.asc())
+                .cte("shadow_stages")
+            )
+
+            combined_columns = [
+                overall.c.total_candidates.label("overall_total_candidates"),
+                overall.c.tracking_candidates.label("overall_tracking_candidates"),
+                overall.c.fully_resolved_candidates.label(
+                    "overall_fully_resolved_candidates"
+                ),
+                stages.c.blocked_stage.label("stage_blocked_stage"),
+                stages.c.total_candidates.label("stage_total_candidates"),
+                stages.c.tracking_candidates.label("stage_tracking_candidates"),
+            ]
+            for horizon in horizon_names:
+                for metric in (
+                    "resolved", "profitable", "loss", "breakeven",
+                    "average_net_return_bps", "average_net_pnl_jpy",
+                ):
+                    if metric in ("breakeven", "average_net_return_bps", "average_net_pnl_jpy"):
+                        combined_columns.append(
+                            getattr(overall.c, f"{horizon}_{metric}").label(
+                                f"overall_{horizon}_{metric}"
+                            )
+                        )
+                    else:
+                        combined_columns.append(
+                            getattr(overall.c, f"{horizon}_{metric}").label(
+                                f"overall_{horizon}_{metric}"
+                            )
+                        )
+                for metric in ("resolved", "profitable", "loss"):
+                    combined_columns.append(
+                        getattr(stages.c, f"{horizon}_{metric}").label(
+                            f"stage_{horizon}_{metric}"
+                        )
+                    )
+
+            rows = (await connection.execute(
+                select(*combined_columns)
+                .select_from(overall.outerjoin(stages, true()))
+                .order_by(
+                    stages.c.total_candidates.desc(),
+                    stages.c.blocked_stage.asc(),
+                )
             )).mappings().all()
+
+            first = dict(rows[0])
+            all_time_or_period = format_scope(first, "overall_")
             by_stage = []
-            for stage_row in stage_rows:
-                stage = dict(stage_row)
+            for row in rows:
+                stage = dict(row)
+                if stage["stage_total_candidates"] is None:
+                    continue
                 horizons = {}
                 for horizon in horizon_names:
-                    resolved = int(stage[f"{horizon}_resolved"] or 0)
-                    profitable = int(stage[f"{horizon}_profitable"] or 0)
+                    resolved = int(stage[f"stage_{horizon}_resolved"] or 0)
+                    profitable = int(stage[f"stage_{horizon}_profitable"] or 0)
                     horizons[horizon] = {
                         "resolved": resolved,
                         "profitable": profitable,
-                        "loss": int(stage[f"{horizon}_loss"] or 0),
+                        "loss": int(stage[f"stage_{horizon}_loss"] or 0),
                         "win_rate_pct": (
                             round(profitable * 100.0 / resolved, 2)
                             if resolved else None
                         ),
                     }
                 by_stage.append({
-                    "blocked_stage": str(stage["blocked_stage"]),
-                    "total_candidates": int(stage["total_candidates"] or 0),
-                    "tracking_candidates": int(stage["tracking_candidates"] or 0),
+                    "blocked_stage": str(stage["stage_blocked_stage"]),
+                    "total_candidates": int(stage["stage_total_candidates"]),
+                    "tracking_candidates": int(stage["stage_tracking_candidates"] or 0),
                     "horizons": horizons,
                 })
-            return {
-                **format_scope(overall_row),
-                "by_stage": by_stage,
-            }
+            return {**all_time_or_period, "by_stage": by_stage}
 
         async with self.engine.connect() as connection:
             all_time = await aggregate_scope(connection, since_ms=None)
