@@ -96,57 +96,74 @@ class StrategyResearchService:
 
     async def research(self, pair: str, *, limit: int = 200,
                        fee_bps_per_side=None, fee_source: str = "configured_assumption",
-                       now_ms: int | None = None) -> StrategyResearchResponse:
+                       now_ms: int | None = None,
+                       preloaded_frames: dict[str, list[AnalysisCandle]] | None = None
+                       ) -> StrategyResearchResponse:
         if not 60 <= limit <= 1000:
             raise ValueError("Strategy research lookback must be between 60 and 1000 candles.")
         now = now_ms if now_ms is not None else int(time.time() * 1000)
         normalized_pair = pair.strip().lower()
         frames: dict[str, list[AnalysisCandle]] = {}
-        candle_reader = getattr(self.market_repository, "list_candle_events", None)
-        if callable(candle_reader):
-            # Query each timeframe independently. A single LIMIT over the mixed
-            # 1m/5m/15m stream is biased toward 1m events and can silently crowd
-            # all 15m history out of the result set for active pairs.
-            for interval in ("1min", "5min", "15min"):
-                interval_events = await candle_reader(
-                    pair=normalized_pair,
-                    interval=interval,
-                    limit=limit,
+        if preloaded_frames is not None:
+            # The caller supplies the same normalized, closed, revision-deduplicated
+            # repository frames used for the Gemini snapshot. Slice to the research
+            # limit so the strategy engine sees the same bounded lookback.
+            frames = {
+                interval: [
+                    candle for candle in preloaded_frames.get(interval, [])
+                    if candle.pair == normalized_pair
+                    and candle.interval == interval
+                    and candle.is_closed is True
+                ][-limit:]
+                for interval in ("1min", "5min", "15min")
+            }
+        else:
+            frames: dict[str, list[AnalysisCandle]] = {}
+            candle_reader = getattr(self.market_repository, "list_candle_events", None)
+            if callable(candle_reader):
+                # Query each timeframe independently. A single LIMIT over the mixed
+                # 1m/5m/15m stream is biased toward 1m events and can silently crowd
+                # all 15m history out of the result set for active pairs.
+                for interval in ("1min", "5min", "15min"):
+                    interval_events = await candle_reader(
+                        pair=normalized_pair,
+                        interval=interval,
+                        limit=limit,
+                    )
+                    revisions: dict[int, tuple[int, AnalysisCandle]] = {}
+                    for event in interval_events:
+                        candle = self._closed_candle(event, now_ms=now)
+                        if candle is None or candle.pair != normalized_pair:
+                            continue
+                        current = revisions.get(candle.timestamp)
+                        if current is None or event.received_at_ms > current[0]:
+                            revisions[candle.timestamp] = (event.received_at_ms, candle)
+                    frames[interval] = sorted(
+                        (item[1] for item in revisions.values()),
+                        key=lambda item: item.timestamp,
+                    )[-limit:]
+            else:
+                # Backwards-compatible fallback for lightweight repositories used by
+                # integrations and tests that expose only the generic event query.
+                events = await self.market_repository.list_events(
+                    limit=1000, pair=normalized_pair, event_type="candle"
                 )
-                revisions: dict[int, tuple[int, AnalysisCandle]] = {}
-                for event in interval_events:
+                revisions: dict[tuple[str, int], tuple[int, AnalysisCandle]] = {}
+                for event in events:
                     candle = self._closed_candle(event, now_ms=now)
                     if candle is None or candle.pair != normalized_pair:
                         continue
-                    current = revisions.get(candle.timestamp)
+                    key = (candle.interval, candle.timestamp)
+                    current = revisions.get(key)
                     if current is None or event.received_at_ms > current[0]:
-                        revisions[candle.timestamp] = (event.received_at_ms, candle)
-                frames[interval] = sorted(
-                    (item[1] for item in revisions.values()),
-                    key=lambda item: item.timestamp,
-                )[-limit:]
-        else:
-            # Backwards-compatible fallback for lightweight repositories used by
-            # integrations and tests that expose only the generic event query.
-            events = await self.market_repository.list_events(
-                limit=1000, pair=normalized_pair, event_type="candle"
-            )
-            revisions: dict[tuple[str, int], tuple[int, AnalysisCandle]] = {}
-            for event in events:
-                candle = self._closed_candle(event, now_ms=now)
-                if candle is None or candle.pair != normalized_pair:
-                    continue
-                key = (candle.interval, candle.timestamp)
-                current = revisions.get(key)
-                if current is None or event.received_at_ms > current[0]:
-                    revisions[key] = (event.received_at_ms, candle)
-            for interval in ("1min", "5min", "15min"):
-                candles = [
-                    value[1] for key, value in revisions.items() if key[0] == interval
-                ]
-                frames[interval] = sorted(
-                    candles, key=lambda item: item.timestamp
-                )[-limit:]
+                        revisions[key] = (event.received_at_ms, candle)
+                for interval in ("1min", "5min", "15min"):
+                    candles = [
+                        value[1] for key, value in revisions.items() if key[0] == interval
+                    ]
+                    frames[interval] = sorted(
+                        candles, key=lambda item: item.timestamp
+                    )[-limit:]
         articles = await self.news_repository.list_recent(limit=200)
         guard = self._news_guard(articles, now_ms=now)
         return await asyncio.to_thread(
