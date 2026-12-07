@@ -33,6 +33,7 @@ async def test_valuation_position_read_is_one_narrow_query(tmp_path):
     )
     try:
         await repository.initialize(now_ms=NOW - 1)
+        assert await repository.get_open_positions_for_valuation() == []
         await repository.record_fill(
             pair="btc_jpy",
             side="buy",
@@ -64,6 +65,16 @@ async def test_valuation_position_read_is_one_narrow_query(tmp_path):
             "quantity": Decimal("0.001"),
             "cost_basis_jpy": Decimal("10012"),
         }]
+
+        portfolio = await repository.get_portfolio_snapshot(limit=1)
+        assert [
+            {
+                "pair": item.pair,
+                "quantity": item.quantity,
+                "cost_basis_jpy": item.cost_basis_jpy,
+            }
+            for item in portfolio.open_positions
+        ] == positions
     finally:
         await repository.close()
 
