@@ -709,3 +709,6 @@ For comparison, the same repository's `main` branch CI run [47898769918](https:/
 
 
 **Endpoint-coverage expansion (2026-12-07 19:49 UTC):** Added a parametrized regression test exercising all five configured dashboard refresh paths (`activity`, `performance`, `portfolio`, `scheduler`, and `shadow-trades`) through the ASGI middleware. This extends coverage beyond the two endpoints exercised by the FastAPI TestClient tests. The five new parameter cases have been committed but have **not yet been executed**; do not count them as passing. The existing seven isolated harness results above are unchanged and do not validate this new test code. Full project validation and Actions remain pending.
+
+
+**Five-endpoint component check (2026-12-07 19:50 UTC):** Executed a disposable pytest subprocess containing a reconstructed copy of the current middleware and the new five-case endpoint-coverage test: **5 passed in 0.03 s**. This validates the five endpoint-label matching cases in isolation only. It is not execution of the exact repository test module, does not validate FastAPI application registration or the complete package, and does not replace Ruff, full pytest, dashboard build, or GitHub Actions. The exact PR head `34edd80569e27b9f8e855d6a1ca38f2847976659` still has no push-triggered workflow run; PR #205 remains Draft and unmerged.
