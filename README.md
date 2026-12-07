@@ -290,3 +290,13 @@ The FastAPI lifespan now logs whether the Bitbank stream background task was sch
 ## Stage 2.22 — Stream worker log routing diagnostics
 
 Production confirmed the Bitbank stream background task was scheduled, but worker startup/connection logs were absent while the candle refresh and health endpoint remained active. The worker now uses the same configured Uvicorn error logger as the application lifecycle, and a wrapper logs coroutine entry before invoking the worker. This isolates logger-routing issues from task scheduling/execution. No stream, database, candle-refresh, or trading behavior was changed; runtime verification remains pending.
+
+
+### Bitbank stream reliability — latest stages (2026-12-07)
+
+- **Stage 2.23:** PR [#147](https://github.com/sannypro/sanny-crypto-ai-trader/pull/147) deployed separate bounded ticker/transaction queues, ticker coalescing, and transaction-priority fairness. Production showed no true ticker/transaction drops or ingestion failures; ticker backlog/fairness required further work.
+- **Stage 2.24:** PR [#148](https://github.com/sannypro/sanny-crypto-ai-trader/pull/148) tightened the transaction burst limit from 32 to 4. Production ticker event counts increased steadily; queue pressure remained.
+- **Stage 2.25:** PR [#149](https://github.com/sannypro/sanny-crypto-ai-trader/pull/149) added per-channel queue depths and processing throughput/latency. Long-running Render snapshots show ticker queue generally 40–43, transaction queue varying and reaching 73 in the observed sample; average event-processing time was about 1.51 s for ticker and 1.68 s for transactions. At 12:34 UTC, the candle refresh completed 43/43 pairs in 42.4 s with 11 batches and zero failures; average lock wait was 680 ms and persistence 1,344 ms. These are bounded observations, not egress or latency guarantees.
+- **Stage 2.26:** PR [#150](https://github.com/sannypro/sanny-crypto-ai-trader/pull/150) merged as 98959cd7. CI (Ruff, pytest, Tailwind build, secret-history scan) passed. It adds separate stream semaphore-wait and repository-write latency metrics for ticker and transaction channels. Render deployment dep-dcbafksipgvc73bb59hg built successfully but was still update_in_progress at the latest check; the replacement instance had only logged the Uvicorn launch line, while the previous instance continued returning health 200. Runtime verification is pending.
+
+The growing transaction queue is the next measured concern. Do not change queue bounds, fairness, persistence semantics, or trading logic until Stage 2.26's lock-wait versus repository-write metrics identify the bottleneck. Keep TRADING_MODE=paper and LIVE_TRADING_ENABLED=false.
