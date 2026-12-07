@@ -62,6 +62,23 @@ class BacktestService:
             "hit_rate_pct": round(self._frame_cache_hits * 100 / total, 1) if total else 0.0,
         }
 
+    async def get_readiness_summary(
+        self,
+        pair: str,
+        *,
+        now_ms: int,
+        required_counts: dict[str, int],
+    ) -> dict[str, dict[str, int | None]] | None:
+        """Use a database-side summary when the repository supports it."""
+        loader = getattr(self.repository, "get_candle_readiness_summary", None)
+        if not callable(loader):
+            return None
+        return await loader(
+            pair=pair,
+            now_ms=now_ms,
+            required_counts=required_counts,
+        )
+
     @staticmethod
     def _closed_candle(event: NormalizedMarketEvent, *, now_ms: int) -> AnalysisCandle | None:
         payload = dict(event.payload)

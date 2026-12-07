@@ -509,3 +509,19 @@ async def test_candle_history_page_rejects_end_before_start():
             start_timestamp_ms=2_000,
             end_timestamp_ms=2_000,
         )
+
+
+@pytest.mark.asyncio
+async def test_sqlite_repository_uses_full_readiness_fallback_instead_of_postgres_summary():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        summary = await repository.get_candle_readiness_summary(
+            pair="btc_jpy",
+            now_ms=1_800_000_000_000,
+            required_counts={"1min": 9600, "5min": 1920, "15min": 640},
+        )
+        assert summary is None
+    finally:
+        await repository.close()
+

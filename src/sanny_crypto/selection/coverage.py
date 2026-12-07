@@ -177,3 +177,147 @@ class SelectionDataReadiness:
             common_coverage_minutes=common_coverage_minutes,
             blocking_reasons=reasons,
         )
+
+    def evaluate_summary(
+        self,
+        pair: str,
+        summary: dict[str, dict[str, int | None]],
+        *,
+        now_ms: int,
+    ) -> SelectionDataReadinessResponse:
+        """Evaluate compact database-side candle statistics without loading candle rows."""
+        normalized = pair.strip().lower()
+        intervals = ("1min", "5min", "15min")
+        rows = {name: summary.get(name, {}) for name in intervals}
+        counts = {
+            name: int(rows[name].get("candle_count", 0) or 0)
+            for name in intervals
+        }
+        gaps = {
+            name: int(rows[name].get("gap_count", 0) or 0)
+            for name in intervals
+        }
+        reasons: list[str] = []
+        for interval, minimum in REQUIRED_COUNTS.items():
+            if counts[interval] < minimum:
+                reasons.append(
+                    f"insufficient_{interval}_candles:{counts[interval]}_of_{minimum}"
+                )
+            if int(rows[interval].get("invalid_or_unclosed_count", 0) or 0):
+                reasons.append(f"invalid_or_unclosed_{interval}_candles")
+            if int(rows[interval].get("non_monotonic_count", 0) or 0):
+                reasons.append(f"non_monotonic_{interval}_timestamps")
+            if gaps[interval]:
+                reasons.append(f"large_{interval}_candle_gaps:{gaps[interval]}")
+            if int(rows[interval].get("invalid_ohlc_count", 0) or 0):
+                reasons.append(f"invalid_ohlc_{interval}_candles")
+
+        available_ranges = [
+            (
+                int(rows[interval]["first_ts"]),
+                int(rows[interval]["last_ts"]) + INTERVAL_MS[interval],
+            )
+            for interval in intervals
+            if counts[interval] > 0
+            and rows[interval].get("first_ts") is not None
+            and rows[interval].get("last_ts") is not None
+        ]
+        common_coverage_minutes = None
+        if len(available_ranges) == 3:
+            common_start = max(start for start, _ in available_ranges)
+            common_end = min(end for _, end in available_ranges)
+            common_coverage_minutes = max(0, common_end - common_start) // 60_000
+            if common_coverage_minutes < MINIMUM_COMMON_COVERAGE_MINUTES:
+                reasons.append(
+                    "insufficient_common_timeframe_overlap:"
+                    f"{common_coverage_minutes}_of_{MINIMUM_COMMON_COVERAGE_MINUTES}_minutes"
+                )
+
+        latest_close_by_interval = {
+            interval: (
+                int(rows[interval]["last_ts"]) + INTERVAL_MS[interval]
+                if counts[interval] > 0 and rows[interval].get("last_ts") is not None
+                else None
+            )
+            for interval in intervals
+        }
+        latest_age_by_interval = {
+            interval: (
+                Decimal(max(0, now_ms - close_ms)) / Decimal("1000")
+                if close_ms is not None else None
+            )
+            for interval, close_ms in latest_close_by_interval.items()
+        }
+        latest_close = latest_close_by_interval["1min"]
+        latest_age = latest_age_by_interval["1min"]
+
+        if latest_close is None:
+            reasons.append("no_closed_1min_candle_history")
+        for interval, close_ms in latest_close_by_interval.items():
+            if close_ms is not None and now_ms < close_ms:
+                reasons.append(f"latest_{interval}_close_timestamp_is_in_the_future")
+        if (
+            latest_age is not None
+            and latest_age > MAX_LATEST_1M_AGE_SECONDS
+            and latest_close is not None
+            and now_ms >= latest_close
+        ):
+            reasons.append("latest_1min_candle_is_stale")
+
+        gap_reasons = any(gaps.values()) or any(
+            reason.startswith(("invalid_or_unclosed_", "non_monotonic_"))
+            or reason.startswith("invalid_ohlc_")
+            for reason in reasons
+        )
+        stale_reasons = any(
+            reason in {
+                "latest_1min_close_timestamp_is_in_the_future",
+                "latest_5min_close_timestamp_is_in_the_future",
+                "latest_15min_close_timestamp_is_in_the_future",
+                "latest_1min_candle_is_stale",
+            }
+            for reason in reasons
+        )
+        missing_reasons = any(reason.startswith("insufficient_") for reason in reasons)
+        status = (
+            "gapped_data" if gap_reasons
+            else "stale_data" if stale_reasons
+            else "insufficient_data" if missing_reasons
+            else "ready"
+        )
+        readiness_code = {
+            "ready": "READY",
+            "insufficient_data": "PENDING_DATA",
+            "stale_data": "STALE_DATA",
+            "gapped_data": "DATA_GAP",
+        }[status]
+        return SelectionDataReadinessResponse(
+            pair=normalized,
+            generated_at_ms=now_ms,
+            status=status,
+            readiness_code=readiness_code,
+            eligible_for_walk_forward=status == "ready",
+            observed_1m_candles=counts["1min"],
+            observed_5m_candles=counts["5min"],
+            observed_15m_candles=counts["15min"],
+            latest_1m_close_timestamp_ms=latest_close,
+            latest_1m_age_seconds=latest_age,
+            latest_5m_close_timestamp_ms=latest_close_by_interval["5min"],
+            latest_5m_age_seconds=latest_age_by_interval["5min"],
+            latest_15m_close_timestamp_ms=latest_close_by_interval["15min"],
+            latest_15m_age_seconds=latest_age_by_interval["15min"],
+            one_minute_gap_count=gaps["1min"],
+            five_minute_gap_count=gaps["5min"],
+            fifteen_minute_gap_count=gaps["15min"],
+            first_1m_timestamp_ms=(
+                int(rows["1min"]["first_ts"])
+                if rows["1min"].get("first_ts") is not None else None
+            ),
+            last_1m_timestamp_ms=(
+                int(rows["1min"]["last_ts"])
+                if rows["1min"].get("last_ts") is not None else None
+            ),
+            common_coverage_minutes=common_coverage_minutes,
+            blocking_reasons=reasons,
+        )
+

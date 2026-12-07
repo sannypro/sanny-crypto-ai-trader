@@ -314,3 +314,100 @@ async def test_backfill_readiness_timeout_defers_only_affected_pair(monkeypatch)
 
     assert summary["readiness_scan_failures"] == 1
     assert {task[0] for task in captured["tasks"]} == {"btc_jpy"}
+
+
+@pytest.mark.asyncio
+async def test_backfill_worker_uses_database_readiness_summary_without_loading_candles(
+    monkeypatch,
+):
+    now_ms = 1_800_000_000_000
+    candidate = SimpleNamespace(
+        pair="btc_jpy", state="eligible", enabled=True,
+        exchange_status="NORMAL", rejection_reasons=[],
+    )
+
+    class Catalog:
+        async def get_pairs(self):
+            return ["btc_jpy"]
+
+        async def get_statuses(self):
+            return []
+
+    class Market:
+        async def get_tickers(self, *, quote_currency):
+            return []
+
+    class Scanner:
+        def scan(self, *args, **kwargs):
+            return SimpleNamespace(candidates=[candidate], eligible_count=1, universe_count=1)
+
+    class Backtest:
+        async def get_readiness_summary(self, pair, *, now_ms, required_counts):
+            assert pair == "btc_jpy"
+            assert now_ms == now_ms_expected
+            assert required_counts == {"1min": 9600, "5min": 1920, "15min": 640}
+            summary = {}
+            for interval, duration, count in (
+                ("1min", 60_000, 9600),
+                ("5min", 300_000, 1920),
+                ("15min", 900_000, 640),
+            ):
+                last = now_ms - 2 * duration
+                summary[interval] = {
+                    "candle_count": count,
+                    "first_ts": last - (count - 1) * duration,
+                    "last_ts": last,
+                    "invalid_or_unclosed_count": 0,
+                    "invalid_ohlc_count": 0,
+                    "gap_count": 0,
+                    "non_monotonic_count": 0,
+                }
+            return summary
+
+        async def load_frames(self, *args, **kwargs):
+            raise AssertionError("full candle rows should not be loaded on the summary path")
+
+    now_ms_expected = now_ms
+    calls = {}
+
+    async def fake_runner(repository, client, processor, tasks, *, now_ms, max_tasks):
+        calls["tasks"] = tasks
+        return {
+            "tasks_attempted": 0,
+            "tasks_completed": 0,
+            "tasks_partial": 0,
+            "tasks_failed": 0,
+            "tasks_deferred": 0,
+            "tasks_skipped_completed": 0,
+            "budget_exhausted": False,
+        }
+
+    async def empty_unfinished():
+        return []
+
+    application = SimpleNamespace(
+        state=SimpleNamespace(
+            settings=SimpleNamespace(quote_currency="JPY", paper_auto_entry_candle_limit=12000),
+            bitbank_catalog_client=Catalog(),
+            bitbank_public_client=Market(),
+            market_scanner_engine=Scanner(),
+            backtest_service=Backtest(),
+            paper_ledger_repository=SimpleNamespace(
+                list_unfinished_backfill_tasks=empty_unfinished
+            ),
+            market_data_processor=object(),
+        )
+    )
+    monkeypatch.setattr(backfill_worker, "run_resumable_backfill_tasks", fake_runner)
+    worker = HistoricalBackfillWorker(
+        application=application,
+        interval_seconds=300,
+        initial_delay_seconds=0,
+        max_tasks_per_cycle=12,
+    )
+
+    summary = await worker.run_cycle(now_ms=now_ms)
+
+    assert summary["tasks_attempted"] == 0
+    assert calls["tasks"] == []
+

@@ -169,17 +169,37 @@ class HistoricalBackfillWorker:
         async def needs_backfill(candidate) -> str | None:
             nonlocal checked_candidates, pairs_needing_history
             async with semaphore:
-                frames = await application.state.backtest_service.load_frames(
-                    candidate.pair,
-                    limit=settings.paper_auto_entry_candle_limit,
-                    now_ms=checked_at_ms,
-                    interval_limits=REQUIRED_COUNTS,
-                    log_progress=True,
-                    history_window_multiplier=2,
+                backtest_service = application.state.backtest_service
+                summary_loader = getattr(backtest_service, "get_readiness_summary", None)
+                summary = (
+                    await summary_loader(
+                        candidate.pair,
+                        now_ms=checked_at_ms,
+                        required_counts=REQUIRED_COUNTS,
+                    )
+                    if callable(summary_loader) else None
                 )
-                readiness = SelectionDataReadiness().evaluate(
-                    candidate.pair, frames, now_ms=checked_at_ms
-                )
+                if summary is not None:
+                    readiness = SelectionDataReadiness().evaluate_summary(
+                        candidate.pair, summary, now_ms=checked_at_ms
+                    )
+                    LOGGER.info(
+                        "Backfill readiness summary loaded: pair=%s intervals=%d",
+                        candidate.pair.lower(),
+                        len(summary),
+                    )
+                else:
+                    frames = await backtest_service.load_frames(
+                        candidate.pair,
+                        limit=settings.paper_auto_entry_candle_limit,
+                        now_ms=checked_at_ms,
+                        interval_limits=REQUIRED_COUNTS,
+                        log_progress=True,
+                        history_window_multiplier=2,
+                    )
+                    readiness = SelectionDataReadiness().evaluate(
+                        candidate.pair, frames, now_ms=checked_at_ms
+                    )
                 needs_history = requires_historical_backfill(readiness)
                 checked_candidates += 1
                 if needs_history:

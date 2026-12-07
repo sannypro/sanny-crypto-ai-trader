@@ -126,3 +126,69 @@ def test_readiness_blocks_invalid_ohlc_values():
     result = SelectionDataReadiness().evaluate("btc_jpy", frames, now_ms=NOW)
     assert result.status == "gapped_data"
     assert "invalid_ohlc_1min_candles" in result.blocking_reasons
+
+
+def complete_summary(pair="btc_jpy", now_ms=NOW):
+    from sanny_crypto.backtest.engine import INTERVAL_MS
+
+    summary = {}
+    for interval, count in REQUIRED_COUNTS.items():
+        duration = INTERVAL_MS[interval]
+        last_timestamp = now_ms - 2 * duration
+        first_timestamp = last_timestamp - (count - 1) * duration
+        summary[interval] = {
+            "candle_count": count,
+            "first_ts": first_timestamp,
+            "last_ts": last_timestamp,
+            "invalid_or_unclosed_count": 0,
+            "invalid_ohlc_count": 0,
+            "gap_count": 0,
+            "non_monotonic_count": 0,
+        }
+    return summary
+
+
+def test_summary_readiness_matches_full_frame_readiness_for_complete_history():
+    engine = SelectionDataReadiness()
+    from_frames = engine.evaluate("btc_jpy", complete_frames(), now_ms=NOW)
+    from_summary = engine.evaluate_summary(
+        "btc_jpy", complete_summary(), now_ms=NOW,
+    )
+
+    assert from_summary.status == from_frames.status == "ready"
+    assert from_summary.readiness_code == from_frames.readiness_code == "READY"
+    assert from_summary.observed_1m_candles == from_frames.observed_1m_candles
+    assert from_summary.observed_5m_candles == from_frames.observed_5m_candles
+    assert from_summary.observed_15m_candles == from_frames.observed_15m_candles
+    assert from_summary.latest_1m_age_seconds == from_frames.latest_1m_age_seconds
+    assert from_summary.latest_5m_age_seconds == from_frames.latest_5m_age_seconds
+    assert from_summary.latest_15m_age_seconds == from_frames.latest_15m_age_seconds
+    assert from_summary.common_coverage_minutes == from_frames.common_coverage_minutes
+
+
+def test_summary_readiness_preserves_missing_gap_ohlc_and_stale_blockers():
+    engine = SelectionDataReadiness()
+
+    missing = complete_summary()
+    missing["1min"]["candle_count"] = 5000
+    result = engine.evaluate_summary("btc_jpy", missing, now_ms=NOW)
+    assert result.status == "insufficient_data"
+    assert any(reason.startswith("insufficient_1min_candles") for reason in result.blocking_reasons)
+
+    gapped = complete_summary()
+    gapped["5min"]["gap_count"] = 2
+    result = engine.evaluate_summary("btc_jpy", gapped, now_ms=NOW)
+    assert result.status == "gapped_data"
+    assert result.five_minute_gap_count == 2
+
+    invalid = complete_summary()
+    invalid["15min"]["invalid_ohlc_count"] = 1
+    result = engine.evaluate_summary("btc_jpy", invalid, now_ms=NOW)
+    assert result.status == "gapped_data"
+    assert "invalid_ohlc_15min_candles" in result.blocking_reasons
+
+    stale = complete_summary(now_ms=NOW - 10 * 60_000)
+    result = engine.evaluate_summary("btc_jpy", stale, now_ms=NOW)
+    assert result.status == "stale_data"
+    assert result.blocking_reasons == ["latest_1min_candle_is_stale"]
+
