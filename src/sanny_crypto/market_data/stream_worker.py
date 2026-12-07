@@ -11,7 +11,7 @@ from sanny_crypto.exchange.bitbank.stream import BitbankPublicStream, PublicStre
 from sanny_crypto.market_data.processor import MarketDataProcessor
 
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("uvicorn.error")
 StreamFactory = Callable[[str], BitbankPublicStream]
 STREAM_HEALTH_LOG_INTERVAL_SECONDS = 60.0
 
