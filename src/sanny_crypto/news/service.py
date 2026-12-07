@@ -69,11 +69,11 @@ class NewsIntelligenceService:
             try:
                 content = await self.feed_client.fetch(str(source.feed_url))
                 entries = parse_feed(content, max_items=self.max_items_per_feed, max_bytes=self.max_feed_bytes)
-                inserted = duplicates = 0
+                articles: list[NewsArticle] = []
                 for entry in entries:
                     category, impact, sentiment, assets = classify_event(entry.title, entry.summary)
                     article_id = hashlib.sha256(entry.url.encode("utf-8")).hexdigest()
-                    article = NewsArticle(
+                    articles.append(NewsArticle(
                         article_id=article_id, duplicate_group_id=duplicate_group_id(entry.title),
                         source_id=source.source_id, source_name=source.name,
                         title=entry.title, summary=entry.summary, url=entry.url,
@@ -81,15 +81,25 @@ class NewsIntelligenceService:
                         fetched_at_ms=fetched_at, event_category=category, impact=impact,
                         sentiment=sentiment, asset_symbols=assets,
                         freshness=freshness_status(entry.published_at_ms, now_ms=fetched_at),
-                    )
-                    if await self.repository.append(article):
-                        inserted += 1
-                    else:
-                        # A feed can be fetched successfully even when it contains
-                        # only already-known articles. Refresh last-seen timestamps
-                        # so the News Guard measures feed ingestion, not new headlines.
-                        await self.repository.touch_fetched_at(article_id, fetched_at)
-                        duplicates += 1
+                    ))
+                batch_writer = getattr(self.repository, "append_many", None)
+                if callable(batch_writer):
+                    inserted = await batch_writer(articles)
+                    duplicates = len(entries) - inserted
+                else:
+                    # Keep the protocol fallback for third-party/test repositories
+                    # that implement only the original single-article operations.
+                    inserted = duplicates = 0
+                    for article in articles:
+                        if await self.repository.append(article):
+                            inserted += 1
+                        else:
+                            # Existing articles still need their last-seen timestamp
+                            # refreshed so the News Guard measures feed ingestion.
+                            await self.repository.touch_fetched_at(
+                                article.article_id, fetched_at
+                            )
+                            duplicates += 1
                 statuses.append(NewsSourceStatus(
                     source_id=source.source_id, source_name=source.name, ok=True,
                     fetched_count=len(entries), inserted_count=inserted,

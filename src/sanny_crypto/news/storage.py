@@ -30,6 +30,7 @@ Index("ix_news_source_published", news_articles.c.source_id, news_articles.c.pub
 
 class NewsRepository(Protocol):
     async def append(self, article: NewsArticle) -> bool: ...
+    async def append_many(self, articles: list[NewsArticle]) -> int: ...
     async def touch_fetched_at(self, article_id: str, fetched_at_ms: int) -> None: ...
     async def list_recent(self, *, limit: int = 50, asset: str | None = None, impact: str | None = None) -> list[NewsArticle]: ...
 
@@ -61,6 +62,63 @@ class SQLAlchemyNewsRepository:
         async with self.engine.begin() as connection:
             result = await connection.execute(statement)
         return result.rowcount == 1
+
+    async def append_many(self, articles: list[NewsArticle]) -> int:
+        """Insert a feed batch and refresh duplicate last-seen timestamps in bounded SQL."""
+        if not articles:
+            return 0
+        unique_by_id: dict[str, NewsArticle] = {}
+        for article in articles:
+            unique_by_id.setdefault(article.article_id, article)
+        unique_articles = list(unique_by_id.values())
+        fetched_at_values = {article.fetched_at_ms for article in unique_articles}
+        if len(fetched_at_values) != 1:
+            raise ValueError("News batch must share one feed fetched_at_ms timestamp.")
+        fetched_at_ms = next(iter(fetched_at_values))
+        values = [
+            {
+                "article_id": article.article_id,
+                "duplicate_group_id": article.duplicate_group_id,
+                "source_id": article.source_id,
+                "published_at_ms": article.published_at_ms,
+                "fetched_at_ms": article.fetched_at_ms,
+                "impact": article.impact,
+                "event_category": article.event_category,
+                "asset_symbols": article.asset_symbols,
+                "payload": article.model_dump(mode="json"),
+            }
+            for article in unique_articles
+        ]
+        dialect = self.engine.dialect.name
+        if dialect == "sqlite":
+            statement = sqlite_insert(news_articles).values(values).on_conflict_do_nothing(
+                index_elements=["article_id"]
+            )
+        elif dialect == "postgresql":
+            statement = postgresql_insert(news_articles).values(values).on_conflict_do_nothing(
+                index_elements=["article_id"]
+            )
+        else:
+            statement = news_articles.insert().values(values)
+
+        async with self.engine.begin() as connection:
+            inserted_ids = (
+                await connection.execute(statement.returning(news_articles.c.article_id))
+            ).scalars().all()
+            inserted_count = len(inserted_ids)
+            if inserted_count < len(unique_articles):
+                # Newly inserted rows already carry this timestamp. Only older
+                # existing rows are touched, using one UPDATE for the full feed.
+                touch_statement = (
+                    update(news_articles)
+                    .where(
+                        news_articles.c.article_id.in_(list(unique_by_id)),
+                        news_articles.c.fetched_at_ms < fetched_at_ms,
+                    )
+                    .values(fetched_at_ms=fetched_at_ms)
+                )
+                await connection.execute(touch_statement)
+        return inserted_count
 
     async def touch_fetched_at(self, article_id: str, fetched_at_ms: int) -> None:
         """Record that an existing article was seen again in a successful feed refresh."""
