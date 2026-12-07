@@ -215,8 +215,25 @@ async def run_candle_refresh_worker(
 
             if stop_event.is_set():
                 break
+
+            # Cadence is measured start-to-start, not as an extra sleep after the
+            # cycle finishes. A full-universe 1m refresh can take longer than its
+            # configured 60-second cadence; adding another 60-second delay would
+            # push the effective per-pair refresh interval beyond the 5-minute
+            # freshness gate. Never overlap cycles: an overrun simply starts the
+            # next pass immediately after this one completes.
+            elapsed_seconds = max(0.0, time.monotonic() - phase_started)
+            wait_seconds = max(0.0, cadence_seconds - elapsed_seconds)
+            LOGGER.info(
+                "Recent candle refresh cadence: intervals=%s duration_seconds=%.1f "
+                "configured_seconds=%d next_delay_seconds=%.1f",
+                ",".join(intervals),
+                elapsed_seconds,
+                cadence_seconds,
+                wait_seconds,
+            )
             try:
-                await asyncio.wait_for(stop_event.wait(), timeout=cadence_seconds)
+                await asyncio.wait_for(stop_event.wait(), timeout=wait_seconds)
             except TimeoutError:
                 pass
 
