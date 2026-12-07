@@ -4,7 +4,7 @@
 **Plan version:** 1.0  
 **Created:** 2026-12-07  
 **Target deadline:** 2027-01-06  
-**Status:** Roadmap established; implementation status must be verified stage by stage.
+**Status:** Stage 1 audit complete (previous-cycle billing attribution remains an evidence gap); Stage 2 database query optimization in progress. See the dated implementation evidence in `docs/EGRESS_OPTIMIZATION_STAGE_1_AUDIT.md` and verify production state before advancing.
 
 ## Mission
 
@@ -193,4 +193,4 @@ When continuing this project in a new chat:
 5. Do not claim background work is running. Report only actions actually performed and verified.
 6. Preserve paper-only mode and every protected component.
 
-**Immediate next action:** Stage 1 — Egress Audit & Root Cause Analysis. Obtain/inspect the previous billing-cycle Supabase Usage breakdown (including organization-level project usage), then record the baseline before making changes.
+**Immediate next action:** Continue Stage 2 — Database Query Optimization. Verify the latest post-Stage-2.4 commits are deployed to Render, then collect a fresh bounded production observation window (query timings, cache metrics, and query-stat deltas) without resetting shared statistics or weakening candle-readiness rules. Do not start Stage 3 until Stage 2 exit criteria are evidenced. The prior-cycle organization Usage attribution remains an open Stage 1 measurement limitation; do not claim a quantified egress reduction.
