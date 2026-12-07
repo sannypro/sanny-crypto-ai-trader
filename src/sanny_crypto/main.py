@@ -532,7 +532,7 @@ async def lifespan(application: FastAPI):
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.6.0", lifespan=lifespan)
-app.add_middleware(DashboardRefreshTelemetryMiddleware)
+app.add_middleware(DashboardRefreshTelemetryMiddleware, api_prefix=settings.api_prefix)
 
 @app.get("/dashboard", include_in_schema=False)
 def paper_dashboard():
