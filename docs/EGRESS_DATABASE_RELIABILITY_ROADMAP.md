@@ -663,3 +663,20 @@ An additional disposable PostgreSQL 16 benchmark was run in GitHub Actions [run 
 The benchmark used an ephemeral container and synthetic data only. No Supabase development branch, production database connection/write, Render deployment, trading configuration change, or live-order capability was introduced. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
 
 **Next:** Begin Stage 3 with a read-only inventory of dashboard API calls, frontend polling/visibility behavior, response sizes, pagination, and cache reuse. Preserve all existing dashboard features, authentication/RLS boundaries, and stale-data handling. Establish a bounded baseline before changing request behavior. Do not assume Stage 3 work is complete from code inspection alone.
+
+
+## Stage 3 — Initial dashboard/API read-path inventory (read-only; 2026-12-07)
+
+A static source review of `src/sanny_crypto/static/paper_dashboard.html` and the corresponding API handlers found:
+
+- The authenticated dashboard refreshes five resources in parallel every 30 seconds while the page is visible: `activity?limit=100`, `performance`, `portfolio?limit=20`, `scheduler`, and `shadow-trades?limit=100`.
+- Polling is already stopped when `document.visibilityState` becomes hidden and restarted with an immediate refresh when the page becomes visible. Preserve this behavior; do not reintroduce hidden-tab polling.
+- The activity endpoint is bounded to 200 rows and returns recent decisions plus decision analytics. Its handler invokes two repository methods.
+- The shadow-trades endpoint is bounded to 500 items and returns analytics plus recent items. Its handler invokes two repository methods.
+- Portfolio history is bounded to 100 rows; the dashboard requests 20. Scheduler status and performance are separate requests.
+- Market-wide readiness (`limit=200`) and Bitbank account assets are separate user-triggered requests, not part of the 30-second refresh loop.
+- The dashboard uses same-origin credentials and `cache: no-store`; preserve authentication and private-data boundaries.
+
+This is a source-level inventory only. It does not yet establish actual production request frequency, response byte sizes, query counts per service method, cache hit rates, or Supabase egress contribution. The existing dashboard polling and visibility behavior are already partially optimized, so Stage 3 must measure before changing them.
+
+**Next:** Capture a bounded production baseline for these five refresh endpoints: request counts, status/error counts, duration, response size if available, and per-endpoint database read timing. Determine whether `performance` triggers fresh exchange ticker calls on every refresh and quantify the analytics read cost of `activity` and `shadow-trades`. Do not add client caching, change refresh cadence, combine endpoints, or weaken `no-store` until the baseline and stale-data requirements are understood.
