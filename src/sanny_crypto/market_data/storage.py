@@ -79,6 +79,7 @@ class SQLAlchemyMarketEventRepository:
         self.engine = engine or create_database_engine(database_url)
         self._owns_engine = engine is None
         self._write_timing_window: Counter[str] = Counter()
+        self._read_timing_window: Counter[str] = Counter()
         self._pool_lifecycle_window: Counter[str] = Counter()
         self._pool_event_target = getattr(self.engine, "sync_engine", None)
         self._pool_event_listeners = {
@@ -138,6 +139,41 @@ class SQLAlchemyMarketEventRepository:
     def drain_pool_lifecycle_window(self) -> dict[str, int]:
         snapshot = dict(self._pool_lifecycle_window)
         self._pool_lifecycle_window.clear()
+        return snapshot
+
+    def _record_read_timing(
+        self,
+        method: str,
+        started_at: float,
+        *,
+        rows: int = 0,
+        error: Exception | None = None,
+    ) -> None:
+        prefix = f"repository_read_{method}"
+        duration_ms = round((time.perf_counter() - started_at) * 1000)
+        self._read_timing_window[f"{prefix}_count"] += 1
+        self._read_timing_window[f"{prefix}_total_ms"] += duration_ms
+        self._read_timing_window[f"{prefix}_max_ms"] = max(
+            self._read_timing_window[f"{prefix}_max_ms"], duration_ms
+        )
+        self._read_timing_window[f"{prefix}_rows_total"] += rows
+        if error is not None:
+            self._read_timing_window[f"{prefix}_errors"] += 1
+            original = getattr(error, "orig", None)
+            sqlstate = (
+                getattr(error, "sqlstate", None)
+                or getattr(original, "sqlstate", None)
+            )
+            if (
+                isinstance(error, TimeoutError)
+                or "timeout" in type(error).__name__.lower()
+                or sqlstate == "57014"
+            ):
+                self._read_timing_window[f"{prefix}_timeouts"] += 1
+
+    def drain_read_timing_window(self) -> dict[str, int]:
+        snapshot = dict(self._read_timing_window)
+        self._read_timing_window.clear()
         return snapshot
 
     def _record_write_timing(self, phase: str, duration_ms: int) -> None:
@@ -364,16 +400,26 @@ class SQLAlchemyMarketEventRepository:
                 utc_day_bucket,
             )
         )
-        async with self.engine.begin() as connection:
-            if self.engine.dialect.name == "postgresql":
-                # The batched coverage scan spans several pairs and historical days.
-                # Bound it just like candle-history reads so it cannot monopolize the
-                # single Supavisor session indefinitely during refresh/scheduler overlap.
-                await connection.execute(
-                    text("SELECT set_config('statement_timeout', :timeout, true)"),
-                    {"timeout": f"{statement_timeout_ms}ms"},
-                )
-            rows = (await connection.execute(statement)).all()
+        read_started = time.perf_counter()
+        try:
+            async with self.engine.begin() as connection:
+                if self.engine.dialect.name == "postgresql":
+                    # The batched coverage scan spans several pairs and historical days.
+                    # Bound it just like candle-history reads so it cannot monopolize the
+                    # single Supavisor session indefinitely during refresh/scheduler overlap.
+                    await connection.execute(
+                        text("SELECT set_config('statement_timeout', :timeout, true)"),
+                        {"timeout": f"{statement_timeout_ms}ms"},
+                    )
+                rows = (await connection.execute(statement)).all()
+        except Exception as exc:
+            self._record_read_timing(
+                "count_candle_events_by_utc_day", read_started, error=exc
+            )
+            raise
+        self._record_read_timing(
+            "count_candle_events_by_utc_day", read_started, rows=len(rows)
+        )
         return {
             (str(row.pair), str(row.interval), int(row.utc_day_bucket)): int(row.candle_count)
             for row in rows
@@ -401,8 +447,18 @@ class SQLAlchemyMarketEventRepository:
             market_events.c.event_timestamp_ms >= start_timestamp_ms,
             market_events.c.event_timestamp_ms < end_timestamp_ms,
         )
-        async with self.engine.connect() as connection:
-            result = await connection.scalar(statement)
+        read_started = time.perf_counter()
+        try:
+            async with self.engine.connect() as connection:
+                result = await connection.scalar(statement)
+        except Exception as exc:
+            self._record_read_timing(
+                "count_candle_events_for_range", read_started, error=exc
+            )
+            raise
+        self._record_read_timing(
+            "count_candle_events_for_range", read_started, rows=1
+        )
         return int(result or 0)
 
     async def get_candle_readiness_summary(
@@ -581,13 +637,19 @@ class SQLAlchemyMarketEventRepository:
                         },
                     )
                 ).mappings().all()
-            except Exception:
+            except Exception as exc:
+                self._record_read_timing(
+                    "get_candle_readiness_summary", query_started, error=exc
+                )
                 LOGGER.exception(
                     "Candle readiness summary SQL failed: pair=%s duration_ms=%.1f",
                     normalized_pair,
                     (time.perf_counter() - query_started) * 1000,
                 )
                 raise
+            self._record_read_timing(
+                "get_candle_readiness_summary", query_started, rows=len(rows)
+            )
             LOGGER.info(
                 "Candle readiness summary SQL completed: pair=%s intervals=%d "
                 "rows=%d duration_ms=%.1f",
@@ -625,8 +687,14 @@ class SQLAlchemyMarketEventRepository:
             statement = statement.where(market_events.c.event_type == event_type)
         statement = statement.limit(limit)
 
-        async with self.engine.connect() as connection:
-            rows = (await connection.execute(statement)).mappings().all()
+        read_started = time.perf_counter()
+        try:
+            async with self.engine.connect() as connection:
+                rows = (await connection.execute(statement)).mappings().all()
+        except Exception as exc:
+            self._record_read_timing("list_events", read_started, error=exc)
+            raise
+        self._record_read_timing("list_events", read_started, rows=len(rows))
         return [NormalizedMarketEvent.model_validate(dict(row)) for row in rows]
 
     async def list_candle_events(
@@ -714,16 +782,24 @@ class SQLAlchemyMarketEventRepository:
                 .order_by(market_events.c.event_timestamp_ms.desc())
                 .limit(limit)
             )
-        async with self.engine.connect() as connection:
-            if statement_timeout_ms is not None and self.engine.dialect.name == "postgresql":
-                # Keep an unexpectedly slow readiness query from monopolizing the
-                # app's single Supavisor session. SET LOCAL is scoped to this
-                # transaction and is automatically reset when the connection closes.
-                await connection.execute(
-                    text("SELECT set_config('statement_timeout', :timeout, true)"),
-                    {"timeout": f"{statement_timeout_ms}ms"},
-                )
-            rows = (await connection.execute(statement)).mappings().all()
+        read_started = time.perf_counter()
+        try:
+            async with self.engine.connect() as connection:
+                if statement_timeout_ms is not None and self.engine.dialect.name == "postgresql":
+                    # Keep an unexpectedly slow readiness query from monopolizing the
+                    # app's single Supavisor session. SET LOCAL is scoped to this
+                    # transaction and is automatically reset when the connection closes.
+                    await connection.execute(
+                        text("SELECT set_config('statement_timeout', :timeout, true)"),
+                        {"timeout": f"{statement_timeout_ms}ms"},
+                    )
+                rows = (await connection.execute(statement)).mappings().all()
+        except Exception as exc:
+            self._record_read_timing("list_candle_events", read_started, error=exc)
+            raise
+        self._record_read_timing(
+            "list_candle_events", read_started, rows=len(rows)
+        )
         return [NormalizedMarketEvent.model_validate(dict(row)) for row in rows]
 
     async def list_candle_events_page(
@@ -778,8 +854,18 @@ class SQLAlchemyMarketEventRepository:
             market_events.c.event_type == "candle",
             market_events.c.event_timestamp_ms.in_(requested),
         )
-        async with self.engine.connect() as connection:
-            rows = (await connection.execute(statement)).mappings().all()
+        read_started = time.perf_counter()
+        try:
+            async with self.engine.connect() as connection:
+                rows = (await connection.execute(statement)).mappings().all()
+        except Exception as exc:
+            self._record_read_timing(
+                "get_persisted_candle_timestamps", read_started, error=exc
+            )
+            raise
+        self._record_read_timing(
+            "get_persisted_candle_timestamps", read_started, rows=len(rows)
+        )
 
         persisted: set[int] = set()
         for row in rows:
