@@ -899,3 +899,45 @@ async def test_snapshot_candle_read_does_not_retry_non_checkout_database_error(m
     assert gemini.calls == []
     assert selection.calls == []
     assert execution.requests == []
+
+@pytest.mark.asyncio
+async def test_gemini_snapshot_uses_first_50_rows_from_shared_200_article_snapshot():
+    service, _, _, _, market = make_service()
+    ticker = (await market.get_tickers())[0]
+    frames = await service._load_snapshot_frames("btc_jpy", now_ms=NOW)
+    articles = [
+        SimpleNamespace(
+            asset_symbols=["ETH"],
+            event_category="price_action",
+            source_name="source",
+            title=f"unrelated-{index}",
+            summary="",
+            published_at_ms=NOW - index,
+            fetched_at_ms=NOW,
+            impact="low",
+            sentiment="neutral",
+        )
+        for index in range(50)
+    ]
+    articles.append(SimpleNamespace(
+        asset_symbols=["BTC"],
+        event_category="security_incident",
+        source_name="source",
+        title="article-51",
+        summary="",
+        published_at_ms=NOW,
+        fetched_at_ms=NOW,
+        impact="critical",
+        sentiment="negative",
+    ))
+
+    snapshot = await service._build_market_snapshot(
+        "btc_jpy",
+        ticker,
+        now_ms=NOW,
+        frames=frames,
+        articles=articles,
+    )
+
+    assert snapshot["recent_news"] == []
+    assert service.strategy_research_service.news_repository.calls == []
