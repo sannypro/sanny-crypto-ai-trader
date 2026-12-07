@@ -241,21 +241,27 @@ async def test_backtest_service_pages_large_history_without_overlapping_timestam
 
 
 @pytest.mark.asyncio
-async def test_backtest_service_reuses_runtime_frames_within_short_cache_window(monkeypatch):
+async def test_backtest_service_reuses_runtime_frames_without_sharing_mutable_models(monkeypatch):
     import sanny_crypto.backtest.service as backtest_service_module
 
     clock = [1_800_000_000.0]
     monkeypatch.setattr(backtest_service_module.time, "time", lambda: clock[0])
-    repository = FakeCandleRepository([])
+    rows = [
+        make_event("btc_jpy", interval, 0, duration, received_at=100)
+        for interval, duration in (
+            ("1min", 60_000), ("5min", 300_000), ("15min", 900_000)
+        )
+    ]
+    repository = FakeCandleRepository(rows)
     service = BacktestService(repository, ShortTermBacktestEngine())
 
     first = await service.load_frames("btc_jpy", limit=60)
-    first["1min"].append(make_event("btc_jpy", "1min", 0, 60_000, received_at=1))
+    first["1min"][0].close = Decimal("999")
     second = await service.load_frames("BTC_JPY", limit=60)
 
     assert repository.requested_limits == [("1min", 60), ("5min", 60), ("15min", 60)]
-    assert second == {"1min": [], "5min": [], "15min": []}
-    assert first["1min"]  # The caller's list mutation does not alter the cached list.
+    assert second["1min"][0].close == Decimal("101")
+    assert first["1min"][0].close == Decimal("999")
 
 
 @pytest.mark.asyncio
