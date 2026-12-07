@@ -8,7 +8,7 @@ from sanny_crypto.exchange.bitbank.models import Candle, Ticker, Transaction
 from sanny_crypto.exchange.bitbank.stream import PublicStreamEvent
 from sanny_crypto.market_data.aggregation import CandleAggregator
 from sanny_crypto.market_data.models import NormalizedMarketEvent
-from sanny_crypto.market_data.normalization import ticker_event
+from sanny_crypto.market_data.normalization import candle_event, ticker_event
 from sanny_crypto.market_data.processor import MarketDataProcessor
 from sanny_crypto.market_data.quality import DataQualityGate
 
@@ -417,7 +417,7 @@ def test_recent_historical_candle_cache_evicts_oldest_ids_at_capacity():
             source="rest_historical",
             received_at_ms=now_ms,
         )
-        for offset in (1, 2, 3)
+        for offset in (3, 2, 1)
     ]
 
     for event in events:
