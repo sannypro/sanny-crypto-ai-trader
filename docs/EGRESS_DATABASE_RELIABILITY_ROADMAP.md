@@ -515,16 +515,28 @@ Across five consecutive windows, 226 trade records were accepted with zero stale
 
 **Remaining issue:** the queue is still backlogged. Queue end depth rose from 21 to 57 and oldest pending age reached 103 seconds. The fix preserves valid trades; it does not increase consumer throughput. True ticker/transaction drops remained zero and the transaction queue stayed below its configured limit. No queue, pool, concurrency, or persistence setting changed.
 
-## Stage 2.34 — Bounded multi-envelope transaction write prototype (next)
+## Stage 2.34 — Bounded multi-envelope transaction write (implemented, merged, deployed; production acceptance complete)
 
-**Goal:** improve consumer throughput and reduce queue residence by amortizing per-envelope database transaction overhead without weakening freshness or deduplication.
+PR [#174](https://github.com/sannypro/sanny-crypto-ai-trader/pull/174) merged and deployed as Render deployment `dep-dcbckck9v7es738rokv0`. CI passed Ruff, pytest (466 tests), dashboard build, and secret-history audit. The implementation drains contiguous transaction envelopes in FIFO order up to the existing fairness budget of four, persists the grouped records in one repository batch, and retains each envelope's original receive timestamp. Per-pair monotonic ordering, event-ID deduplication, commit-after-persistence quality state, candle aggregation, bounded queues, and ticker fairness are covered by tests. No pool size, write concurrency, queue capacity, fairness limit, schema, or trading setting changed.
 
-**Scope:**
-1. Prototype a bounded drain of consecutive transaction envelopes from the existing FIFO queue.
-2. Preserve each envelope's own `received_at_ms`, pair, ordering, and per-envelope quality-gate outcomes while preparing one combined repository write batch.
-3. Preserve event-ID deduplication and commit quality-gate state only after successful persistence.
-4. Keep ticker fairness: do not allow transaction batching to bypass the existing transaction burst limit or starve ticker snapshots.
-5. Add deterministic tests for mixed pairs, mixed receive times, stale/future/duplicate records, write failure rollback, queue overflow, and per-envelope outcome accounting.
-6. Benchmark one-envelope writes against bounded batches for throughput, DB checkout count, SQL executions, queue wait, and egress. Do not ship a production behavior change unless correctness and throughput both improve.
+### Production acceptance (2026-12-07)
 
-**Acceptance criteria:** Ruff, pytest, dashboard build, and secret-history audit pass; FIFO and per-envelope freshness/dedup semantics are unchanged; bounded batches cannot exceed the chosen small maximum; paper mode remains enabled and live trading disabled. No queue-capacity increase, pool resize, or unrestricted concurrency increase is included. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+Replacement instance `srv-dc992o7lk1mc73e6o2og-qvr75` connected Bitbank for 43 pairs, returned health HTTP 200, and remained paper-only (`trading_mode=paper`, `live_trading_enabled=False`). Six consecutive production windows:
+
+| UTC snapshot | Transaction arrivals / envelopes processed | Batch count / avg envelopes per batch | Trade records accepted | Queue depth | Oldest pending age | Amortized processing per envelope |
+|---|---:|---:|---:|---:|---:|---:|
+| 15:03:54 | 107 / 28 | 8 / 3.50 | 61 | 79 | 38.5 s | 1.244 s |
+| 15:04:55 | 46 / 64 | 16 / 4.00 | 185 | 61 | 75.4 s | 0.474 s |
+| 15:05:55 | 53 / 52 | 13 / 4.00 | 96 | 62 | 74.3 s | 0.716 s |
+| 15:06:55 | 33 / 52 | 13 / 4.00 | 117 | 43 | 74.8 s | 0.849 s |
+| 15:07:56 | 41 / 48 | 12 / 4.00 | 88 | 36 | 46.3 s | 0.899 s |
+| 15:08:58 | 49 / 52 | 13 / 4.00 | 100 | 33 | 44.1 s | 0.773 s |
+
+Across the six windows, 296 transaction envelopes carrying 647 trade records were processed in 75 repository batches (3.95 envelopes per batch on average), approximately 74.7% fewer transaction repository writes than one write per envelope. The weighted amortized processing time was approximately 777 ms per envelope, versus approximately 2.1 seconds in the pre-batch Stage 2.32 windows. After the initial startup burst, the transaction queue declined from 79 to 33 messages and oldest pending age fell from its ~75-second peak to 44 seconds.
+
+All 647 trade records were accepted. Duplicate, stale, future-timestamp, out-of-order, empty-envelope, invalid-envelope, and ingest-failure counts were zero. Stream reconnects and true ticker/transaction drops were zero. Ticker oldest-pending age stayed below approximately 5.1 seconds. Candle refresh completed all 43 configured pairs with zero request or ingest failures.
+
+**Conclusion:** Stage 2.34 acceptance is complete. Bounded batching materially reduced repository writes and amortized per-envelope processing cost while preserving ticker fairness and data-quality behavior. The transaction backlog is draining but not yet empty (33 messages; oldest pending age ~44 seconds). No concurrency or pool tuning is justified yet.
+
+**Next:** Stage 2.35 should verify steady-state backlog recovery over additional windows without changing configuration. Keep the four-envelope cap and current fairness policy. If the queue plateaus or oldest age stops declining, inspect the interaction between ticker fairness and scheduled candle refresh before proposing another bounded adjustment. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
