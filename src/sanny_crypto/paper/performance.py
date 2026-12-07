@@ -26,25 +26,25 @@ class PaperPerformanceService:
         self.timezone_name = timezone_name
 
     async def get_report(self, *, now_ms: int) -> PaperPerformanceReport:
-        portfolio = await self.paper_ledger_repository.get_portfolio_snapshot(limit=1)
+        positions = await self.paper_ledger_repository.get_open_positions_for_valuation()
         marks = {}
-        if portfolio.open_positions:
+        if positions:
             tickers = await self.market_client.get_tickers(
                 quote_currency=self.quote_currency
             )
             ticker_by_pair = {item.pair.strip().lower(): item for item in tickers}
-            for position in portfolio.open_positions:
-                ticker = ticker_by_pair.get(position.pair.strip().lower())
+            for position in positions:
+                ticker = ticker_by_pair.get(position["pair"].strip().lower())
                 if ticker is None:
                     raise ValueError(
-                        f"Fresh ticker mark is unavailable for open position {position.pair}."
+                        f"Fresh ticker mark is unavailable for open position {position['pair']}."
                     )
                 age_ms = now_ms - ticker.timestamp
                 if age_ms < 0 or age_ms > self.maximum_ticker_age_seconds * 1000:
                     raise ValueError(
-                        f"Ticker mark is stale or future-dated for open position {position.pair}."
+                        f"Ticker mark is stale or future-dated for open position {position['pair']}."
                     )
-                marks[position.pair] = ticker.last
+                marks[position["pair"]] = ticker.last
 
         risk = await self.paper_ledger_repository.get_risk_snapshot(
             mark_prices_jpy=marks,
@@ -55,8 +55,8 @@ class PaperPerformanceService:
         marked_value = risk.current_open_exposure_jpy
         unrealized = sum(
             (
-                marks[position.pair] * position.quantity - position.cost_basis_jpy
-                for position in portfolio.open_positions
+                marks[position["pair"]] * position["quantity"] - position["cost_basis_jpy"]
+                for position in positions
             ),
             Decimal("0"),
         )
@@ -155,8 +155,8 @@ class PaperPerformanceService:
             total_fees_jpy=summary["total_fees_jpy"],
             buy_turnover_jpy=summary["buy_turnover_jpy"],
             sell_turnover_jpy=summary["sell_turnover_jpy"],
-            open_positions=len(portfolio.open_positions),
-            active_positions=[item.pair for item in portfolio.open_positions],
+            open_positions=len(positions),
+            active_positions=[item["pair"] for item in positions],
             strategy_attribution=strategy_attribution,
             unattributed_realized_exit_count=summary["unattributed_exit_count"],
             unattributed_realized_pnl_jpy=summary["unattributed_realized_pnl_jpy"],
