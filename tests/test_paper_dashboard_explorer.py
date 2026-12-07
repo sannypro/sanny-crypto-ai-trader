@@ -58,6 +58,8 @@ def test_paper_dashboard_loads_full_private_decision_evidence_only_when_expanded
     assert "decisionDetailCache.has(auditId)" in dashboard
     assert "decisionDetailRequests.has(auditId)" in dashboard
     assert "decisionDetailCache.clear()" in dashboard
+    assert "function clearDecisionDetailSession()" in dashboard
+    assert "clearDecisionDetailSession();" in dashboard
     assert 'data-audit-id="' in dashboard
     assert "Full evidence loads when this decision is expanded." in dashboard
 
