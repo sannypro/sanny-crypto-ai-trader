@@ -165,7 +165,7 @@ async def test_refresh_worker_forwards_priority_and_concurrency_settings(monkeyp
 
     assert captured["priority_pairs"] == ["eth_jpy", "btc_jpy"]
     assert captured["pair_concurrency"] == 3
-    assert captured["intervals"] == ("1min",)
+    assert captured["intervals"] == ("5min", "15min")
 
 
 @pytest.mark.asyncio
@@ -240,6 +240,41 @@ async def test_refresh_rejects_empty_or_unsupported_interval_selection():
             client, processor, ["btc_jpy"], intervals=("2min",), request_spacing_seconds=0
         )
 
+
+
+
+
+
+@pytest.mark.asyncio
+async def test_refresh_worker_runs_slow_phase_before_fast_phase_to_preserve_1m_freshness(monkeypatch):
+    import sanny_crypto.market_data.candle_refresh as module
+
+    stop_event = asyncio.Event()
+    calls = []
+
+    async def fake_refresh(client, processor, pairs, **kwargs):
+        calls.append(kwargs["intervals"])
+        if len(calls) == 2:
+            stop_event.set()
+        return {
+            "requests": 0,
+            "candles_received": 0,
+            "candles_selected": 0,
+            "accepted": 0,
+            "duplicates": 0,
+            "failures": 0,
+        }
+
+    monkeypatch.setattr(module, "refresh_recent_candles", fake_refresh)
+    await run_candle_refresh_worker(
+        object(),
+        object(),
+        ["btc_jpy"],
+        stop_event=stop_event,
+        interval_seconds=30,
+    )
+
+    assert calls == [("5min", "15min"), ("1min",)]
 
 
 def test_slow_refresh_interval_protects_one_minute_freshness():
