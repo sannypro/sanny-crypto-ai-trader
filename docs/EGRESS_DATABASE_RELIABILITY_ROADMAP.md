@@ -4,7 +4,7 @@
 **Plan version:** 1.0  
 **Created:** 2026-12-07  
 **Target deadline:** 2027-01-06  
-**Status:** Stage 1 audit complete (previous-cycle billing attribution remains an evidence gap); Stage 2 database query optimization in progress. See the dated implementation evidence in `docs/EGRESS_OPTIMIZATION_STAGE_1_AUDIT.md` and verify production state before advancing.
+**Status:** Stage 1 audit complete (previous-cycle billing attribution remains an evidence gap); Stage 2 database query optimization complete through Stage 2.39. Stage 3 dashboard/API optimization is next. See the dated implementation evidence in `docs/EGRESS_OPTIMIZATION_STAGE_1_AUDIT.md` and verify production state before advancing.
 
 ## Mission
 
@@ -650,3 +650,33 @@ A cumulative `pg_stat_statements` snapshot for the readiness query showed 557 ca
 
 **Next:** Stage 2.39 should prototype a semantics-preserving readiness-query optimization off the production path. Focus on reducing repeated JSON parsing and/or the extra timeout-setup round trip only if the current 15-second timeout guarantee can be retained. First prove payload timestamp consistency and exact result equivalence against representative persisted data; benchmark the candidate with bounded test data and compare query plans. Do not add another index, change production SQL, weaken statement timeouts, or change pool/concurrency settings without evidence. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
 
+
+
+## Stage 2.39 — Readiness timestamp parsing optimization and isolated benchmark (complete; 2026-12-07)
+
+PR [#182](https://github.com/sannypro/sanny-crypto-ai-trader/pull/182) merged as `c6e06cca81f857c317c80a164250fae61626628f`. The readiness query now uses the indexed `event_timestamp_ms` column as its canonical timestamp while retaining payload integrity validation through exact text equality. Existing payload deduplication ordering, numeric/OHLC validation, closed-candle checks, gap checks, and the 15-second statement timeout remain unchanged. No schema/index/DDL, pool, concurrency, or timeout changes were made.
+
+Production read-only validation sampled the newest 1,000 candle rows for each of 43 pairs (43,000 rows) and the full selected readiness input for BTC, ETH, and XRP across all three intervals (36,480 rows): zero invalid timestamp values, zero payload/column timestamp mismatches, and zero pair mismatches. A warm-cache BTC readiness `EXPLAIN ANALYZE` with identical parameters measured 1,486 ms for the original query and 802 ms for the candidate; both used the existing partial functional index and wrote no temp blocks. This is a bounded query experiment, not a general production latency or egress-reduction guarantee.
+
+An additional disposable PostgreSQL 16 benchmark was run in GitHub Actions [run #47874498386](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/47874498386). It seeded 129,000 synthetic rows (43 pairs × 3 intervals × 500 timestamps × 2 revisions), required exact baseline/candidate result equivalence, and passed. Seven-run median client time was 6.063 ms for the regex/bigint baseline and 4.609 ms for the indexed timestamp/text-check candidate (23.98% lower in this synthetic fixture); `EXPLAIN ANALYZE` execution time was 5.576 ms and 4.574 ms respectively. Both plans used the benchmark readiness index. This fixture covers only canonical positive-integer timestamp strings matching the indexed timestamp; it does not prove equivalence for malformed, non-canonical, negative, or leading-zero historical payloads. CI-container timings are comparative only and must not be represented as Supabase production performance.
+
+The benchmark used an ephemeral container and synthetic data only. No Supabase development branch, production database connection/write, Render deployment, trading configuration change, or live-order capability was introduced. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
+**Next:** Begin Stage 3 with a read-only inventory of dashboard API calls, frontend polling/visibility behavior, response sizes, pagination, and cache reuse. Preserve all existing dashboard features, authentication/RLS boundaries, and stale-data handling. Establish a bounded baseline before changing request behavior. Do not assume Stage 3 work is complete from code inspection alone.
+
+
+## Stage 3 — Initial dashboard/API read-path inventory (read-only; 2026-12-07)
+
+A static source review of `src/sanny_crypto/static/paper_dashboard.html` and the corresponding API handlers found:
+
+- The authenticated dashboard refreshes five resources in parallel every 30 seconds while the page is visible: `activity?limit=100`, `performance`, `portfolio?limit=20`, `scheduler`, and `shadow-trades?limit=100`.
+- Polling is already stopped when `document.visibilityState` becomes hidden and restarted with an immediate refresh when the page becomes visible. Preserve this behavior; do not reintroduce hidden-tab polling.
+- The activity endpoint is bounded to 200 rows and returns recent decisions plus decision analytics. Its handler invokes two repository methods.
+- The shadow-trades endpoint is bounded to 500 items and returns analytics plus recent items. Its handler invokes two repository methods.
+- Portfolio history is bounded to 100 rows; the dashboard requests 20. Scheduler status and performance are separate requests.
+- Market-wide readiness (`limit=200`) and Bitbank account assets are separate user-triggered requests, not part of the 30-second refresh loop.
+- The dashboard uses same-origin credentials and `cache: no-store`; preserve authentication and private-data boundaries.
+
+This is a source-level inventory only. It does not yet establish actual production request frequency, response byte sizes, query counts per service method, cache hit rates, or Supabase egress contribution. The existing dashboard polling and visibility behavior are already partially optimized, so Stage 3 must measure before changing them.
+
+**Next:** Capture a bounded production baseline for these five refresh endpoints: request counts, status/error counts, duration, response size if available, and per-endpoint database read timing. Determine whether `performance` triggers fresh exchange ticker calls on every refresh and quantify the analytics read cost of `activity` and `shadow-trades`. Do not add client caching, change refresh cadence, combine endpoints, or weaken `no-store` until the baseline and stale-data requirements are understood.

@@ -1,0 +1,46 @@
+name: Isolated PostgreSQL Readiness Benchmark
+
+on:
+  push:
+    branches:
+      - bench/stage-2-39-isolated-postgres
+  workflow_dispatch:
+    inputs:
+      rows_per_interval:
+        description: Synthetic candle timestamps per interval and pair
+        required: true
+        default: "500"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: benchmark
+          POSTGRES_PASSWORD: benchmark
+          POSTGRES_DB: benchmark
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U benchmark -d benchmark"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install benchmark-only dependency
+        run: python -m pip install "psycopg[binary]>=3.2,<4"
+      - name: Run isolated synthetic benchmark
+        env:
+          BENCHMARK_DATABASE_URL: postgresql://benchmark:benchmark@localhost:5432/benchmark
+          ROWS_PER_INTERVAL: ${{ inputs.rows_per_interval || '500' }}
+        run: python scripts/benchmark_readiness_query.py
