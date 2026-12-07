@@ -88,7 +88,11 @@ class IntervalMarketRepo:
 
     async def list_candle_events(self, *, pair, interval=None, limit=12000):
         self.calls.append((pair, interval, limit))
-        return self.rows_by_interval[interval][:limit]
+        return sorted(
+            self.rows_by_interval[interval],
+            key=lambda event: event.event_timestamp_ms,
+            reverse=True,
+        )[:limit]
 
 
 class CaptureStrategyEngine:
@@ -154,6 +158,7 @@ async def test_strategy_research_loads_each_timeframe_with_its_own_limit():
         ("btc_jpy", "5min", 60),
         ("btc_jpy", "15min", 60),
     ]
+
 
 @pytest.mark.asyncio
 async def test_strategy_research_reuses_backtest_frames_without_market_reads():
