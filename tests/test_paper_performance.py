@@ -66,7 +66,19 @@ async def test_valuation_position_read_is_one_narrow_query(tmp_path):
             "cost_basis_jpy": Decimal("10012"),
         }]
 
-        portfolio = await repository.get_portfolio_snapshot(limit=1)
+        portfolio_selects = []
+
+        def count_portfolio_selects(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.lstrip().upper().startswith("SELECT"):
+                portfolio_selects.append(statement)
+
+        event.listen(repository.engine.sync_engine, "before_cursor_execute", count_portfolio_selects)
+        try:
+            portfolio = await repository.get_portfolio_snapshot(limit=1)
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", count_portfolio_selects)
+
+        assert len(portfolio_selects) == 6
         assert [
             {
                 "pair": item.pair,
@@ -75,6 +87,7 @@ async def test_valuation_position_read_is_one_narrow_query(tmp_path):
             }
             for item in portfolio.open_positions
         ] == positions
+        assert len(portfolio_selects) - len(statements) == 5
     finally:
         await repository.close()
 
