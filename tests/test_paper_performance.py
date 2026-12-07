@@ -25,6 +25,70 @@ class FakeMarket:
 
 
 @pytest.mark.asyncio
+async def test_performance_ledger_summary_combines_account_and_order_reads(tmp_path):
+    from sqlalchemy import event
+
+    repository = SQLAlchemyPaperLedgerRepository(
+        f"sqlite+aiosqlite:///{tmp_path / 'performance-summary-reads.db'}"
+    )
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW - 1,
+        )
+
+        def count_summary_selects():
+            statements = []
+
+            def count(_connection, _cursor, statement, _parameters, _context, _many):
+                if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+                    statements.append(statement)
+
+            event.listen(repository.engine.sync_engine, "before_cursor_execute", count)
+            return statements, count
+
+        empty_statements, empty_listener = count_summary_selects()
+        try:
+            empty = await repository.get_performance_ledger_summary()
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", empty_listener)
+        assert len(empty_statements) == 4
+        assert empty["initial_cash_jpy"] == Decimal("100000")
+        assert empty["total_orders"] == 0
+        assert empty["buy_orders"] == 0
+        assert empty["sell_orders"] == 0
+
+        await repository.record_fill(
+            pair="btc_jpy", side="buy", quantity=Decimal("0.001"),
+            price=Decimal("10000000"), fee_jpy=Decimal("12"),
+            idempotency_key="summary-query-buy", now_ms=NOW,
+        )
+        await repository.record_fill(
+            pair="btc_jpy", side="sell", quantity=Decimal("0.001"),
+            price=Decimal("11000000"), fee_jpy=Decimal("13.2"),
+            idempotency_key="summary-query-sell", now_ms=NOW + 1,
+        )
+
+        populated_statements, populated_listener = count_summary_selects()
+        try:
+            summary = await repository.get_performance_ledger_summary()
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", populated_listener)
+
+        assert len(populated_statements) == 4
+        assert "paper_order_counts" in populated_statements[0]
+        assert summary["initial_cash_jpy"] == Decimal("100000")
+        assert summary["total_orders"] == 2
+        assert summary["buy_orders"] == 1
+        assert summary["sell_orders"] == 1
+        assert summary["total_fills"] == 2
+        assert summary["total_fees_jpy"] == Decimal("25.2")
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_performance_report_marks_open_position_and_uses_ledger_fees(tmp_path):
     repository = SQLAlchemyPaperLedgerRepository(
         f"sqlite+aiosqlite:///{tmp_path / 'performance-open.db'}"
