@@ -67,6 +67,13 @@ STARTUP_DB_RETRY_ATTEMPTS = 3
 STARTUP_DB_RETRY_BASE_DELAY_SECONDS = 1.0
 
 
+async def _run_bitbank_stream_worker(worker: BitbankStreamIngestor, pairs: list[str]) -> None:
+    # Use the same configured Uvicorn logger as lifespan diagnostics so worker
+    # startup is visible even when package logger routing differs in production.
+    LOGGER.info("Bitbank public stream worker coroutine entered: pairs=%d", len(pairs))
+    await worker.run(pairs)
+
+
 def _log_stream_task_result(task: asyncio.Task) -> None:
     if task.cancelled():
         LOGGER.info("Bitbank public stream background task cancelled")
@@ -391,7 +398,9 @@ async def lifespan(application: FastAPI):
         worker = BitbankStreamIngestor(settings, processor)
         pairs = [pair.strip() for pair in settings.market_data_pairs.split(",") if pair.strip()]
         application.state.bitbank_stream_worker = worker
-        stream_task = asyncio.create_task(worker.run(pairs), name="bitbank-public-market-stream")
+        stream_task = asyncio.create_task(
+            _run_bitbank_stream_worker(worker, pairs), name="bitbank-public-market-stream"
+        )
         stream_task.add_done_callback(_log_stream_task_result)
         LOGGER.info(
             "Bitbank public stream background task scheduled: task_name=%s pairs=%d",
