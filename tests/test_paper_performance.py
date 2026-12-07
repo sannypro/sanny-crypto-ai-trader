@@ -146,7 +146,7 @@ async def test_valuation_position_read_is_one_narrow_query(tmp_path):
         finally:
             event.remove(repository.engine.sync_engine, "before_cursor_execute", count_portfolio_selects)
 
-        assert len(portfolio_selects) == 6
+        assert len(portfolio_selects) == 5
         assert [
             {
                 "pair": item.pair,
@@ -155,7 +155,7 @@ async def test_valuation_position_read_is_one_narrow_query(tmp_path):
             }
             for item in portfolio.open_positions
         ] == positions
-        assert len(portfolio_selects) - len(statements) == 5
+        assert len(portfolio_selects) - len(statements) == 4
     finally:
         await repository.close()
 
