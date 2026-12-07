@@ -224,7 +224,7 @@ class SQLAlchemyMarketEventRepository:
             not 1 <= int(count) <= 12_000 for count in required_counts.values()
         ):
             raise ValueError("Candle readiness counts must cover all supported intervals.")
-        statement = text(r"""
+        statement = text("""
             WITH params AS (
                 SELECT CAST(:now_ms AS bigint) AS now_ms
             ),
@@ -265,23 +265,23 @@ class SQLAlchemyMarketEventRepository:
                         THEN (payload->>'timestamp')::bigint
                     END AS candle_ts,
                     CASE
-                        WHEN payload->>'open' ~ '^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$'
+                        WHEN payload->>'open' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
                         THEN (payload->>'open')::numeric
                     END AS open_value,
                     CASE
-                        WHEN payload->>'high' ~ '^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$'
+                        WHEN payload->>'high' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
                         THEN (payload->>'high')::numeric
                     END AS high_value,
                     CASE
-                        WHEN payload->>'low' ~ '^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$'
+                        WHEN payload->>'low' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
                         THEN (payload->>'low')::numeric
                     END AS low_value,
                     CASE
-                        WHEN payload->>'close' ~ '^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$'
+                        WHEN payload->>'close' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
                         THEN (payload->>'close')::numeric
                     END AS close_value,
                     CASE
-                        WHEN payload->>'volume' ~ '^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$'
+                        WHEN payload->>'volume' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
                         THEN (payload->>'volume')::numeric
                     END AS volume_value
                 FROM selected
