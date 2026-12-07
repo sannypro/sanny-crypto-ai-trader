@@ -7,6 +7,7 @@ Depth-diff is intentionally deferred until the sequence-aware local order book i
 
 import asyncio
 import time
+from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -29,7 +30,14 @@ class PublicStreamEvent:
 
 
 class BitbankPublicStream:
-    """Bounded-queue Socket.IO subscriber for Bitbank public market events."""
+    """Bounded Socket.IO subscriber with latest-value ticker coalescing.
+
+    Ticker snapshots are state updates, so only the newest pending snapshot per
+    pair is useful to the consumer. Transaction messages are kept in a separate
+    bounded FIFO and are preferred over ticker snapshots to protect trade data.
+    """
+
+    TRANSACTION_BURST_LIMIT = 32
 
     def __init__(
         self,
@@ -48,9 +56,20 @@ class BitbankPublicStream:
             reconnection_delay_max=30,
             randomization_factor=0.2,
         )
-        self._queue: asyncio.Queue[PublicStreamEvent] = asyncio.Queue(maxsize=queue_maxsize)
+        self._transaction_queue: asyncio.Queue[PublicStreamEvent] = asyncio.Queue(
+            maxsize=queue_maxsize
+        )
+        self._ticker_pending: dict[str, PublicStreamEvent] = {}
+        self._ticker_order: deque[str] = deque()
+        self._queue_maxsize = queue_maxsize
+        self._event_ready = asyncio.Event()
+        self._transaction_burst = 0
         self._rooms: set[str] = set()
+        # Keep the legacy aggregate counter while exposing the reason for drops.
         self.dropped_messages = 0
+        self.coalesced_ticker_messages = 0
+        self.dropped_ticker_messages = 0
+        self.dropped_transaction_messages = 0
         self._sio.on("message", self._handle_message)
         self._sio.on("connect", self._handle_connect)
 
@@ -60,8 +79,8 @@ class BitbankPublicStream:
 
     @property
     def queue_size(self) -> int:
-        """Current buffered event count, exposed for bounded-queue diagnostics."""
-        return self._queue.qsize()
+        """Total buffered transaction events and distinct pending ticker pairs."""
+        return self._transaction_queue.qsize() + len(self._ticker_pending)
 
     async def connect(self) -> None:
         if self.connected:
@@ -92,6 +111,13 @@ class BitbankPublicStream:
         for room in sorted(self._rooms):
             await self._sio.emit("join-room", room)
 
+    def _count_drop(self, channel: str) -> None:
+        self.dropped_messages += 1
+        if channel == "ticker":
+            self.dropped_ticker_messages += 1
+        else:
+            self.dropped_transaction_messages += 1
+
     async def _handle_message(self, payload: Any) -> None:
         if not isinstance(payload, dict):
             return
@@ -114,19 +140,67 @@ class BitbankPublicStream:
             data=data,
             received_at_ms=int(time.time() * 1000),
         )
-        if self._queue.full():
-            try:
-                self._queue.get_nowait()
-                self._queue.task_done()
+        if channel == "ticker":
+            # A ticker is a replaceable snapshot. Keep one pending value per pair
+            # instead of letting high-frequency snapshots evict transaction data.
+            if pair in self._ticker_pending:
+                self.coalesced_ticker_messages += 1
                 self.dropped_messages += 1
-            except asyncio.QueueEmpty:
-                pass
-        self._queue.put_nowait(event)
+            else:
+                if len(self._ticker_pending) >= self._queue_maxsize:
+                    oldest_pair = self._ticker_order.popleft()
+                    self._ticker_pending.pop(oldest_pair, None)
+                    self._count_drop("ticker")
+                self._ticker_order.append(pair)
+            self._ticker_pending[pair] = event
+        else:
+            # Preserve FIFO ordering for transactions. If this independent bounded
+            # queue ever saturates, make the loss explicit instead of silently
+            # allowing ticker snapshots to evict trades.
+            if self._transaction_queue.full():
+                try:
+                    self._transaction_queue.get_nowait()
+                    self._transaction_queue.task_done()
+                    self._count_drop("transactions")
+                except asyncio.QueueEmpty:
+                    pass
+            self._transaction_queue.put_nowait(event)
+        self._event_ready.set()
+
+    def _has_pending_events(self) -> bool:
+        return bool(self._ticker_pending) or not self._transaction_queue.empty()
 
     async def get_event(self) -> PublicStreamEvent:
-        event = await self._queue.get()
-        self._queue.task_done()
-        return event
+        while True:
+            has_transactions = not self._transaction_queue.empty()
+            has_tickers = bool(self._ticker_pending)
+
+            if has_transactions and (
+                self._transaction_burst < self.TRANSACTION_BURST_LIMIT or not has_tickers
+            ):
+                self._transaction_burst += 1
+                event = self._transaction_queue.get_nowait()
+                self._transaction_queue.task_done()
+            elif has_tickers:
+                pair = self._ticker_order.popleft()
+                event = self._ticker_pending.pop(pair)
+                self._transaction_burst = 0
+            elif has_transactions:
+                self._transaction_burst = 1
+                event = self._transaction_queue.get_nowait()
+                self._transaction_queue.task_done()
+            else:
+                self._event_ready.clear()
+                # Recheck after clearing to avoid losing a wake-up between the
+                # initial empty check and Event.clear().
+                if self._has_pending_events():
+                    continue
+                await self._event_ready.wait()
+                continue
+
+            if not self._has_pending_events():
+                self._event_ready.clear()
+            return event
 
     async def iter_events(self) -> AsyncIterator[PublicStreamEvent]:
         while True:
