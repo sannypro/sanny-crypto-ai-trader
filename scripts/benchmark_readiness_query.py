@@ -107,8 +107,17 @@ COMMON_FIELDS = """
 
 OLD_FIELDS = COMMON_FIELDS.replace(
     "    FROM selected",
-    """    , CASE
-          WHEN payload->>'timestamp' ~ '^-?[0-9]+
+    "    , CASE WHEN payload->>'timestamp' ~ '^-?[0-9]+$' "
+    "THEN (payload->>'timestamp')::bigint END AS candle_ts\\n    FROM selected",
+)
+
+OLD_SQL = BASE_SQL.format(
+    parsed_projection=OLD_FIELDS,
+    timestamp_expression="candle_ts",
+    timestamp_validity="candle_ts IS NOT NULL",
+    timestamp_nonnegative="candle_ts >= 0",
+)
+
 NEW_SQL = BASE_SQL.format(
     parsed_projection=COMMON_FIELDS,
     timestamp_expression="event_timestamp_ms",
