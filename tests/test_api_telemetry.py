@@ -30,6 +30,7 @@ async def test_api_telemetry_logs_route_status_duration_and_response_bytes(caplo
     assert "route=/api/v1/paper/activity" in event
     assert "status_code=200" in event
     assert f"response_bytes={len(response.content)}" in event
+    assert "response_complete=True" in event
     assert "limit" not in event
     assert "?" not in event
 
@@ -83,3 +84,34 @@ async def test_api_telemetry_ignores_non_api_and_unmatched_routes(caplog):
         await client.get("/missing")
 
     assert not any("api_request_telemetry" in record.getMessage() for record in caplog.records)
+
+
+
+@pytest.mark.asyncio
+async def test_api_telemetry_marks_unhandled_500_response_size_as_incomplete(caplog):
+    app = FastAPI()
+    app.add_middleware(
+        APIRequestTelemetryMiddleware,
+        api_prefix="/api/v1",
+        logger=logging.getLogger("test.api.telemetry"),
+    )
+
+    @app.get("/api/v1/paper/fails")
+    async def fails():
+        raise RuntimeError("internal failure")
+
+    caplog.set_level(logging.INFO, logger="test.api.telemetry")
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/api/v1/paper/fails")
+
+    assert response.status_code == 500
+    event = next(
+        record.getMessage()
+        for record in caplog.records
+        if "api_request_telemetry" in record.getMessage()
+    )
+    assert "status_code=500" in event
+    assert "response_bytes=0" in event
+    assert "response_complete=False" in event
+    assert "internal failure" not in event
