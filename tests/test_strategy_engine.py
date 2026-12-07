@@ -64,3 +64,31 @@ def test_strategy_engine_rejects_insufficient_multi_timeframe_history():
     )
     assert all(candidate.state == "insufficient_data" for candidate in result.candidates)
     assert "insufficient_5min_closed_candles" in result.candidates[0].rejection_reasons
+
+
+def test_pair_specific_taker_fee_changes_round_trip_cost_hurdle():
+    now = 1_800_000_000_000 + 180 * 60_000
+    frames = {
+        "1min": frame("btc_jpy", "1min", start=now - 180 * 60_000, duration=60_000),
+        "5min": frame("btc_jpy", "5min", start=now - 180 * 5 * 60_000, duration=300_000),
+        "15min": frame("btc_jpy", "15min", start=now - 180 * 15 * 60_000, duration=900_000),
+    }
+    result = StrategyResearchEngine().evaluate(
+        "btc_jpy",
+        frames,
+        news_guard=clear_news(),
+        fee_bps_per_side=Decimal("10"),
+        fee_source="bitbank_pair_metadata",
+        now_ms=now,
+    )
+
+    assert result.fee_source == "bitbank_pair_metadata"
+    assert all(
+        candidate.assumed_taker_fee_bps_per_side == Decimal("10")
+        for candidate in result.candidates
+    )
+    # 10 bps fee per side + 5 bps slippage per side + 10 bps spread buffer.
+    assert all(
+        candidate.estimated_round_trip_cost_bps == Decimal("40")
+        for candidate in result.candidates
+    )
