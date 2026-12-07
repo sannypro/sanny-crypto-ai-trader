@@ -346,6 +346,30 @@ class BitbankStreamIngestor:
                 f"{method}_errors={errors}",
                 f"{method}_timeouts={timeouts}",
             ))
+            for phase in (
+                "connection_acquire",
+                "statement_timeout_setup",
+                "statement_execute",
+                "result_materialize",
+                "connection_release",
+            ):
+                phase_samples = int(
+                    window_metrics.get(f"{prefix}_{phase}_count", 0)
+                )
+                phase_total_ms = int(
+                    window_metrics.get(f"{prefix}_{phase}_total_ms", 0)
+                )
+                phase_max_ms = int(
+                    window_metrics.get(f"{prefix}_{phase}_max_ms", 0)
+                )
+                phase_average_ms = (
+                    phase_total_ms // phase_samples if phase_samples else 0
+                )
+                read_fields.extend((
+                    f"{method}_{phase}_samples={phase_samples}",
+                    f"{method}_{phase}_ms_avg={phase_average_ms}",
+                    f"{method}_{phase}_ms_max={phase_max_ms}",
+                ))
         logger.info("Bitbank database read window: %s", " ".join(read_fields))
 
         drain_queue_metrics = getattr(stream, "drain_queue_metrics_window", None)
