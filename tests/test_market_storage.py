@@ -56,6 +56,32 @@ async def test_sqlite_repository_persists_and_deduplicates_events():
 
 
 @pytest.mark.asyncio
+async def test_sqlite_repository_tracks_and_drains_pool_lifecycle_metrics():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        assert await repository.append_event(_event()) is True
+        metrics = repository.drain_pool_lifecycle_window()
+
+        assert metrics["pool_connect_count"] >= 1
+        assert metrics["pool_checkout_count"] >= 2
+        assert metrics["pool_checkin_count"] >= 2
+        assert metrics["pool_connection_age_count"] >= 2
+        assert metrics["pool_connection_age_total_ms"] >= 0
+        assert metrics["pool_connection_age_max_ms"] >= 0
+        assert repository.drain_pool_lifecycle_window() == {}
+
+        target = repository._pool_event_target
+        listeners = dict(repository._pool_event_listeners)
+    finally:
+        await repository.close()
+
+    assert target is not None
+    for event_name, listener in listeners.items():
+        assert not event.contains(target, event_name, listener)
+
+
+@pytest.mark.asyncio
 async def test_sqlite_repository_rolls_back_and_releases_connection_after_write_error():
     repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
     await repository.initialize()
