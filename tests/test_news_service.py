@@ -1,4 +1,5 @@
 import pytest
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from sanny_crypto.news.models import NewsSource
@@ -22,11 +23,28 @@ async def test_refresh_persists_and_deduplicates_articles():
     await repository.initialize()
     sources = [NewsSource(source_id="source_one", name="Source One", feed_url="https://feed.example/rss")]
     service = NewsIntelligenceService(repository, FakeFeedClient(), sources, refresh_cooldown_seconds=0)
+    statements = []
+
+    def record_statement(connection, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", record_statement)
     first = await service.refresh()
     second = await service.refresh()
+    event.remove(engine.sync_engine, "before_cursor_execute", record_statement)
+    insert_calls = [
+        statement for statement in statements
+        if statement.lstrip().upper().startswith("INSERT INTO NEWS_ARTICLES")
+    ]
+    update_calls = [
+        statement for statement in statements
+        if statement.lstrip().upper().startswith("UPDATE NEWS_ARTICLES")
+    ]
     articles = await service.list_recent(limit=10)
     assert first.inserted_count == 1
     assert second.duplicate_count == 1
+    assert len(insert_calls) == 2
+    assert len(update_calls) == 1
     assert len(articles) == 1
     assert articles[0].impact == "high"
     assert articles[0].asset_symbols == ["BTC"]
