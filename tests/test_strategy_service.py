@@ -19,8 +19,10 @@ class MarketRepo:
 class NewsRepo:
     def __init__(self, rows):
         self.rows = rows
+        self.calls = []
 
     async def list_recent(self, *, limit=50, asset=None, impact=None):
+        self.calls.append(limit)
         return self.rows[:limit]
 
 
@@ -106,9 +108,11 @@ class IntervalMarketRepo:
 class CaptureStrategyEngine:
     def __init__(self):
         self.frames = None
+        self.kwargs = None
 
     def evaluate(self, pair, frames, **kwargs):
         self.frames = frames
+        self.kwargs = kwargs
         return frames
 
 
@@ -216,3 +220,21 @@ async def test_strategy_research_reuses_backtest_frames_without_market_reads():
     ]
     assert shared_engine.frames == baseline_engine.frames
     assert shared_result == baseline_result
+
+@pytest.mark.asyncio
+async def test_strategy_research_uses_preloaded_news_for_news_guard_without_db_read():
+    now = 1_800_000_000_000
+    news = NewsRepo([make_article(now)])
+    engine = CaptureStrategyEngine()
+    service = StrategyResearchService(MarketRepo(), news, engine=engine)
+
+    await service.research(
+        "btc_jpy",
+        now_ms=now,
+        preloaded_frames={"1min": [], "5min": [], "15min": []},
+        preloaded_articles=news.rows,
+    )
+
+    assert news.calls == []
+    assert engine.kwargs["news_guard"].state == "high_impact_event"
+    assert engine.kwargs["news_guard"].high_impact_articles == 1
