@@ -276,3 +276,8 @@ Stage 2.17's condition-based write gate remains reverted. No quantified Supabase
 ## Stage 2.19 — Bitbank stream observability
 
 The public Bitbank Socket.IO worker emits periodic ticker/transaction freshness and queue-health diagnostics (connection, reconnects, queue depth, dropped messages, per-channel pair/event counts, event ages and ingestion failures). This is observability only; stream subscriptions, bounded queue capacity, candle batching, request pacing and paper-trading behavior are unchanged. Production validation remains pending until Render emits multiple health snapshots.
+
+
+## Stage 2.20 — Bitbank stream startup diagnostics
+
+The stream worker now logs when its background task starts, when each connection attempt begins, and when ticker/transaction subscriptions are prepared. Socket.IO connection setup is bounded by a 15-second outer timeout so a stalled connection attempt returns to the reconnect/error path. This is diagnostic hardening only; subscriptions, queue capacity, REST pacing, candle refresh, and paper-trading behavior are unchanged. Production runtime validation is pending.

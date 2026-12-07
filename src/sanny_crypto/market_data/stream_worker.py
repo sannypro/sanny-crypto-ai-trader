@@ -110,13 +110,22 @@ class BitbankStreamIngestor:
         if not valid_pairs:
             raise ValueError("At least one market pair is required for stream ingestion.")
 
+        logger.info(
+            "Bitbank public stream worker starting: pairs=%d health_interval_seconds=%.1f",
+            len(valid_pairs), self.health_log_interval_seconds,
+        )
         while True:
             stream = self.stream_factory(self.settings.bitbank_stream_url)
             try:
+                logger.info(
+                    "Bitbank public stream connection attempt: pairs=%d url=%s",
+                    len(valid_pairs), self.settings.bitbank_stream_url,
+                )
                 for pair in valid_pairs:
                     await stream.subscribe_ticker(pair)
                     await stream.subscribe_transactions(pair)
-                await stream.connect()
+                logger.info("Bitbank public stream subscriptions prepared: pairs=%d", len(valid_pairs))
+                await asyncio.wait_for(stream.connect(), timeout=15.0)
                 self.connected = stream.connected
                 logger.info("Bitbank public stream connected for %d pairs", len(valid_pairs))
                 last_health_log = time.monotonic()
