@@ -1772,38 +1772,25 @@ class SQLAlchemyPaperLedgerRepository:
         job_name: str,
     ) -> dict[str, dict | None]:
         """Read the scheduler lease and job checkpoint in one database round-trip."""
-        lease_owner = select(paper_worker_leases.c.owner_id).where(
+        base_row = select(1).subquery()
+        status_from = base_row.outerjoin(
+            paper_worker_leases,
             paper_worker_leases.c.lease_name == lease_name,
-        ).scalar_subquery()
-        lease_until = select(paper_worker_leases.c.lease_until_ms).where(
-            paper_worker_leases.c.lease_name == lease_name,
-        ).scalar_subquery()
-        job_started = select(paper_scheduler_jobs.c.last_started_at_ms).where(
+        ).outerjoin(
+            paper_scheduler_jobs,
             paper_scheduler_jobs.c.job_name == job_name,
-        ).scalar_subquery()
-        job_completed = select(paper_scheduler_jobs.c.last_completed_at_ms).where(
-            paper_scheduler_jobs.c.job_name == job_name,
-        ).scalar_subquery()
-        job_success = select(paper_scheduler_jobs.c.last_success_at_ms).where(
-            paper_scheduler_jobs.c.job_name == job_name,
-        ).scalar_subquery()
-        job_state = select(paper_scheduler_jobs.c.last_state).where(
-            paper_scheduler_jobs.c.job_name == job_name,
-        ).scalar_subquery()
-        job_error = select(paper_scheduler_jobs.c.last_error).where(
-            paper_scheduler_jobs.c.job_name == job_name,
-        ).scalar_subquery()
+        )
         async with self.engine.connect() as connection:
             row = (await connection.execute(
                 select(
-                    lease_owner.label("lease_owner"),
-                    lease_until.label("lease_until_ms"),
-                    job_started.label("job_started_at_ms"),
-                    job_completed.label("job_completed_at_ms"),
-                    job_success.label("job_success_at_ms"),
-                    job_state.label("job_state"),
-                    job_error.label("job_error"),
-                )
+                    paper_worker_leases.c.owner_id.label("lease_owner"),
+                    paper_worker_leases.c.lease_until_ms.label("lease_until_ms"),
+                    paper_scheduler_jobs.c.last_started_at_ms.label("job_started_at_ms"),
+                    paper_scheduler_jobs.c.last_completed_at_ms.label("job_completed_at_ms"),
+                    paper_scheduler_jobs.c.last_success_at_ms.label("job_success_at_ms"),
+                    paper_scheduler_jobs.c.last_state.label("job_state"),
+                    paper_scheduler_jobs.c.last_error.label("job_error"),
+                ).select_from(status_from)
             )).mappings().one()
         lease = None
         if row["lease_until_ms"] is not None:
