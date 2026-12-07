@@ -525,3 +525,100 @@ async def test_sqlite_repository_uses_full_readiness_fallback_instead_of_postgre
     finally:
         await repository.close()
 
+@pytest.mark.asyncio
+async def test_postgres_readiness_summary_uses_narrow_single_pass_aggregation():
+    class CaptureResult:
+        def __init__(self, rows=None):
+            self.rows = rows or []
+
+        def mappings(self):
+            return self
+
+        def all(self):
+            return self.rows
+
+    class CaptureConnection:
+        def __init__(self):
+            self.statements = []
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def execute(self, statement, parameters=None):
+            self.statements.append((str(statement), parameters))
+            if "get_candle_readiness" in str(statement):
+                raise AssertionError("Unexpected statement marker")
+            if "WITH params AS" in str(statement):
+                return CaptureResult([
+                    {
+                        "interval_name": "1min",
+                        "candle_count": 9600,
+                        "first_ts": 1_799_400_000_000,
+                        "last_ts": 1_799_975_940_000,
+                        "invalid_or_unclosed_count": 0,
+                        "invalid_ohlc_count": 0,
+                        "gap_count": 0,
+                        "non_monotonic_count": 0,
+                    },
+                    {
+                        "interval_name": "5min",
+                        "candle_count": 1920,
+                        "first_ts": 1_799_400_000_000,
+                        "last_ts": 1_799_975_700_000,
+                        "invalid_or_unclosed_count": 0,
+                        "invalid_ohlc_count": 0,
+                        "gap_count": 0,
+                        "non_monotonic_count": 0,
+                    },
+                    {
+                        "interval_name": "15min",
+                        "candle_count": 640,
+                        "first_ts": 1_799_400_000_000,
+                        "last_ts": 1_799_975_100_000,
+                        "invalid_or_unclosed_count": 0,
+                        "invalid_ohlc_count": 0,
+                        "gap_count": 0,
+                        "non_monotonic_count": 0,
+                    },
+                ])
+            return CaptureResult()
+
+    class CaptureEngine:
+        dialect = postgresql.dialect()
+
+        def __init__(self):
+            self.connection = CaptureConnection()
+
+        def connect(self):
+            return self.connection
+
+    engine = CaptureEngine()
+    repository = SQLAlchemyMarketEventRepository(
+        "postgresql+asyncpg://unused:unused@localhost/unused",
+        engine=engine,
+    )
+
+    summary = await repository.get_candle_readiness_summary(
+        pair="BTC_JPY",
+        now_ms=1_800_000_000_000,
+        required_counts={"1min": 9600, "5min": 1920, "15min": 640},
+    )
+
+    assert summary["1min"]["candle_count"] == 9600
+    assert summary["5min"]["candle_count"] == 1920
+    assert summary["15min"]["candle_count"] == 640
+    assert len(engine.connection.statements) == 2
+    timeout_sql, timeout_params = engine.connection.statements[0]
+    assert "set_config('statement_timeout'" in timeout_sql
+    assert timeout_params == {"timeout": "15000ms"}
+    readiness_sql, params = engine.connection.statements[1]
+    assert params["pair"] == "btc_jpy"
+    assert "DISTINCT ON (interval_name, candle_ts)" in readiness_sql
+    assert "payload->>'open'" in readiness_sql
+    assert "SELECT *" not in readiness_sql
+    assert "gap_stats AS" not in readiness_sql
+    assert readiness_sql.count("FROM payload_deduped") == 1
+    assert "FROM ordered" in readiness_sql
