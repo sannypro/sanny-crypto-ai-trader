@@ -351,3 +351,31 @@ Render deployment `dep-dcbb89k9v7es738p9q60` became Live. Replacement instance `
 No schema, connection-pool size, write concurrency, batch size, queue bounds, fairness policy, persistence semantics, strategy, risk, ledger, or order-execution behavior changed.
 
 **Runtime status:** New instance startup and stream connection are verified, but the first Stage 2.28 health snapshot has not yet been captured. Collect at least three consecutive health windows and compare repository subphase averages/maxima, stream arrival versus processed deltas, queue start/end depths, and true drop/failure counters. Treat connection acquisition as SQLAlchemy transaction/connection acquisition (not a pure pool-checkout metric). Do not choose an optimization or claim a performance gain until these production observations are complete. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
+
+## Stage 2.28 — Production acceptance (verified 2026-12-07)
+
+Three consecutive per-health-window snapshots were collected from replacement instance `srv-dc992o7lk1mc73e6o2og-tzzrl`:
+
+| UTC snapshot | Connection/transaction acquisition avg | SQL execution avg | Transaction completion avg | Ticker arrivals / processed | Transaction arrivals / processed | Ticker queue start→end | Transaction queue start→end |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 13:32:59 | 611 ms | 446 ms | 148 ms | 4 / 4 | 16 / 16 | 43→43 | 5→5 |
+| 13:34:00 | 606 ms | 453 ms | 149 ms | 7 / 7 | 26 / 26 | 43→42 | 5→10 |
+| 13:35:00 | 598 ms | 462 ms | 152 ms | 6 / 6 | 24 / 24 | 42→43 | 10→7 |
+
+All three windows reported connected=True, reconnects=0, zero true ticker/transaction drops, and zero ingest failures. Transaction queue depth increased in the second window but fell in the third; arrivals matched processed envelopes in every window. Serialization and returned-result materialization were negligible. SQL statement preparation was also negligible on average, with one 77 ms maximum in the first sample.
+
+**Conclusion:** the combined connection/transaction acquisition phase is consistently the largest measured subphase (~0.60 s), followed by SQL execution (~0.45 s) and transaction completion (~0.15 s). This acquisition timer currently wraps `engine.begin().__aenter__()` and therefore combines connection checkout with transaction begin; it is not a pure pool-wait metric. Stage 2.28 acceptance criteria are met. No optimization or behavior change was made.
+
+## Stage 2.29 — Separate connection checkout from transaction begin (next)
+
+**Goal:** determine whether the ~0.60 s acquisition phase is dominated by waiting for an SQLAlchemy pooled connection or by starting the database transaction.
+
+**Scope:**
+1. Use nested SQLAlchemy connection and transaction contexts in the existing repository write paths to time `engine.connect()` checkout separately from `connection.begin()`.
+2. Keep SQL execution, result materialization, commit, and connection release as separate bounded per-health-window metrics.
+3. Preserve append-only event IDs, conflict handling, transaction boundaries, batch size, quality-gate ordering, pool sizing, and all stream queue/fairness behavior.
+4. Add deterministic tests for timing phase counts, exception/rollback handling, and connection cleanup.
+5. Do not increase pool size or write concurrency until measurements prove checkout saturation and a safe capacity change is justified.
+
+**Acceptance criteria:** CI and security checks pass; Render remains paper-only with live trading disabled; three consecutive production windows show connection checkout, transaction begin, SQL execution, commit, and connection release separately; no drops or ingest failures are introduced.
