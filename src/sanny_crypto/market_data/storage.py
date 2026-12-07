@@ -239,8 +239,8 @@ class SQLAlchemyMarketEventRepository:
             ),
             selected AS (
                 SELECT c.interval_name, c.interval_ms, c.required_count,
-                       p.now_ms, m.pair, m.event_timestamp_ms,
-                       m.received_at_ms, m.event_id, m.source, m.payload
+                       p.now_ms, m.pair, m.received_at_ms,
+                       m.event_id, m.source, m.payload
                 FROM interval_config c
                 CROSS JOIN params p
                 CROSS JOIN LATERAL (
@@ -262,38 +262,45 @@ class SQLAlchemyMarketEventRepository:
                 ) m
             ),
             parsed AS (
-                SELECT *,
-                    CASE
-                        WHEN payload->>'timestamp' ~ '^-?[0-9]+$'
-                        THEN (payload->>'timestamp')::bigint
-                    END AS candle_ts,
-                    CASE
-                        WHEN payload->>'open' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
-                        THEN (payload->>'open')::numeric
-                    END AS open_value,
-                    CASE
-                        WHEN payload->>'high' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
-                        THEN (payload->>'high')::numeric
-                    END AS high_value,
-                    CASE
-                        WHEN payload->>'low' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
-                        THEN (payload->>'low')::numeric
-                    END AS low_value,
-                    CASE
-                        WHEN payload->>'close' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
-                        THEN (payload->>'close')::numeric
-                    END AS close_value,
-                    CASE
-                        WHEN payload->>'volume' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
-                        THEN (payload->>'volume')::numeric
-                    END AS volume_value
+                -- Drop the wide JSON document immediately after extracting only
+                -- the fields needed for readiness validation and aggregation.
+                SELECT interval_name, interval_ms, now_ms, pair,
+                       received_at_ms, event_id, source,
+                       payload->>'pair' AS payload_pair,
+                       payload->>'interval' AS payload_interval,
+                       payload->>'is_closed' AS is_closed,
+                       CASE
+                           WHEN payload->>'timestamp' ~ '^-?[0-9]+$'
+                           THEN (payload->>'timestamp')::bigint
+                       END AS candle_ts,
+                       CASE
+                           WHEN payload->>'open' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
+                           THEN (payload->>'open')::numeric
+                       END AS open_value,
+                       CASE
+                           WHEN payload->>'high' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
+                           THEN (payload->>'high')::numeric
+                       END AS high_value,
+                       CASE
+                           WHEN payload->>'low' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
+                           THEN (payload->>'low')::numeric
+                       END AS low_value,
+                       CASE
+                           WHEN payload->>'close' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
+                           THEN (payload->>'close')::numeric
+                       END AS close_value,
+                       CASE
+                           WHEN payload->>'volume' ~ '^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$'
+                           THEN (payload->>'volume')::numeric
+                       END AS volume_value
                 FROM selected
             ),
             classified AS (
-                SELECT *,
+                SELECT interval_name, interval_ms, received_at_ms, event_id,
+                    candle_ts,
                     COALESCE(
-                        payload->>'pair' = pair
-                        AND payload->>'interval' = interval_name
+                        payload_pair = pair
+                        AND payload_interval = interval_name
                         AND candle_ts IS NOT NULL AND candle_ts >= 0
                         AND open_value > 0 AND high_value > 0
                         AND low_value > 0 AND close_value > 0
@@ -302,8 +309,8 @@ class SQLAlchemyMarketEventRepository:
                     ) AS model_valid,
                     COALESCE(
                         CASE
-                            WHEN payload->>'is_closed' = 'false' THEN false
-                            WHEN payload->>'is_closed' = 'true' THEN true
+                            WHEN is_closed = 'false' THEN false
+                            WHEN is_closed = 'true' THEN true
                             WHEN source = 'rest_historical'
                                 THEN candle_ts + interval_ms <= now_ms
                             ELSE false
@@ -318,20 +325,27 @@ class SQLAlchemyMarketEventRepository:
                 FROM parsed
             ),
             payload_deduped AS (
-                SELECT DISTINCT ON (interval_name, candle_ts) *
+                SELECT DISTINCT ON (interval_name, candle_ts)
+                       interval_name, interval_ms, candle_ts,
+                       received_at_ms, event_id, ohlc_valid
                 FROM classified
                 WHERE model_valid AND closed_valid
                 ORDER BY interval_name, candle_ts, received_at_ms DESC, event_id DESC
             ),
             ordered AS (
-                SELECT interval_name, interval_ms, candle_ts,
+                SELECT interval_name, interval_ms, candle_ts, ohlc_valid,
                        lag(candle_ts) OVER (
                            PARTITION BY interval_name ORDER BY candle_ts
                        ) AS previous_ts
                 FROM payload_deduped
             ),
-            gap_stats AS (
+            aggregate_stats AS (
+                -- One pass computes candle counts, OHLC errors, and gap checks.
                 SELECT interval_name,
+                    count(*) AS candle_count,
+                    min(candle_ts) AS first_ts,
+                    max(candle_ts) AS last_ts,
+                    count(*) FILTER (WHERE NOT ohlc_valid) AS invalid_ohlc_count,
                     count(*) FILTER (
                         WHERE previous_ts IS NOT NULL
                           AND candle_ts - previous_ts > interval_ms * 3
@@ -342,26 +356,16 @@ class SQLAlchemyMarketEventRepository:
                     ) AS non_monotonic_count
                 FROM ordered
                 GROUP BY interval_name
-            ),
-            aggregate_stats AS (
-                SELECT interval_name,
-                    count(*) AS candle_count,
-                    min(candle_ts) AS first_ts,
-                    max(candle_ts) AS last_ts,
-                    count(*) FILTER (WHERE NOT ohlc_valid) AS invalid_ohlc_count
-                FROM payload_deduped
-                GROUP BY interval_name
             )
             SELECT c.interval_name, c.interval_ms, c.required_count,
                    coalesce(a.candle_count, 0) AS candle_count,
                    a.first_ts, a.last_ts,
                    0::bigint AS invalid_or_unclosed_count,
                    coalesce(a.invalid_ohlc_count, 0) AS invalid_ohlc_count,
-                   coalesce(g.gap_count, 0) AS gap_count,
-                   coalesce(g.non_monotonic_count, 0) AS non_monotonic_count
+                   coalesce(a.gap_count, 0) AS gap_count,
+                   coalesce(a.non_monotonic_count, 0) AS non_monotonic_count
             FROM interval_config c
             LEFT JOIN aggregate_stats a USING (interval_name)
-            LEFT JOIN gap_stats g USING (interval_name)
             ORDER BY c.interval_ms
         """)
         async with self.engine.connect() as connection:
