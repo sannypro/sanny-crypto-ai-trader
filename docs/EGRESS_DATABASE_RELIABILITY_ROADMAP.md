@@ -680,3 +680,20 @@ A static source review of `src/sanny_crypto/static/paper_dashboard.html` and the
 This is a source-level inventory only. It does not yet establish actual production request frequency, response byte sizes, query counts per service method, cache hit rates, or Supabase egress contribution. The existing dashboard polling and visibility behavior are already partially optimized, so Stage 3 must measure before changing them.
 
 **Next:** Capture a bounded production baseline for these five refresh endpoints: request counts, status/error counts, duration, response size if available, and per-endpoint database read timing. Determine whether `performance` triggers fresh exchange ticker calls on every refresh and quantify the analytics read cost of `activity` and `shadow-trades`. Do not add client caching, change refresh cadence, combine endpoints, or weaken `no-store` until the baseline and stale-data requirements are understood.
+
+## Stage 3.1 — privacy-safe API request telemetry (implemented on branch; validation pending)
+
+A dedicated middleware now emits one structured log event for each matched API route under the configured API prefix. The event contains only the HTTP method, FastAPI route template, status code, elapsed milliseconds, and response-body byte count. Response bytes are counted while ASGI sends the body; the body is neither buffered nor logged.
+
+Privacy and behavior boundaries:
+- Never log raw URL paths, query strings, request/response headers, cookies, authorization values, request bodies, response bodies, client IP addresses, or database parameters.
+- Use the matched route template rather than the concrete request path, so dynamic path values are not exposed.
+- Ignore non-HTTP scopes, non-API routes, and unmatched routes.
+- Do not change dashboard polling cadence, visibility handling, authentication, cache-control behavior, response payloads, database queries, or trading behavior.
+- The metric is request-level response size, not a direct measurement of Supabase egress or database bytes.
+
+Deterministic tests cover successful responses and exact byte counts, HTTP 401 status capture, query/cookie secrecy, and exclusion of non-API/unmatched routes. The middleware is added to the FastAPI app using the configured API prefix.
+
+**Acceptance still pending:** CI must pass before this branch is considered validated. Production baseline collection requires an explicitly approved deployment and a bounded observation window; no deployment is included in this stage. After deployment, aggregate the structured events by route to establish request counts, status/error counts, duration distributions, and response-size distributions. Do not change polling, caching, endpoint composition, or SQL until that baseline is reviewed.
+
+No Supabase connection, database read/write, Render deployment, environment-variable change, or trading-mode change was made. Keep TRADING_MODE=paper and LIVE_TRADING_ENABLED=false.
