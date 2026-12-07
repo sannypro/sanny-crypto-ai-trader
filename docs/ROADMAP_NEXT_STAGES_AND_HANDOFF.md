@@ -585,3 +585,56 @@ All runs below used read-only `EXPLAIN (ANALYZE, BUFFERS)` inside a transaction 
 2. Continue checking the 11 below-threshold pairs and determine which are genuine historical gaps versus pairs with insufficient available listing history; preserve fail-closed readiness.
 3. Recheck 1m freshness across all pairs after repeated slow 5m/15m cycles. Keep the independent 600-second slow cadence unless production evidence shows a regression.
 4. Add/retain tests proving exact fee metadata reaches the strategy engine and changes the computed round-trip hurdle; never relax cost assumptions to force a candidate.
+
+
+## Live production handoff — 2026-12-07 (approximately 02:03 UTC)
+
+This update supersedes older deployment/readiness snapshots above where they conflict. Production counts are snapshots and must be rechecked before future acceptance claims.
+
+### Candle refresh cadence regression — FIXED, DEPLOYED, PRODUCTION-OBSERVED
+- PR #123 merged to main as `93a4c4afd695e5e911a7109bc3a04364691a2b30`; Render deployment `dep-dcb13sgae00c73ejd9ng` reached Live at 01:56:33 UTC.
+- The 1m and 5m/15m refresh loops now measure cadence start-to-start. A refresh that exceeds its configured cadence starts its next pass immediately after finishing; passes do not overlap. This removes the old full post-cycle sleep that made the effective interval exceed the five-minute 1m freshness gate.
+- CI #1009 (Ruff + pytest), Tailwind build #35 and PR CI #1008 passed. The new overrun regression test passed.
+- Production logs observed 1m refresh durations of 132.8 s, 133.7 s and 89.1 s, each followed by `next_delay_seconds=0.0` and an immediate next cycle. 43 requests per pass, zero provider failures. The 5m/15m phase completed in 267.7 s with 86 requests and zero failures; its 600-second start-to-start cadence calculated a 332.3-second remaining wait.
+- Startup preflight confirms `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, Gemini configured, candle refresh enabled, pair concurrency 2, readiness concurrency 1, paper scheduler autostart enabled and one-hour auto-entry cadence. `/api/v1/health` repeatedly returned HTTP 200.
+
+### Stage 9 — live market-data readiness
+- Latest bounded Supabase snapshot around 02:03 UTC: 43/43 pairs had a fresh 1m candle; 32/43 met all three closed-candle history thresholds and freshness gate. Exact thresholds remain 9,600 × 1m, 1,920 × 5m and 640 × 15m.
+- Eleven pairs remained history-short at that snapshot:
+  - `chz_jpy`: 1m 4,618 / 5m 911 / 15m 301
+  - `grt_jpy`: 8,938 / 1,775 / 589
+  - `imx_jpy`: 6,058 / 1,199 / 397
+  - `klay_jpy`: 8,935 / 1,774 / 588
+  - `lpt_jpy`: 8,904 / 1,486 / 492
+  - `mona_jpy`: 6,024 / 1,198 / 396
+  - `oas_jpy`: 6,024 / 1,198 / 396
+  - `omg_jpy`: 7,464 / 1,198 / 396
+  - `op_jpy`: 3,267 / 647 / 213
+  - `qtum_jpy`: 6,024 / 1,198 / 396
+  - `xym_jpy`: 6,022 / 1,198 / 396
+- Backfill remains intentionally bounded: rotating four-pair readiness batches per five-minute cycle, one readiness query at a time, and at most 12 historical tasks per cycle. This controls load on the shared Supavisor pool; a full 43-pair readiness sweep therefore takes multiple cycles. A recent cycle completed 3/3 attempted tasks with zero failures and zero deferrals. The scheduler table contained 1,140 completed `candle-bf-*` task rows at the inspected snapshot.
+- Production pagination is now exercised by the readiness worker. Example: `ada_jpy` loaded 9,600 × 1m rows in 10 pages (22.8 s total; about 1.9–2.5 s/page), 1,920 × 5m rows in 2 pages (4.6 s), and 640 × 15m rows in 1 page (2.0 s). Stage 8.13 still needs broader full-universe observation, measured DB checkout/connection hold time, and concurrency/load acceptance before closure.
+
+### Stage 7 — security and release integrity
+- Database access check: all 16 public tables had RLS enabled; zero table grants were found for `anon` or `authenticated` in the inspected grant query.
+- The current Render service environment contains a `GEMINI_API_KEY` variable name; its value was never read or printed. Current `.env.example` has a blank `GEMINI_API_KEY=` assignment.
+- **Security blocker:** scheduled full-history Gitleaks run #131 scanned 1,215 commits and found one `generic-api-key` match in historical `.env.example` line 24, commit `d6a7ea555f9c8224dd78eeb708250fc263112503` (2026-12-03). The assignment was not a labelled placeholder and appeared credential-like. Value was redacted and must not be copied into logs/chat. Treat it as potentially exposed until the provider key has been revoked/rotated. PR diff-only Gitleaks checks passing does not clear this historical finding.
+- Rotate the Gemini key in Google AI Studio, replace the Render `GEMINI_API_KEY` environment value and GitHub Actions `GEMINI_API_KEY` secret, verify the new key works, then revoke/delete the old key. Never paste either value into chat.
+- The existing manual workflow `.github/workflows/one-time-history-secret-cleanup.yml` can blank historical `GEMINI_API_KEY` assignments, but it force-pushes **all branches and tags**. This destructive rewrite has not been run. It requires the user's separate explicit authorization after rotation; collaborators may need to re-clone or carefully re-sync. Do not run it based solely on the general project-continuation request.
+- GitHub main branch protection/rulesets remain unconfigured in the inspected API snapshot; no branch-protection/ruleset write action was available in the current connected toolset.
+
+### Scheduler, paper ledger and research acceptance
+- The crypto paper scheduler workflow timeout is now 45 minutes (previously 20); main CI #1006 and Tailwind #32 passed for that change. Historical scheduled run #40 was cancelled at the previous 20-minute timeout. No post-change scheduled run had appeared in the inspected run list by approximately 02:03 UTC, so 45-minute workflow runtime acceptance remains open.
+- Last persisted autonomous entry audit remains 01:26:16 UTC: `no_trade`, 19 scanner-eligible pairs evaluated. Do not infer a new Gemini decision audit from the scheduler lease heartbeat.
+- Paper ledger snapshot: 0 paper orders, 0 fills, 0 open positions and 0 realized exits. This is an honest no-trade state, not a failed synthetic execution test. Stage 12 remains open until a genuine candidate naturally passes all existing gates and its simulated order/fill/exit lifecycle is reconciled.
+- Shadow outcomes: 276 total, 50 fully resolved, 226 pending at the inspected snapshot. These are observational markouts, not fills or realized paper P&L. Stage 13 remains open pending horizon resolution and adequately sized out-of-sample/paper-forward evidence.
+- Bitbank private account panel exists but a user-authenticated production refresh and independent confirmation that the key is Read Only (`参照`) remain outstanding.
+- Stage 14 remains open: backup/restore drill, rollback test, alerting/monitoring, retention/partitioning and capacity/uptime plan.
+
+### Next sequence
+1. User rotates Gemini credential in provider console and updates both Render and GitHub Actions secret stores; old key is revoked only after new key is verified.
+2. Obtain separate explicit authorization before executing the all-branches/all-tags history rewrite workflow.
+3. Observe the next scheduled crypto paper workflow run under its 45-minute timeout and validate restart recovery without force-running or changing auto-entry cadence.
+4. Continue bounded 43-pair history backfill and monitor DB pool/query latency; preserve all readiness thresholds.
+5. Complete Bitbank read-only account smoke test with the user signed in and key permission mode verified out of band.
+6. Await a genuine qualified paper opportunity; keep all strategy, cost, risk and freshness gates unchanged. Complete lifecycle/research/operations acceptance only with real evidence.
