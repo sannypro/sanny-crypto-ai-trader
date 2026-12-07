@@ -86,10 +86,18 @@ class IntervalMarketRepo:
     async def list_events(self, *, limit=100, pair=None, event_type=None):
         raise AssertionError("mixed-timeframe query must not be used when candle reader exists")
 
-    async def list_candle_events(self, *, pair, interval=None, limit=12000):
+    async def list_candle_events(
+        self, *, pair, interval=None, limit=12000, statement_timeout_ms=None,
+        start_timestamp_ms=None, end_timestamp_ms=None,
+    ):
         self.calls.append((pair, interval, limit))
+        rows = [
+            event for event in self.rows_by_interval[interval]
+            if (start_timestamp_ms is None or event.event_timestamp_ms >= start_timestamp_ms)
+            and (end_timestamp_ms is None or event.event_timestamp_ms < end_timestamp_ms)
+        ]
         return sorted(
-            self.rows_by_interval[interval],
+            rows,
             key=lambda event: event.event_timestamp_ms,
             reverse=True,
         )[:limit]
