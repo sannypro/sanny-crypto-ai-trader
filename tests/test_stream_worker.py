@@ -193,6 +193,10 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     assert "list_events_rows=0" in read_timing
     assert "list_events_errors=0" in read_timing
     assert "list_events_timeouts=0" in read_timing
+    assert "list_events_connection_acquire_samples=0" in read_timing
+    assert "list_events_statement_execute_samples=0" in read_timing
+    assert "list_events_result_materialize_samples=0" in read_timing
+    assert "list_events_connection_release_samples=0" in read_timing
 
     queue_timing = next(
         record.message for record in caplog.records
