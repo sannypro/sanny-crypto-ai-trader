@@ -112,6 +112,22 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     assert "transaction_repository_write_window_ms_avg=60" in message
     assert "ingest_failures=0" in message
 
+    throughput = next(
+        record.message for record in caplog.records
+        if "Bitbank stream throughput window:" in record.message
+    )
+    assert "ticker_arrived_window=1" in throughput
+    assert "ticker_processed_window=4" in throughput
+    assert "transactions_arrived_window=1" in throughput
+    assert "transactions_processed_window=7" in throughput
+    assert "ticker_queue_start=1" in throughput
+    assert "ticker_queue_end=1" in throughput
+    repository_timing = next(
+        record.message for record in caplog.records
+        if "Bitbank repository write window:" in record.message
+    )
+    assert "repository_sql_execute_samples=0" in repository_timing
+
     with caplog.at_level(logging.INFO):
         worker._log_health(FakeStream())
 
