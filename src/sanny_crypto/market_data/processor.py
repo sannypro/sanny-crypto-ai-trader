@@ -28,7 +28,9 @@ MAX_CONSECUTIVE_PRIORITY_WRITES = 8
 class PriorityWriteGate:
     """Serialize writes while allowing freshness-critical work to pass queued slow batches."""
 
-    def __init__(self, *, max_priority_streak: int = MAX_CONSECUTIVE_PRIORITY_WRITES):
+    def __init__(
+        self, *, max_priority_streak: int = MAX_CONSECUTIVE_PRIORITY_WRITES
+    ) -> None:
         self._condition = asyncio.Condition()
         self._locked = False
         self._priority_waiters = 0
