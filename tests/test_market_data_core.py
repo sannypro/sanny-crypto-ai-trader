@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from sanny_crypto.exchange.bitbank.models import Ticker, Transaction
+from sanny_crypto.exchange.bitbank.models import Candle, Ticker, Transaction
 from sanny_crypto.exchange.bitbank.stream import PublicStreamEvent
 from sanny_crypto.market_data.aggregation import CandleAggregator
 from sanny_crypto.market_data.models import NormalizedMarketEvent
@@ -375,3 +375,55 @@ async def test_duplicate_stream_trades_are_not_reinserted_or_replayed_to_aggrega
     assert second.duplicates == 2
     assert repo.batch_id_append_calls == 1
     assert sum(event.event_type == "trade" for event in repo.events.values()) == 2
+
+@pytest.mark.asyncio
+async def test_recent_historical_candle_cache_skips_repeated_db_batch_after_gate_eviction():
+    repository = MemoryRepository()
+    processor = MarketDataProcessor(
+        repository, quality_gate=DataQualityGate(dedupe_capacity=1)
+    )
+    now_ms = int(time.time() * 1000)
+    candles = [
+        Candle(
+            pair="btc_jpy", interval="1min",
+            open=Decimal("100"), high=Decimal("101"), low=Decimal("99"),
+            close=Decimal("100.5"), volume=Decimal("10"),
+            timestamp=now_ms - offset * 60_000,
+        )
+        for offset in (1, 2, 3)
+    ]
+
+    first = await processor.ingest_candles(candles, received_at_ms=now_ms)
+    second = await processor.ingest_candles(candles, received_at_ms=now_ms + 1)
+
+    assert first.accepted == 3
+    assert second.duplicates == 3
+    assert repository.batch_append_calls == 1
+    assert len(processor._recent_historical_candle_ids) == 3
+
+
+def test_recent_historical_candle_cache_evicts_oldest_ids_at_capacity():
+    processor = MarketDataProcessor(MemoryRepository())
+    processor._historical_candle_id_cache_capacity = 2
+    now_ms = int(time.time() * 1000)
+    events = [
+        candle_event(
+            Candle(
+                pair="btc_jpy", interval="1min",
+                open=Decimal("100"), high=Decimal("101"), low=Decimal("99"),
+                close=Decimal("100.5"), volume=Decimal("10"),
+                timestamp=now_ms - offset * 60_000,
+            ),
+            source="rest_historical",
+            received_at_ms=now_ms,
+        )
+        for offset in (1, 2, 3)
+    ]
+
+    for event in events:
+        processor._remember_recent_historical_candle(event, now_ms=now_ms)
+
+    assert len(processor._recent_historical_candle_ids) == 2
+    assert events[0].event_id not in processor._recent_historical_candle_ids
+    assert events[1].event_id in processor._recent_historical_candle_ids
+    assert events[2].event_id in processor._recent_historical_candle_ids
