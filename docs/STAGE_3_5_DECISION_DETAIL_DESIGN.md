@@ -1,6 +1,6 @@
 # Stage 3.5 — Compact Decision Summaries and Detail-on-Demand
 
-Status: implementation in progress; authenticated detail endpoint, versioned compact projection, nullable schema migration, compact paginated read path, legacy compatibility, and dashboard lazy-loading are implemented on the isolated branch. Final exact-head validation and payload measurement remain pending.
+Status: implementation and isolated validation passed on code commit `866716f8b3140b5630d80fdfadb9add304c31dd3`. The authenticated detail endpoint, versioned compact projection, nullable schema migration, compact paginated read path, legacy compatibility, and dashboard lazy-loading are implemented. The synthetic payload-size regression test confirms the compact list row is smaller than the full detail record. No production payload or egress claim is made.
 
 ## Baseline and source findings
 
