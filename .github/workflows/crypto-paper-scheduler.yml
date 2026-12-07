@@ -20,7 +20,7 @@ concurrency:
 jobs:
   paper-cycle:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       EXPECTED_SUPABASE_PROJECT_REF: zseotgdiktzgidbuncjt
