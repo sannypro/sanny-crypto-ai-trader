@@ -3,9 +3,8 @@
 import asyncio
 import time
 from collections import Counter, OrderedDict
-from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import Any, AsyncIterator, Protocol
+from typing import Any, Protocol
 
 from sanny_crypto.exchange.bitbank.models import Candle, OrderBook, Ticker, Transaction
 from sanny_crypto.exchange.bitbank.stream import PublicStreamEvent
@@ -22,70 +21,6 @@ from sanny_crypto.market_data.quality import DataQualityGate
 
 HISTORICAL_CANDLE_ID_CACHE_CAPACITY = 500_000
 HISTORICAL_CANDLE_ID_CACHE_WINDOW_MS = 60 * 60 * 1000
-MAX_CONSECUTIVE_PRIORITY_WRITES = 8
-
-
-class PriorityWriteGate:
-    """Serialize writes while allowing freshness-critical work to pass queued slow batches."""
-
-    def __init__(
-        self, *, max_priority_streak: int = MAX_CONSECUTIVE_PRIORITY_WRITES
-    ) -> None:
-        self._condition = asyncio.Condition()
-        self._locked = False
-        self._priority_waiters = 0
-        self._normal_waiters = 0
-        self._priority_streak = 0
-        self._max_priority_streak = max_priority_streak
-
-    @asynccontextmanager
-    async def hold(self, *, priority: bool) -> AsyncIterator[None]:
-        async with self._condition:
-            if priority:
-                self._priority_waiters += 1
-            else:
-                self._normal_waiters += 1
-            try:
-                await self._condition.wait_for(
-                    lambda: not self._locked
-                    and (
-                        (
-                            priority
-                            and (
-                                self._priority_streak < self._max_priority_streak
-                                or self._normal_waiters == 0
-                            )
-                        )
-                        or (
-                            not priority
-                            and (
-                                self._priority_waiters == 0
-                                or self._priority_streak >= self._max_priority_streak
-                            )
-                        )
-                    )
-                )
-                self._locked = True
-                if priority:
-                    self._priority_waiters -= 1
-                    self._priority_streak += 1
-                else:
-                    self._normal_waiters -= 1
-                    self._priority_streak = 0
-            except BaseException:
-                if priority:
-                    self._priority_waiters -= 1
-                else:
-                    self._normal_waiters -= 1
-                self._condition.notify_all()
-                raise
-
-        try:
-            yield
-        finally:
-            async with self._condition:
-                self._locked = False
-                self._condition.notify_all()
 
 
 class MarketEventRepository(Protocol):
@@ -119,10 +54,10 @@ class MarketDataProcessor:
         self.repository = repository
         self.quality_gate = quality_gate or DataQualityGate()
         self.candle_aggregator = candle_aggregator or CandleAggregator()
-        # Serialize writes, but let live events and 1m freshness batches pass
-        # queued 5m/15m refresh and historical-backfill writes. After eight
-        # consecutive priority writes, admit one waiting normal write.
-        self._write_gate = PriorityWriteGate()
+        # Render's shared PostgreSQL engine uses a small connection pool.
+        # Serialize market-data writes so candle batches cannot starve live
+        # Socket.IO writes, scheduler work, or dashboard reads.
+        self._write_semaphore = asyncio.Semaphore(1)
         # The REST candle refresh re-reads a rolling one-hour window. Keep a
         # separate bounded cache for those immutable IDs so the shared
         # 100k quality-gate cache can continue serving live ticker/trade events.
@@ -172,7 +107,7 @@ class MarketDataProcessor:
         # Validate and persist under the same lock. Quality-gate state is
         # committed only after the repository confirms the event is persisted
         # or already exists, so a failed write remains safely retryable.
-        async with self._write_gate.hold(priority=True):
+        async with self._write_semaphore:
             if self._has_recent_historical_candle(event, now_ms=clock):
                 self.metrics["duplicate"] += 1
                 return "duplicate"
@@ -218,7 +153,6 @@ class MarketDataProcessor:
         *,
         source: str = "rest_historical",
         received_at_ms: int | None = None,
-        priority: bool = False,
     ) -> IngestSummary:
         summary = IngestSummary()
         clock = (
@@ -230,10 +164,11 @@ class MarketDataProcessor:
         batch_seen: set[str] = set()
 
         lock_wait_started = time.monotonic()
-        async with self._write_gate.hold(priority=priority):
-            summary.write_lock_wait_ms = round(
-                (time.monotonic() - lock_wait_started) * 1000
-            )
+        await self._write_semaphore.acquire()
+        summary.write_lock_wait_ms = round(
+            (time.monotonic() - lock_wait_started) * 1000
+        )
+        try:
             for candle in sorted(candles, key=lambda item: item.timestamp):
                 event = candle_event(
                     candle, source=source, received_at_ms=received_at_ms
@@ -296,6 +231,8 @@ class MarketDataProcessor:
                 self._add_result(summary, result)
                 self.metrics[result] += 1
             return summary
+        finally:
+            self._write_semaphore.release()
 
     async def ingest_transactions(
         self,
@@ -325,7 +262,7 @@ class MarketDataProcessor:
         clock = int(datetime.now(timezone.utc).timestamp() * 1000)
         accepted: list[tuple[NormalizedMarketEvent, Transaction]] = []
         batch_seen: set[str] = set()
-        async with self._write_gate.hold(priority=True):
+        async with self._write_semaphore:
             for transaction in ordered:
                 event = trade_event(
                     pair, transaction, source=source,
