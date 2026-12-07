@@ -95,6 +95,11 @@ async def test_shadow_audit_is_persisted_separately_from_paper_orders_and_cash()
 
         assert len(items) == len(pending) == 1
         assert items[0]["audit_id"] == audit_id
+        assert set(items[0]) == {
+            "shadow_id", "audit_id", "generated_at_ms", "pair", "strategy",
+            "blocked_stage", "rejection_reasons_json", "entry_price_jpy",
+            "horizon_results_json",
+        }
         assert items[0]["pair"] == "btc_jpy"
         assert items[0]["blocked_stage"] == "python"
         assert items[0]["entry_price_jpy"] == Decimal("100")
