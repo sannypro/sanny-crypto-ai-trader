@@ -303,8 +303,11 @@ def test_slow_refresh_interval_protects_one_minute_freshness():
     assert SLOW_REFRESH_INTERVAL_SECONDS == 600
 
 
+
 @pytest.mark.asyncio
 async def test_refresh_overrun_does_not_add_a_full_cadence_delay(monkeypatch):
+    from types import SimpleNamespace
+
     import sanny_crypto.market_data.candle_refresh as module
 
     stop_event = asyncio.Event()
@@ -322,8 +325,6 @@ async def test_refresh_overrun_does_not_add_a_full_cadence_delay(monkeypatch):
         # Both loops exceed their respective cadence. The next delay must be
         # zero instead of adding another 30 seconds / 10 minutes after work.
         clock += 40.0 if intervals == ("1min",) else 700.0
-        if refresh_calls == 2:
-            stop_event.set()
         return {
             "requests": 0,
             "candles_received": 0,
@@ -335,10 +336,15 @@ async def test_refresh_overrun_does_not_add_a_full_cadence_delay(monkeypatch):
 
     async def fake_wait_for(awaitable, timeout):
         wait_timeouts.append(timeout)
+        if len(wait_timeouts) == 2:
+            stop_event.set()
         return await awaitable
 
     monkeypatch.setattr(module, "refresh_recent_candles", fake_refresh)
-    monkeypatch.setattr(module.time, "monotonic", fake_monotonic)
+    # Isolate the fake clock from asyncio's own event-loop clock.
+    monkeypatch.setattr(
+        module, "time", SimpleNamespace(monotonic=fake_monotonic)
+    )
     monkeypatch.setattr(module.asyncio, "wait_for", fake_wait_for)
 
     await run_candle_refresh_worker(
