@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from collections import Counter
 from typing import Any
 
-from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, func, or_, select, text
+from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, event, func, or_, select, text
 from sqlalchemy.dialects.postgresql import distinct_on, insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -79,6 +79,66 @@ class SQLAlchemyMarketEventRepository:
         self.engine = engine or create_database_engine(database_url)
         self._owns_engine = engine is None
         self._write_timing_window: Counter[str] = Counter()
+        self._pool_lifecycle_window: Counter[str] = Counter()
+        self._pool_event_target = getattr(self.engine, "sync_engine", None)
+        self._pool_event_listeners = {
+            "connect": self._on_pool_connect,
+            "checkout": self._on_pool_checkout,
+            "checkin": self._on_pool_checkin,
+            "invalidate": self._on_pool_invalidate,
+            "soft_invalidate": self._on_pool_soft_invalidate,
+            "close": self._on_pool_close,
+            "reset": self._on_pool_reset,
+        }
+        if self._pool_event_target is not None:
+            for event_name, listener in self._pool_event_listeners.items():
+                event.listen(self._pool_event_target, event_name, listener)
+
+    def _record_pool_event(self, phase: str) -> None:
+        self._pool_lifecycle_window[f"pool_{phase}_count"] += 1
+
+    def _on_pool_connect(self, dbapi_connection, connection_record) -> None:
+        connection_record.info["sanny_pool_created_at"] = time.perf_counter()
+        self._record_pool_event("connect")
+
+    def _on_pool_checkout(
+        self, dbapi_connection, connection_record, connection_proxy
+    ) -> None:
+        self._record_pool_event("checkout")
+        created_at = connection_record.info.get("sanny_pool_created_at")
+        if created_at is not None:
+            age_ms = round((time.perf_counter() - created_at) * 1000)
+            self._pool_lifecycle_window["pool_connection_age_count"] += 1
+            self._pool_lifecycle_window["pool_connection_age_total_ms"] += age_ms
+            self._pool_lifecycle_window["pool_connection_age_max_ms"] = max(
+                self._pool_lifecycle_window["pool_connection_age_max_ms"], age_ms
+            )
+
+    def _on_pool_checkin(self, dbapi_connection, connection_record) -> None:
+        self._record_pool_event("checkin")
+
+    def _on_pool_invalidate(
+        self, dbapi_connection, connection_record, exception
+    ) -> None:
+        self._record_pool_event("invalidate")
+
+    def _on_pool_soft_invalidate(
+        self, dbapi_connection, connection_record, exception
+    ) -> None:
+        self._record_pool_event("soft_invalidate")
+
+    def _on_pool_close(self, dbapi_connection, connection_record) -> None:
+        self._record_pool_event("close")
+
+    def _on_pool_reset(
+        self, dbapi_connection, connection_record, reset_state
+    ) -> None:
+        self._record_pool_event("reset")
+
+    def drain_pool_lifecycle_window(self) -> dict[str, int]:
+        snapshot = dict(self._pool_lifecycle_window)
+        self._pool_lifecycle_window.clear()
+        return snapshot
 
     def _record_write_timing(self, phase: str, duration_ms: int) -> None:
         self._write_timing_window[f"{phase}_count"] += 1
@@ -735,5 +795,10 @@ class SQLAlchemyMarketEventRepository:
         return persisted
 
     async def close(self) -> None:
+        if self._pool_event_target is not None:
+            for event_name, listener in self._pool_event_listeners.items():
+                if event.contains(self._pool_event_target, event_name, listener):
+                    event.remove(self._pool_event_target, event_name, listener)
+            self._pool_event_target = None
         if self._owns_engine:
             await self.engine.dispose()
