@@ -79,7 +79,13 @@ class BitbankStreamIngestor:
         )
         if event.channel == "transactions":
             transactions = event.data.get("transactions", [])
-            record_count = len(transactions) if isinstance(transactions, list) else 0
+            if isinstance(transactions, list):
+                record_count = len(transactions)
+                if record_count == 0:
+                    self._service_window["transactions_empty_envelopes"] += 1
+            else:
+                record_count = 0
+                self._service_window["transactions_invalid_envelopes"] += 1
             self._service_window["transactions_envelopes"] += 1
             self._service_window["transactions_trade_records_total"] += record_count
             self._service_window["transactions_trade_records_max_per_envelope"] = max(
@@ -96,6 +102,18 @@ class BitbankStreamIngestor:
         self._service_window[f"{channel}_processing_max_ms"] = max(
             self._service_window[f"{channel}_processing_max_ms"], duration_ms
         )
+
+    def _record_ingest_outcomes(self, channel: str, summary: object) -> None:
+        """Aggregate bounded accepted/duplicate/rejected outcome counts."""
+        for outcome in (
+            "accepted",
+            "duplicates",
+            "stale",
+            "future_timestamp",
+            "out_of_order",
+        ):
+            value = max(0, int(getattr(summary, outcome, 0) or 0))
+            self._service_window[f"{channel}_ingest_{outcome}"] += value
 
     def _log_health(self, stream: BitbankPublicStream) -> None:
         now_ms = int(time.time() * 1000)
@@ -341,6 +359,26 @@ class BitbankStreamIngestor:
             f"transactions_trade_records_per_envelope_avg={records_per_envelope_avg}",
             f"transactions_trade_records_per_envelope_max={transaction_records_max}",
         ))
+        for channel in ("ticker", "transactions"):
+            for outcome in (
+                "accepted",
+                "duplicates",
+                "stale",
+                "future_timestamp",
+                "out_of_order",
+            ):
+                service_fields.append(
+                    f"{channel}_ingest_{outcome}="
+                    f"{int(service_metrics.get(f'{channel}_ingest_{outcome}', 0))}"
+                )
+            service_fields.extend((
+                f"{channel}_empty_envelopes="
+                f"{int(service_metrics.get(f'{channel}_empty_envelopes', 0))}",
+                f"{channel}_invalid_envelopes="
+                f"{int(service_metrics.get(f'{channel}_invalid_envelopes', 0))}",
+                f"{channel}_ingest_failures="
+                f"{int(service_metrics.get(f'{channel}_ingest_failures', 0))}",
+            ))
         logger.info("Bitbank stream service window: %s", " ".join(service_fields))
 
     async def run(self, pairs: list[str]) -> None:
@@ -382,12 +420,14 @@ class BitbankStreamIngestor:
                     self._record_service_dequeue(event)
                     processing_started = time.monotonic()
                     try:
-                        await self.processor.ingest_stream_event(event)
+                        summary = await self.processor.ingest_stream_event(event)
+                        self._record_ingest_outcomes(event.channel, summary)
                         self.events_processed[event.channel] += 1
                     except asyncio.CancelledError:
                         raise
                     except Exception:
                         self.ingest_failures[event.channel] += 1
+                        self._service_window[f"{event.channel}_ingest_failures"] += 1
                         logger.exception(
                             "Bitbank stream event ingestion failed: channel=%s pair=%s",
                             event.channel,
