@@ -1,4 +1,6 @@
+import asyncio
 import logging
+from types import SimpleNamespace
 from collections import Counter
 
 from sanny_crypto.exchange.bitbank.stream import PublicStreamEvent
@@ -269,3 +271,90 @@ def test_stream_health_tracks_per_channel_pair_receive_and_exchange_age(caplog):
     assert "ticker_lock_wait_window_samples=0" in messages[-1]
     assert "ticker_lock_wait_window_ms_avg=0" in messages[-1]
     assert "transaction_repository_write_window_samples=0" in messages[-1]
+
+
+def test_worker_processes_transaction_envelopes_as_one_bounded_batch():
+    async def scenario():
+        events = [
+            PublicStreamEvent(
+                room_name="transactions_btc_jpy",
+                channel="transactions",
+                pair="btc_jpy",
+                data={"transactions": [{"executed_at": 1_700_000_000_000}]},
+                received_at_ms=1_700_000_000_100,
+            ),
+            PublicStreamEvent(
+                room_name="transactions_eth_jpy",
+                channel="transactions",
+                pair="eth_jpy",
+                data={"transactions": [
+                    {"executed_at": 1_700_000_000_200},
+                    {"executed_at": 1_700_000_000_300},
+                ]},
+                received_at_ms=1_700_000_000_400,
+            ),
+        ]
+
+        class BatchStream:
+            connected = False
+
+            def __init__(self):
+                self.calls = 0
+
+            async def subscribe_ticker(self, _pair):
+                return None
+
+            async def subscribe_transactions(self, _pair):
+                return None
+
+            async def connect(self):
+                self.connected = True
+
+            async def get_event_batch(self):
+                self.calls += 1
+                if self.calls == 1:
+                    return events
+                raise asyncio.CancelledError
+
+            async def disconnect(self):
+                self.connected = False
+
+        class BatchProcessor:
+            metrics = {}
+
+            async def ingest_transaction_events(self, batch):
+                assert batch == events
+                return SimpleNamespace(
+                    accepted=3,
+                    duplicates=0,
+                    stale=0,
+                    future_timestamp=0,
+                    out_of_order=0,
+                )
+
+        stream = BatchStream()
+        processor = BatchProcessor()
+        worker = BitbankStreamIngestor(
+            SimpleNamespace(bitbank_stream_url="https://stream.bitbank.cc"),
+            processor,
+            stream_factory=lambda _url: stream,
+        )
+
+        try:
+            await worker.run(["btc_jpy", "eth_jpy"])
+        except asyncio.CancelledError:
+            pass
+        else:
+            raise AssertionError("worker should stop when the fake stream is cancelled")
+
+        assert worker.events_processed["transactions"] == 2
+        assert worker.ingest_failures["transactions"] == 0
+        assert worker._service_window["transactions_queue_wait_count"] == 2
+        assert worker._service_window["transactions_trade_records_total"] == 3
+        assert worker._service_window["transactions_ingest_accepted"] == 3
+        assert worker._service_window["transactions_processing_count"] == 2
+        assert worker._service_window["transactions_batch_count"] == 1
+        assert worker._service_window["transactions_batch_envelopes_total"] == 2
+        assert stream.connected is False
+
+    asyncio.run(scenario())
