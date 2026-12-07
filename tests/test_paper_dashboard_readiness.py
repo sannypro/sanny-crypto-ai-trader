@@ -58,7 +58,7 @@ def test_market_data_health_is_grouped_in_the_command_center_and_manual_only():
     assert 'page:"market-data"' not in dashboard
 
     refresh_function = dashboard.split(
-        "async function refreshDashboard(showNotice=false){", 1
+        "function refreshDashboard(showNotice=false){", 1
     )[1].split("async function connect(){", 1)[0]
     assert "/api/v1/market-data/readiness/market-wide" not in refresh_function
     assert 'setInterval(refreshDashboard,30000)' in dashboard
