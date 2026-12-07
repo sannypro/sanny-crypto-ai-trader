@@ -139,8 +139,7 @@ async def verify_github_actions_backfill_run(run_id: str, token: str) -> bool:
     return (
         run.get("id") == int(run_id)
         and repository.get("full_name") == GITHUB_BACKFILL_REPOSITORY
-        and run.get("path") == GITHUB_BACKFILL_WORKFLOW_PATH
-        and run.get("event") in {"schedule", "workflow_dispatch", "push"}
+        # GitHub returns workflow paths with a ref suffix, e.g.\n        # ".github/workflows/market-data-backfill.yml@refs/heads/main".\n        # Compare the repository path only; branch is checked independently below.\n        and str(run.get("path") or "").split("@", 1)[0] == GITHUB_BACKFILL_WORKFLOW_PATH\n        and run.get("event") in {"schedule", "workflow_dispatch", "push"}
         and run.get("status") == "in_progress"
         and run.get("head_branch") == "main"
     )
