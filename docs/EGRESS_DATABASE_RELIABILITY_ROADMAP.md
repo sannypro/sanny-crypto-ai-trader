@@ -706,3 +706,6 @@ For comparison, the same repository's `main` branch CI run [47898769918](https:/
 
 
 **Exception-path regression test (2026-12-07):** Added a seventh focused test verifying that an exception raised by the endpoint before `http.response.start` is propagated unchanged while telemetry records the fallback status 500 and zero response bytes. A disposable subprocess-based pytest harness using a reconstructed copy of the current middleware and seven corresponding component scenarios passed **7 tests in 0.24 s**. This is a local isolated reproduction, not execution of the repository's exact test file or full project suite; Ruff, full pytest, dashboard build and GitHub Actions remain pending.
+
+
+**Endpoint-coverage expansion (2026-12-07 19:49 UTC):** Added a parametrized regression test exercising all five configured dashboard refresh paths (`activity`, `performance`, `portfolio`, `scheduler`, and `shadow-trades`) through the ASGI middleware. This extends coverage beyond the two endpoints exercised by the FastAPI TestClient tests. The five new parameter cases have been committed but have **not yet been executed**; do not count them as passing. The existing seven isolated harness results above are unchanged and do not validate this new test code. Full project validation and Actions remain pending.
