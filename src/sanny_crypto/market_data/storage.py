@@ -128,6 +128,44 @@ class SQLAlchemyMarketEventRepository:
             result = await connection.execute(statement, values)
         return max(0, int(result.rowcount or 0))
 
+    async def append_events_with_ids(
+        self, events: list[NormalizedMarketEvent]
+    ) -> set[str]:
+        """Insert normalized events in bounded multi-row statements and return inserted IDs."""
+        if not events:
+            return set()
+        inserted_ids: set[str] = set()
+        # Keep each statement below SQLite's conservative bind-parameter limit.
+        batch_size = 100
+        dialect = self.engine.dialect.name
+        async with self.engine.begin() as connection:
+            for offset in range(0, len(events), batch_size):
+                values = [
+                    event.model_dump()
+                    for event in events[offset : offset + batch_size]
+                ]
+                if dialect == "sqlite":
+                    statement = (
+                        sqlite_insert(market_events)
+                        .values(values)
+                        .on_conflict_do_nothing(index_elements=["event_id"])
+                        .returning(market_events.c.event_id)
+                    )
+                elif dialect == "postgresql":
+                    statement = (
+                        postgresql_insert(market_events)
+                        .values(values)
+                        .on_conflict_do_nothing(index_elements=["event_id"])
+                        .returning(market_events.c.event_id)
+                    )
+                else:
+                    statement = market_events.insert().values(values).returning(
+                        market_events.c.event_id
+                    )
+                result = await connection.execute(statement)
+                inserted_ids.update(str(event_id) for event_id in result.scalars().all())
+        return inserted_ids
+
     async def count_candle_events_by_utc_day(
         self,
         *,
