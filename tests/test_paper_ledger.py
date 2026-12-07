@@ -601,7 +601,7 @@ async def test_decision_analytics_counts_primary_and_fallback_models_from_bounde
         select_statements = []
 
         def count_selects(_connection, _cursor, statement, _parameters, _context, _many):
-            if statement.lstrip().upper().startswith("SELECT"):
+            if statement.lstrip().upper().startswith(("SELECT", "WITH")):
                 select_statements.append(statement)
 
         event.listen(repository.engine.sync_engine, "before_cursor_execute", count_selects)
@@ -614,8 +614,8 @@ async def test_decision_analytics_counts_primary_and_fallback_models_from_bounde
         finally:
             event.remove(repository.engine.sync_engine, "before_cursor_execute", count_selects)
 
-        # Six combined all-time/today audit reads plus five ledger summary reads.
-        assert len(select_statements) == 11
+        # Six combined all-time/today audit reads plus four ledger summary reads.
+        assert len(select_statements) == 10
         all_time = analytics["all_time"]
         today = analytics["today"]
 
