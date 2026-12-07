@@ -58,7 +58,7 @@ vm.runInContext(`
   let decisionPageGeneration = 1;
   const decisionDetailCache = new Map();
   const decisionDetailRequests = new Map();
-  const decisionAuditRows = [{ audit_id: "${auditId}" }];
+  const decisionAuditRows = [{ audit_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }];
   ${clearFunction}
   ${loadFunction}
   globalThis.clearDecisionDetailSession = clearDecisionDetailSession;
