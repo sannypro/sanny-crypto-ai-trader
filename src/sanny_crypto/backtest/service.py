@@ -105,27 +105,29 @@ class BacktestService:
                 history_window_multiplier=history_window_multiplier,
             )
 
-        cache_clock_ms = int(time.time() * 1000)
-        cache_key = (
+        cache_identity = (
             pair.strip().lower(),
             limit,
             tuple(sorted((name, int(count)) for name, count in selected_limits.items())),
             history_window_multiplier,
-            cache_clock_ms // 60_000,
         )
         async with self._frame_cache_guard:
-            lock = self._frame_cache_locks.get(cache_key)
+            lock = self._frame_cache_locks.get(cache_identity)
             if lock is None:
                 lock = asyncio.Lock()
-                self._frame_cache_locks[cache_key] = lock
+                self._frame_cache_locks[cache_identity] = lock
             if len(self._frame_cache_locks) > 64:
                 for old_key, old_lock in list(self._frame_cache_locks.items()):
                     if len(self._frame_cache_locks) <= 48:
                         break
-                    if old_key != cache_key and not old_lock.locked():
+                    if old_key != cache_identity and not old_lock.locked():
                         self._frame_cache_locks.pop(old_key, None)
 
         async with lock:
+            # Recompute the minute bucket after acquiring the per-request lock.
+            # A waiter may have crossed a candle boundary while another read was
+            # in flight; it must not reuse the prior minute's cache entry.
+            cache_key = (*cache_identity, int(time.time() * 1000) // 60_000)
             cached = self._frame_cache.get(cache_key)
             now_monotonic = time.monotonic()
             if cached is not None and cached[0] > now_monotonic:
