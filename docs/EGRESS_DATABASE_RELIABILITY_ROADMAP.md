@@ -405,8 +405,9 @@ Per-window stream throughput remained healthy:
 |---|---:|---:|---:|---:|
 | 14:02:39 | 10 / 10 | 39 / 39 | 43→43 | 39→25 |
 | 14:03:40 | 7 / 7 | 28 / 28 | 43→41 | 25→16 |
+| 14:04:44 | 5 / 5 | 21 / 21 | 41→43 | 16→19 |
 
-The 14:04:44 health snapshot additionally reported connected=True, reconnects=0, ticker queue 43, transaction queue 19, zero true ticker/transaction drops, and zero ingest failures; its per-window repository metrics were captured at the same timestamp. Candle refreshes completed 43/43 pairs in approximately 40 seconds with zero request or ingest failures. Across the observed windows there is no sustained transaction-queue growth.
+All three windows reported connected=True, reconnects=0, zero true ticker/transaction drops, and zero ingest failures. Candle refreshes completed 43/43 pairs in approximately 40 seconds with zero request or ingest failures. Across the observed windows there is no sustained transaction-queue growth.
 
 **Conclusion:** connection checkout is the largest measured subphase (~603–609 ms average), followed by SQL execution (~458–471 ms) and transaction completion (~150–154 ms). Transaction begin and connection release round to approximately zero milliseconds. Stage 2.29 production acceptance is complete. No performance optimization or database/pool configuration change was made.
 
