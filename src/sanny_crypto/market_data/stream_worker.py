@@ -63,6 +63,19 @@ class BitbankStreamIngestor:
 
     def _log_health(self, stream: BitbankPublicStream) -> None:
         now_ms = int(time.time() * 1000)
+        processor_metrics = getattr(self.processor, "metrics", {})
+
+        def timing(prefix: str, phase: str) -> tuple[int, int]:
+            key = f"{prefix}_{phase}"
+            count = max(1, int(processor_metrics.get(f"{key}_count", 0)))
+            total = int(processor_metrics.get(f"{key}_total_ms", 0))
+            maximum = int(processor_metrics.get(f"{key}_max_ms", 0))
+            return total // count, maximum
+
+        ticker_lock_avg, ticker_lock_max = timing("stream_ticker", "lock_wait")
+        ticker_write_avg, ticker_write_max = timing("stream_ticker", "repository_write")
+        transaction_lock_avg, transaction_lock_max = timing("stream_transaction", "lock_wait")
+        transaction_write_avg, transaction_write_max = timing("stream_transaction", "repository_write")
         channels: dict[str, dict[str, int]] = {}
         for channel in ("ticker", "transactions"):
             keys = [key for key in self.events_received if key.startswith(f"{channel}:")]
@@ -97,7 +110,11 @@ class BitbankStreamIngestor:
             "transaction_max_receive_age_seconds=%d transaction_max_exchange_event_age_seconds=%d "
             "processed_ticker_events=%d processed_transaction_events=%d "
             "ticker_ingest_ms_avg=%d ticker_ingest_ms_max=%d "
+            "ticker_lock_wait_ms_avg=%d ticker_lock_wait_ms_max=%d "
+            "ticker_repository_write_ms_avg=%d ticker_repository_write_ms_max=%d "
             "transaction_ingest_ms_avg=%d transaction_ingest_ms_max=%d "
+            "transaction_lock_wait_ms_avg=%d transaction_lock_wait_ms_max=%d "
+            "transaction_repository_write_ms_avg=%d transaction_repository_write_ms_max=%d "
             "ingest_failures=%d",
             self.connected,
             self.reconnect_count,
@@ -120,8 +137,16 @@ class BitbankStreamIngestor:
             self.events_processed["transactions"],
             self.processing_duration_ms_total["ticker"] // max(1, self.events_processed["ticker"]),
             self.processing_duration_ms_max["ticker"],
+            ticker_lock_avg,
+            ticker_lock_max,
+            ticker_write_avg,
+            ticker_write_max,
             self.processing_duration_ms_total["transactions"] // max(1, self.events_processed["transactions"]),
             self.processing_duration_ms_max["transactions"],
+            transaction_lock_avg,
+            transaction_lock_max,
+            transaction_write_avg,
+            transaction_write_max,
             sum(self.ingest_failures.values()),
         )
 
