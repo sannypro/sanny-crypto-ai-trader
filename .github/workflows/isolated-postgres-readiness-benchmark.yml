@@ -1,6 +1,9 @@
 name: Isolated PostgreSQL Readiness Benchmark
 
 on:
+  push:
+    branches:
+      - bench/stage-2-39-isolated-postgres
   workflow_dispatch:
     inputs:
       rows_per_interval:
@@ -39,5 +42,5 @@ jobs:
       - name: Run isolated synthetic benchmark
         env:
           BENCHMARK_DATABASE_URL: postgresql://benchmark:benchmark@localhost:5432/benchmark
-          ROWS_PER_INTERVAL: ${{ inputs.rows_per_interval }}
+          ROWS_PER_INTERVAL: ${{ inputs.rows_per_interval || '500' }}
         run: python scripts/benchmark_readiness_query.py
