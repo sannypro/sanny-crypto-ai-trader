@@ -170,25 +170,18 @@ async def run_candle_refresh_worker(
     priority_pairs: Sequence[str] = (),
     pair_concurrency: int = 4,
 ) -> None:
-    """Refresh 1m candles every cycle and 5m/15m candles every ten minutes."""
+    """Refresh fast and slow candle intervals independently.
+
+    The 1m selector freshness gate is strict. A full-universe 5m/15m refresh
+    can take several minutes, so it must not block subsequent 1m refreshes.
+    Both loops share the public client's request limiter and bounded pair
+    concurrency, keeping combined REST traffic controlled.
+    """
     if interval_seconds < 30:
         raise ValueError("Candle refresh interval must be at least 30 seconds.")
 
-    next_slow_refresh = 0.0
-    while not stop_event.is_set():
-        cycle_started = time.monotonic()
-        refresh_sets = []
-        if time.monotonic() >= next_slow_refresh:
-            # The slow 5m/15m REST batch can take several minutes across the
-            # full pair universe. Run it before 1m so it cannot age the strict
-            # five-minute entry-freshness gate immediately after the refresh.
-            refresh_sets.append(SLOW_REFRESH_INTERVALS)
-            next_slow_refresh = time.monotonic() + SLOW_REFRESH_INTERVAL_SECONDS
-        refresh_sets.append(FAST_REFRESH_INTERVALS)
-
-        for intervals in refresh_sets:
-            if stop_event.is_set():
-                break
+    async def refresh_loop(intervals: Sequence[CandleInterval], cadence_seconds: int) -> None:
+        while not stop_event.is_set():
             phase_started = time.monotonic()
             try:
                 result = await refresh_recent_candles(
@@ -220,14 +213,14 @@ async def run_candle_refresh_worker(
                     ",".join(intervals), type(exc).__name__, time.monotonic() - phase_started,
                 )
 
-        LOGGER.info(
-            "Recent candle refresh cycle finished: duration_seconds=%.1f next_slow_refresh_in_seconds=%.1f",
-            time.monotonic() - cycle_started,
-            max(0.0, next_slow_refresh - time.monotonic()),
-        )
-        if stop_event.is_set():
-            break
-        try:
-            await asyncio.wait_for(stop_event.wait(), timeout=interval_seconds)
-        except TimeoutError:
-            pass
+            if stop_event.is_set():
+                break
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=cadence_seconds)
+            except TimeoutError:
+                pass
+
+    await asyncio.gather(
+        refresh_loop(FAST_REFRESH_INTERVALS, interval_seconds),
+        refresh_loop(SLOW_REFRESH_INTERVALS, SLOW_REFRESH_INTERVAL_SECONDS),
+    )
