@@ -75,6 +75,50 @@ async def test_decision_audit_persists_bounded_gemini_python_and_rejection_evide
 
 
 @pytest.mark.asyncio
+async def test_decision_detail_returns_original_complete_evidence_and_rejects_invalid_ids():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        response = PaperAutoEntryCycleResponse(
+            state="no_trade",
+            generated_at_ms=NOW,
+            scanner_eligible_pairs=1,
+            pairs_evaluated=1,
+            gemini_assessments=[{
+                "pair": "btc_jpy",
+                "market_bias": "bullish",
+                "thesis": "Full private thesis remains available on demand.",
+                "observations": ["observation one", "observation two"],
+            }],
+            python_validations=[{
+                "pair": "btc_jpy",
+                "state": "rejected",
+                "rejection_reasons": ["confirmation_missing"],
+            }],
+            rejection_reasons=["python_strategy_validation_failed:btc_jpy"],
+        )
+        audit_id = await repository.record_auto_entry_decision(response)
+
+        detail = await repository.get_auto_entry_decision_detail(audit_id)
+        assert detail["audit_id"] == audit_id
+        assert detail["gemini_assessments_json"][0]["thesis"] == (
+            "Full private thesis remains available on demand."
+        )
+        assert detail["python_validations_json"][0]["rejection_reasons"] == [
+            "confirmation_missing"
+        ]
+        assert await repository.get_auto_entry_decision_detail("f" * 32) is None
+        with pytest.raises(ValueError, match="32-character lowercase hex"):
+            await repository.get_auto_entry_decision_detail("not-an-id")
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_auto_entry_cycle_attaches_private_audit_id_even_when_disabled():
     repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
     try:
