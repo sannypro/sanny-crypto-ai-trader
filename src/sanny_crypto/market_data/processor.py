@@ -23,6 +23,10 @@ class MarketEventRepository(Protocol):
 
     async def append_events(self, events: list[NormalizedMarketEvent]) -> int: ...
 
+    async def append_events_with_ids(
+        self, events: list[NormalizedMarketEvent]
+    ) -> set[str]: ...
+
     async def list_events(
         self,
         *,
@@ -60,13 +64,18 @@ class MarketDataProcessor:
         clock = now_ms
         if clock is None:
             clock = int(datetime.now(timezone.utc).timestamp() * 1000)
-        decision = self.quality_gate.check(event, now_ms=clock)
-        if decision.status != "accepted":
-            self.metrics[decision.status] += 1
-            return decision.status
 
+        # Validate and persist under the same lock. Quality-gate state is
+        # committed only after the repository confirms the event is persisted
+        # or already exists, so a failed write remains safely retryable.
         async with self._write_semaphore:
+            decision = self.quality_gate.check(event, now_ms=clock, commit=False)
+            if decision.status != "accepted":
+                self.metrics[decision.status] += 1
+                return decision.status
             inserted = await self.repository.append_event(event)
+            self.quality_gate.commit(event)
+
         if not inserted:
             self.metrics["duplicate"] += 1
             return "duplicate"
@@ -101,42 +110,55 @@ class MarketDataProcessor:
         received_at_ms: int | None = None,
     ) -> IngestSummary:
         summary = IngestSummary()
-        accepted_events: list[NormalizedMarketEvent] = []
         clock = (
             received_at_ms
             if received_at_ms is not None
             else int(datetime.now(timezone.utc).timestamp() * 1000)
         )
-        for candle in sorted(candles, key=lambda item: item.timestamp):
-            event = candle_event(candle, source=source, received_at_ms=received_at_ms)
-            decision = self.quality_gate.check(event, now_ms=clock)
-            if decision.status == "accepted":
+        accepted_events: list[NormalizedMarketEvent] = []
+        batch_seen: set[str] = set()
+
+        async with self._write_semaphore:
+            for candle in sorted(candles, key=lambda item: item.timestamp):
+                event = candle_event(
+                    candle, source=source, received_at_ms=received_at_ms
+                )
+                if event.event_id in batch_seen:
+                    self.metrics["duplicate"] += 1
+                    self._add_result(summary, "duplicate")
+                    continue
+                decision = self.quality_gate.check(
+                    event, now_ms=clock, commit=False
+                )
+                if decision.status != "accepted":
+                    self.metrics[decision.status] += 1
+                    self._add_result(summary, decision.status)
+                    continue
+                batch_seen.add(event.event_id)
                 accepted_events.append(event)
-            else:
-                self.metrics[decision.status] += 1
-                self._add_result(summary, decision.status)
 
-        if not accepted_events:
-            return summary
+            if not accepted_events:
+                return summary
 
-        append_many = getattr(self.repository, "append_events", None)
-        if callable(append_many):
-            async with self._write_semaphore:
+            append_many = getattr(self.repository, "append_events", None)
+            if callable(append_many):
                 inserted = await append_many(accepted_events)
-            duplicates = len(accepted_events) - inserted
-            summary.accepted += inserted
-            summary.duplicates += duplicates
-            self.metrics["accepted"] += inserted
-            self.metrics["duplicate"] += duplicates
-            return summary
+                for event in accepted_events:
+                    self.quality_gate.commit(event)
+                duplicates = len(accepted_events) - inserted
+                summary.accepted += inserted
+                summary.duplicates += duplicates
+                self.metrics["accepted"] += inserted
+                self.metrics["duplicate"] += duplicates
+                return summary
 
-        # Compatibility fallback for repositories implementing only append_event.
-        for event in accepted_events:
-            async with self._write_semaphore:
+            # Compatibility fallback for repositories implementing only append_event.
+            for event in accepted_events:
                 inserted = await self.repository.append_event(event)
-            result = "accepted" if inserted else "duplicate"
-            self._add_result(summary, result)
-            self.metrics[result] += 1
+                self.quality_gate.commit(event)
+                result = "accepted" if inserted else "duplicate"
+                self._add_result(summary, result)
+                self.metrics[result] += 1
         return summary
 
     async def ingest_transactions(
@@ -147,18 +169,95 @@ class MarketDataProcessor:
         source: str = "rest",
         received_at_ms: int | None = None,
     ) -> IngestSummary:
-        summary = IngestSummary()
-        for transaction in sorted(
+        ordered = sorted(
             transactions,
             key=lambda item: (item.executed_at, item.transaction_id),
-        ):
-            result = await self._ingest_trade(
-                pair,
-                transaction,
-                source=source,
-                received_at_ms=received_at_ms,
+        )
+        summary = IngestSummary()
+        append_batch = getattr(self.repository, "append_events_with_ids", None)
+        if not callable(append_batch):
+            for transaction in ordered:
+                result = await self._ingest_trade(
+                    pair,
+                    transaction,
+                    source=source,
+                    received_at_ms=received_at_ms,
+                )
+                self._add_result(summary, result)
+            return summary
+
+        clock = (
+            received_at_ms
+            if received_at_ms is not None
+            else int(datetime.now(timezone.utc).timestamp() * 1000)
+        )
+        accepted: list[tuple[NormalizedMarketEvent, Transaction]] = []
+        batch_seen: set[str] = set()
+        async with self._write_semaphore:
+            for transaction in ordered:
+                event = trade_event(
+                    pair, transaction, source=source,
+                    received_at_ms=received_at_ms,
+                )
+                if event.event_id in batch_seen:
+                    self.metrics["duplicate"] += 1
+                    self._add_result(summary, "duplicate")
+                    continue
+                decision = self.quality_gate.check(
+                    event, now_ms=clock, commit=False
+                )
+                if decision.status != "accepted":
+                    self.metrics[decision.status] += 1
+                    self._add_result(summary, decision.status)
+                    continue
+                batch_seen.add(event.event_id)
+                accepted.append((event, transaction))
+
+            if not accepted:
+                return summary
+
+            inserted_ids = await append_batch([event for event, _ in accepted])
+            # A successful batch means every accepted ID is now either newly
+            # persisted or already present in the append-only event table.
+            for event, _ in accepted:
+                self.quality_gate.commit(event)
+
+        for event, transaction in accepted:
+            if event.event_id not in inserted_ids:
+                self.metrics["duplicate"] += 1
+                self._add_result(summary, "duplicate")
+                continue
+
+            self.metrics["accepted"] += 1
+            self._add_result(summary, "accepted")
+            candles = self.candle_aggregator.add_trade(
+                pair=pair,
+                price=transaction.price,
+                amount=transaction.amount,
+                timestamp_ms=transaction.executed_at,
             )
-            self._add_result(summary, result)
+            for candle in candles:
+                # Only closed aggregate bars belong in historical research.
+                if not candle.is_closed:
+                    self.metrics["unclosed_candle_updates_skipped"] += 1
+                    continue
+                candle_event = NormalizedMarketEvent(
+                    event_id=candle_event_id(candle),
+                    exchange=candle.exchange,
+                    pair=candle.pair,
+                    event_type="candle",
+                    source="aggregated_trade",
+                    event_timestamp_ms=candle.timestamp,
+                    received_at_ms=(
+                        received_at_ms
+                        if received_at_ms is not None
+                        else int(datetime.now(timezone.utc).timestamp() * 1000)
+                    ),
+                    payload=candle.model_dump(mode="json"),
+                )
+                candle_result = await self.ingest_event(candle_event)
+                if candle_result == "accepted":
+                    self.metrics["aggregated_candle_updates"] += 1
         return summary
 
     async def _ingest_trade(
