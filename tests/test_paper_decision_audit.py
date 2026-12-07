@@ -555,6 +555,10 @@ async def test_paginated_decision_page_uses_compact_projection_and_legacy_fallba
 
 @pytest.mark.asyncio
 async def test_decision_summary_column_migration_is_idempotent_on_sqlite():
+    assert SQLAlchemyPaperLedgerRepository._pair_from_decision_reason(
+        "market_snapshot_unavailable:eth_jpy:missing_closed_candle_history"
+    ) == "eth_jpy"
+
     from sqlalchemy import inspect
 
     repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
