@@ -90,3 +90,50 @@ Before claiming an Egress reduction or changing production behavior, obtain the 
 ## Safety
 
 No production writes, schema changes, project pauses, billing changes, credential changes, or trading-rule changes were performed during this audit.
+
+
+## Stage 2 — Application-level egress and query optimization progress
+
+**Status at 2026-12-07 03:14 UTC:** changes committed to `main`, GitHub CI passed, and the latest Render deployment is live with successful `/api/v1/health` checks.
+
+### Stage 2.1 — Short-lived historical candle frame cache
+
+Updated `src/sanny_crypto/backtest/service.py`:
+
+- Runtime `load_frames()` calls reuse an in-process cache for up to **8 seconds**.
+- Cache identity includes normalized pair, total limit, per-timeframe limits, and history-window multiplier.
+- Cache entries are separated by UTC-independent minute bucket; the bucket is recomputed only after acquiring the per-request lock, so a waiter cannot reuse a pre-boundary entry after a candle minute changes.
+- Identical concurrent reads for the same request identity are coalesced behind one per-key lock.
+- Cache size is bounded to 32 entries; lock bookkeeping is pruned.
+- Explicit `now_ms` calls and progress-logging calls bypass the cache.
+- Returned `AnalysisCandle` models are deep-copied, preventing caller mutation from contaminating cached values.
+
+Regression coverage includes cache reuse, concurrent request coalescing, minute-boundary expiry, explicit-clock bypass, and caller-mutation isolation.
+
+### Stage 2.2 — Narrow shadow-trade dashboard projection
+
+Updated `SQLAlchemyPaperLedgerRepository.list_recent_shadow_trades()` to select only the nine fields required by the authenticated dashboard and its storage test: `shadow_id`, `audit_id`, `generated_at_ms`, `pair`, `strategy`, `blocked_stage`, `rejection_reasons_json`, `entry_price_jpy`, and `horizon_results_json`.
+
+This avoids fetching unused fee, slippage, spread, notional, entry-source, resolution-flag, and create/update timestamp columns for every dashboard row. Shadow analytics, markout updates, paper fills, and the ledger are unchanged.
+
+### Stage 2.3 — Visibility-aware dashboard polling
+
+Updated `src/sanny_crypto/static/paper_dashboard.html`:
+
+- The 30-second dashboard polling timer is stopped while the browser tab is hidden.
+- When the tab becomes visible again, the dashboard refreshes immediately and resumes its 30-second timer.
+- Login, recovery, logout, manual refresh, and the existing dashboard data endpoints remain unchanged.
+
+### Production query-plan check
+
+The existing partial index `ix_market_events_pair_interval_closed_ts_v2` is **123 MB** and is already used by the PostgreSQL candle-history query plan. A representative bounded `btc_jpy / 1min` history query with a 9,600-minute range planned an Index Scan using this index. No additional index was created; adding another large index without evidence of a missing access path would increase storage and write overhead.
+
+### Measurement caveat and next verification
+
+The observed `pg_stat_statements` counters span multiple deployments since their last reset on 2026-12-03. They cannot isolate the effect of the new cache. The previous window-function query's 15,878 calls / 47,037,424 rows are historical cumulative counters, not a post-deployment measurement. Capture a new counter snapshot and compare deltas over a defined observation window before claiming a percentage reduction.
+
+The Supabase organization Usage page's previous-cycle Total Egress breakdown is still required to attribute the original billing warning to a project/service. Application optimizations do not by themselves prove that the historical billing overage has been resolved.
+
+### Latest deployment safety
+
+The latest cache-boundary hardening commit passed GitHub CI (Ruff and Pytest). Render deployed it successfully; the new instance completed startup and returned `200 OK` from `/api/v1/health`. Paper mode remains enabled and live trading remains disabled.
