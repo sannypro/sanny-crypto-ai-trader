@@ -164,6 +164,68 @@ async def test_portfolio_snapshot_joins_open_positions_and_controls_in_one_query
 
 
 @pytest.mark.asyncio
+async def test_position_management_join_preserves_positions_without_controls():
+    from sqlalchemy import event
+
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        await repository.record_fill(
+            pair="btc_jpy",
+            side="buy",
+            quantity=Decimal("0.001"),
+            price=Decimal("10000000"),
+            fee_jpy=Decimal("10"),
+            idempotency_key="management-controlled",
+            now_ms=NOW + 1,
+            position_rules={
+                "stop_price_jpy": Decimal("9000000"),
+                "target_price_jpy": Decimal("12000000"),
+                "trailing_stop_bps": Decimal("250"),
+                "high_watermark_price_jpy": Decimal("10000000"),
+                "unit_amount": Decimal("0.0001"),
+                "minimum_amount": Decimal("0.0001"),
+            },
+        )
+        await repository.record_fill(
+            pair="eth_jpy",
+            side="buy",
+            quantity=Decimal("0.01"),
+            price=Decimal("100000"),
+            fee_jpy=Decimal("1"),
+            idempotency_key="management-uncontrolled",
+            now_ms=NOW + 2,
+        )
+
+        statements = []
+
+        def count_selects(_connection, _cursor, statement, _parameters, _context, _many):
+            if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+                statements.append(statement)
+
+        event.listen(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+        try:
+            positions = await repository.get_open_positions_for_management()
+        finally:
+            event.remove(repository.engine.sync_engine, "before_cursor_execute", count_selects)
+
+        assert len(statements) == 1
+        assert "LEFT OUTER JOIN paper_position_controls" in statements[0]
+        assert [position.pair for position in positions] == ["btc_jpy", "eth_jpy"]
+        assert positions[0].controls_active is True
+        assert positions[0].stop_price_jpy == Decimal("9000000")
+        assert positions[0].target_price_jpy == Decimal("12000000")
+        assert positions[1].controls_active is False
+        assert positions[1].stop_price_jpy is None
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_paper_buy_and_sell_update_cash_position_and_realized_pnl_atomically():
     repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
     try:
