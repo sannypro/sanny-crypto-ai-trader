@@ -67,6 +67,20 @@ STARTUP_DB_RETRY_ATTEMPTS = 3
 STARTUP_DB_RETRY_BASE_DELAY_SECONDS = 1.0
 
 
+def _log_stream_task_result(task: asyncio.Task) -> None:
+    if task.cancelled():
+        LOGGER.info("Bitbank public stream background task cancelled")
+        return
+    error = task.exception()
+    if error is not None:
+        LOGGER.error(
+            "Bitbank public stream background task exited with an unhandled error",
+            exc_info=(type(error), error, error.__traceback__),
+        )
+    else:
+        LOGGER.warning("Bitbank public stream background task exited unexpectedly")
+
+
 async def _initialize_repository_with_retry(label: str, initialize) -> None:
     """Retry only transient Supavisor transaction-pool checkout timeouts."""
     for attempt in range(1, STARTUP_DB_RETRY_ATTEMPTS + 1):
@@ -378,7 +392,14 @@ async def lifespan(application: FastAPI):
         pairs = [pair.strip() for pair in settings.market_data_pairs.split(",") if pair.strip()]
         application.state.bitbank_stream_worker = worker
         stream_task = asyncio.create_task(worker.run(pairs), name="bitbank-public-market-stream")
+        stream_task.add_done_callback(_log_stream_task_result)
+        LOGGER.info(
+            "Bitbank public stream background task scheduled: task_name=%s pairs=%d",
+            stream_task.get_name(),
+            len(pairs),
+        )
     else:
+        LOGGER.info("Bitbank public stream disabled by configuration")
         application.state.bitbank_stream_worker = None
     candle_refresh_stop_event = asyncio.Event()
     candle_refresh_task = None

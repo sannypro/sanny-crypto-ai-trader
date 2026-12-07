@@ -281,3 +281,8 @@ The public Bitbank Socket.IO worker emits periodic ticker/transaction freshness 
 ## Stage 2.20 — Bitbank stream startup diagnostics
 
 The stream worker now logs when its background task starts, when each connection attempt begins, and when ticker/transaction subscriptions are prepared. Socket.IO connection setup is bounded by a 15-second outer timeout so a stalled connection attempt returns to the reconnect/error path. This is diagnostic hardening only; subscriptions, queue capacity, REST pacing, candle refresh, and paper-trading behavior are unchanged. Production runtime validation is pending.
+
+
+## Stage 2.21 — Stream background task lifecycle diagnostics
+
+The FastAPI lifespan now logs whether the Bitbank stream background task was scheduled or disabled by configuration. A task completion callback records cancellation, unexpected exit, and unhandled exceptions with traceback. This helps distinguish task scheduling from coroutine startup and connection failures. No stream subscription, database, candle refresh, or trading behavior was changed. Runtime validation is pending.

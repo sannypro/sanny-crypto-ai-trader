@@ -260,3 +260,8 @@ The 07:00 and 07:05 Supabase-cron readiness scans both completed successfully wi
 ## Stage 2.20 — Stream startup and connection diagnostics
 
 Stage 2.19's CI and Render deployment succeeded, but production logs did not show the worker's connection or 60-second health messages. Startup preflight confirmed `market_data_stream_enabled=True`, while the worker is launched as a background task. Stage 2.20 adds explicit worker-start, connection-attempt, and subscription-prepared logs plus a 15-second outer connection timeout. This separates task scheduling, subscription setup, and Socket.IO connection failures without changing stream rooms, queue capacity, request pacing, candle refresh, or trading behavior. Runtime validation is pending; do not mark the stream healthy until connected and health logs are observed.
+
+
+## Stage 2.21 — Background stream task lifecycle visibility
+
+Stage 2.20's worker-level startup diagnostics were deployed, but production logs still did not contain worker-start or connection-attempt messages. The lifespan creates the stream with `asyncio.create_task`; Stage 2.21 now logs the task scheduling decision and attaches a completion callback that records cancellation, unexpected normal exit, or an unhandled exception with traceback. It also logs the disabled-by-configuration branch. This distinguishes task creation from coroutine execution/termination without changing stream subscriptions, exchange request pacing, database writes, or trading behavior. Production validation is pending.
