@@ -115,6 +115,9 @@ class BitbankPublicClient:
         # Keep public REST traffic below Bitbank's documented query ceiling,
         # even when candle refresh fans out across several pairs.
         self._request_semaphore = asyncio.Semaphore(4)
+        # Keep at least two shared request slots available for freshness-critical
+        # 1m candles. Slow refresh and historical backfill share the low-priority cap.
+        self._low_priority_request_semaphore = asyncio.Semaphore(2)
         self._request_start_lock = asyncio.Lock()
         self._last_request_started_at = 0.0
         self._minimum_request_interval_seconds = 0.30
@@ -129,8 +132,8 @@ class BitbankPublicClient:
         if self._owns_http_client:
             await self._http.aclose()
 
-    async def _rate_limited_get(self, path: str) -> httpx.Response:
-        """Bound in-flight calls and pace request starts across this client."""
+    async def _perform_limited_get(self, path: str) -> httpx.Response:
+        """Apply the shared in-flight bound and request-start pacing."""
         async with self._request_semaphore:
             async with self._request_start_lock:
                 loop = asyncio.get_running_loop()
@@ -141,11 +144,20 @@ class BitbankPublicClient:
                 self._last_request_started_at = loop.time()
             return await self._http.get(path)
 
-    async def _get(self, path: str) -> Any:
+    async def _rate_limited_get(
+        self, path: str, *, priority: bool = False
+    ) -> httpx.Response:
+        """Reserve request capacity for freshness-critical candle refreshes."""
+        if priority:
+            return await self._perform_limited_get(path)
+        async with self._low_priority_request_semaphore:
+            return await self._perform_limited_get(path)
+
+    async def _get(self, path: str, *, priority: bool = False) -> Any:
         retries = self.settings.bitbank_max_retries
         for attempt in range(retries + 1):
             try:
-                response = await self._rate_limited_get(path)
+                response = await self._rate_limited_get(path, priority=priority)
             except (httpx.TimeoutException, httpx.NetworkError) as exc:
                 if attempt >= retries:
                     raise BitbankAPIError("Could not reach Bitbank public API.") from exc
@@ -272,6 +284,7 @@ class BitbankPublicClient:
         *,
         lookback_seconds: int = 14_400,
         now_utc: datetime | None = None,
+        priority: bool = False,
     ) -> list[Candle]:
         pair = normalize_pair(pair)
         if lookback_seconds < 0:
@@ -306,7 +319,8 @@ class BitbankPublicClient:
                 await asyncio.sleep(0.15)
             try:
                 data = await self._get(
-                    f"/{pair}/candlestick/{interval}/{request_date}"
+                    f"/{pair}/candlestick/{interval}/{request_date}",
+                    priority=priority,
                 )
             except BitbankAPIError as exc:
                 # Bitbank may return 404/code 10000 briefly at the start of a
