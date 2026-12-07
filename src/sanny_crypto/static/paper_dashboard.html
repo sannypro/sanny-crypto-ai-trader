@@ -1416,6 +1416,11 @@ let decisionAuditRows=[];
 let decisionRecords=[];
 const decisionDetailCache=new Map();
 const decisionDetailRequests=new Map();
+function clearDecisionDetailSession(){
+  decisionPageGeneration+=1;
+  decisionDetailCache.clear();
+  decisionDetailRequests.clear();
+}
 const decisionPageSize=20;
 let decisionNextCursor=null;
 let decisionHasMore=false;
@@ -2014,6 +2019,7 @@ async function refreshDashboard(showNotice=false){
     $("activityList").innerHTML='<div class="error">Could not load the private decision log: '+safe(activity.reason.message)+'</div>';
     if(activity.reason.status===401){
       connected=false;
+      clearDecisionDetailSession();
       if(timer)clearInterval(timer);
       timer=null;
       setAuthUI(false);
@@ -2101,9 +2107,7 @@ async function recoverDashboardPassword(){
 async function logout(){
   try{await request("auth/logout",{method:"POST"})}catch(error){console.warn("Dashboard logout request failed",error)}
   connected=false;
-  decisionPageGeneration+=1;
-  decisionDetailCache.clear();
-  decisionDetailRequests.clear();
+  clearDecisionDetailSession();
   if(timer)clearInterval(timer);
   timer=null;
   setAuthUI(false);
