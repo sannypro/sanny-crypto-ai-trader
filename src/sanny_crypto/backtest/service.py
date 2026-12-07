@@ -1,6 +1,8 @@
 """Load historical closed candles from the normalized market event store."""
+import asyncio
 import logging
 import time
+from collections import OrderedDict
 from typing import Protocol
 
 from sanny_crypto.analysis.models import AnalysisCandle
@@ -38,6 +40,9 @@ class BacktestService:
     def __init__(self, repository: CandleEventRepository, engine: ShortTermBacktestEngine) -> None:
         self.repository = repository
         self.engine = engine
+        self._frame_cache: OrderedDict[tuple, tuple[float, dict[str, tuple[AnalysisCandle, ...]]]] = OrderedDict()
+        self._frame_cache_guard = asyncio.Lock()
+        self._frame_cache_locks: dict[tuple, asyncio.Lock] = {}
 
     @staticmethod
     def _closed_candle(event: NormalizedMarketEvent, *, now_ms: int) -> AnalysisCandle | None:
@@ -71,7 +76,7 @@ class BacktestService:
         log_progress: bool = False,
         history_window_multiplier: int | None = None,
     ) -> dict[str, list[AnalysisCandle]]:
-        """Load deduplicated closed candles; limit applies separately to each timeframe."""
+        """Load closed candles, reusing a very short-lived per-process read cache."""
         if not 60 <= limit <= 12000:
             raise ValueError(
                 "Backtest lookback must be between 60 and 12000 candles per timeframe."
@@ -85,6 +90,77 @@ class BacktestService:
             for interval, count in selected_limits.items()
         ):
             raise ValueError("Per-interval lookback limits must be 60..12000 for supported timeframes.")
+
+        # Explicit clocks are used by deterministic backtests/tests and deliberately
+        # bypass the runtime cache. Runtime callers share data for at most 8 seconds,
+        # and the minute bucket prevents a cached pre-close frame crossing a candle
+        # boundary. This cache is process-local and never persists trading decisions.
+        if now_ms is not None:
+            return await self._load_frames_uncached(
+                pair,
+                limit=limit,
+                now_ms=now_ms,
+                interval_limits=selected_limits,
+                log_progress=log_progress,
+                history_window_multiplier=history_window_multiplier,
+            )
+
+        cache_clock_ms = int(time.time() * 1000)
+        cache_key = (
+            pair.strip().lower(),
+            limit,
+            tuple(sorted((name, int(count)) for name, count in selected_limits.items())),
+            history_window_multiplier,
+            cache_clock_ms // 60_000,
+        )
+        async with self._frame_cache_guard:
+            lock = self._frame_cache_locks.get(cache_key)
+            if lock is None:
+                lock = asyncio.Lock()
+                self._frame_cache_locks[cache_key] = lock
+            if len(self._frame_cache_locks) > 64:
+                for old_key, old_lock in list(self._frame_cache_locks.items()):
+                    if len(self._frame_cache_locks) <= 48:
+                        break
+                    if old_key != cache_key and not old_lock.locked():
+                        self._frame_cache_locks.pop(old_key, None)
+
+        async with lock:
+            cached = self._frame_cache.get(cache_key)
+            now_monotonic = time.monotonic()
+            if cached is not None and cached[0] > now_monotonic:
+                self._frame_cache.move_to_end(cache_key)
+                return {name: list(rows) for name, rows in cached[1].items()}
+            if cached is not None:
+                self._frame_cache.pop(cache_key, None)
+
+            frames = await self._load_frames_uncached(
+                pair,
+                limit=limit,
+                now_ms=None,
+                interval_limits=selected_limits,
+                log_progress=log_progress,
+                history_window_multiplier=history_window_multiplier,
+            )
+            self._frame_cache[cache_key] = (
+                time.monotonic() + 8.0,
+                {name: tuple(rows) for name, rows in frames.items()},
+            )
+            self._frame_cache.move_to_end(cache_key)
+            while len(self._frame_cache) > 32:
+                self._frame_cache.popitem(last=False)
+            return {name: list(rows) for name, rows in frames.items()}
+
+    async def _load_frames_uncached(
+        self,
+        pair: str,
+        *,
+        limit: int,
+        now_ms: int | None,
+        interval_limits: dict[str, int],
+        log_progress: bool,
+        history_window_multiplier: int | None,
+    ) -> dict[str, list[AnalysisCandle]]:
         now = now_ms if now_ms is not None else int(time.time() * 1000)
         normalized_pair = pair.strip().lower()
 
