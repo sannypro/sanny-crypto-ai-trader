@@ -930,6 +930,22 @@ let timer = null;
 let connected = false;
 let refreshing = false;
 let refreshPending = false;
+function startDashboardPolling(){
+  if(timer){clearInterval(timer);timer=null;}
+  if(connected&&document.visibilityState==="visible"){
+    timer=setInterval(refreshDashboard,30000);
+  }
+}
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="hidden"){
+    if(timer){clearInterval(timer);timer=null;}
+    return;
+  }
+  if(connected){
+    startDashboardPolling();
+    void refreshDashboard();
+  }
+});
 let manualRunCooldownUntil = 0;
 const $ = id => document.getElementById(id);
 const fmt = value => value == null || value === "" ? "—" : Number(value).toLocaleString("en-US",{maximumFractionDigits:2});
@@ -1980,8 +1996,7 @@ async function connect(){
     connected=true;setAuthUI(true);setConnection("Authenticated","good");
     showToast(creatingPassword?"Password created":"Welcome back","Your secure paper-trading dashboard is connected.","success");
     await refreshDashboard();
-    if(timer)clearInterval(timer);
-    timer=setInterval(refreshDashboard,30000);
+    startDashboardPolling();
   }catch(error){
     connected=false;setText("authState",error.status===401?"Incorrect password":error.message);
     showToast("Login failed",error.message,"error");
@@ -2009,8 +2024,7 @@ async function recoverDashboardPassword(){
     connected=true;setAuthUI(true);setConnection("Authenticated","good");
     showToast("Password reset","Your dashboard password has been changed securely.","success");
     await refreshDashboard();
-    if(timer)clearInterval(timer);
-    timer=setInterval(refreshDashboard,30000);
+    startDashboardPolling();
   }catch(error){
     setText("authState",error.status===429?"Temporarily locked. Wait before trying again.":error.message);
     showToast("Password reset failed",error.message,"error");
@@ -2205,8 +2219,7 @@ async function restoreSession(){
     await request("activity?limit=1");
     connected=true;setAuthUI(true);setConnection("Authenticated","good");
     await refreshDashboard();
-    if(timer)clearInterval(timer);
-    timer=setInterval(refreshDashboard,30000);
+    startDashboardPolling();
   }catch(error){
     connected=false;setAuthUI(false);
     setConnection(error.status===401?"Login required":"Dashboard unavailable",error.status===401?"neutral":"warn");
