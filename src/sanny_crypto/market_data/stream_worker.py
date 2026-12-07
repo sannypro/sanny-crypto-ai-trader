@@ -229,6 +229,30 @@ class BitbankStreamIngestor:
             ))
         logger.info("Bitbank repository write window: %s", " ".join(repository_fields))
 
+        pool_event_names = (
+            "connect",
+            "checkout",
+            "checkin",
+            "invalidate",
+            "soft_invalidate",
+            "close",
+            "reset",
+        )
+        pool_fields: list[str] = []
+        for phase in pool_event_names:
+            samples = int(window_metrics.get(f"pool_{phase}_count", 0))
+            pool_fields.append(f"pool_{phase}_samples={samples}")
+        age_samples = int(window_metrics.get("pool_connection_age_count", 0))
+        age_total_ms = int(window_metrics.get("pool_connection_age_total_ms", 0))
+        age_max_ms = int(window_metrics.get("pool_connection_age_max_ms", 0))
+        age_average_ms = age_total_ms // age_samples if age_samples else 0
+        pool_fields.extend((
+            f"pool_connection_age_samples={age_samples}",
+            f"pool_connection_age_ms_avg={age_average_ms}",
+            f"pool_connection_age_ms_max={age_max_ms}",
+        ))
+        logger.info("Bitbank database pool window: %s", " ".join(pool_fields))
+
     async def run(self, pairs: list[str]) -> None:
         valid_pairs = sorted({pair.strip().lower() for pair in pairs if pair.strip()})
         if not valid_pairs:
