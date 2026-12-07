@@ -364,3 +364,42 @@ async def test_intraday_candles_fetch_previous_day_when_lookback_crosses_utc_mid
         ]
     finally:
         await http_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_priority_request_can_enter_while_low_priority_slots_are_full():
+    low_started = asyncio.Event()
+    release_low = asyncio.Event()
+    priority_started = asyncio.Event()
+    active_low = 0
+
+    async def handler(request):
+        nonlocal active_low
+        if request.url.path.startswith("/low"):
+            active_low += 1
+            if active_low == 2:
+                low_started.set()
+            await release_low.wait()
+            active_low -= 1
+        else:
+            priority_started.set()
+        return httpx.Response(200, json={"success": 1, "data": {}})
+
+    client, http_client = _client_with_handler(handler)
+    client._minimum_request_interval_seconds = 0
+    low_tasks = [
+        asyncio.create_task(client._rate_limited_get(f"/low-{index}"))
+        for index in range(3)
+    ]
+    try:
+        await asyncio.wait_for(low_started.wait(), timeout=1)
+        await asyncio.wait_for(
+            client._rate_limited_get("/priority-fast-candle", priority=True),
+            timeout=1,
+        )
+        assert priority_started.is_set()
+        assert active_low == 2
+    finally:
+        release_low.set()
+        await asyncio.gather(*low_tasks)
+        await http_client.aclose()

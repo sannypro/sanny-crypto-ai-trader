@@ -16,9 +16,11 @@ class FakeCandleClient:
         self.now_ms = now_ms
         self.fail_on = fail_on
         self.calls: list[tuple[str, str]] = []
+        self.priorities: list[tuple[str, str, bool]] = []
 
     async def get_candlesticks(self, pair, interval, date=None, **kwargs):
         self.calls.append((pair, interval))
+        self.priorities.append((pair, interval, bool(kwargs.get("priority", False))))
         if self.fail_on == (pair, interval):
             raise RuntimeError("temporary provider failure")
         duration_ms = {"1min": 60_000, "5min": 300_000, "15min": 900_000}[interval]
@@ -86,6 +88,14 @@ async def test_refresh_ingests_only_recent_fully_closed_candles():
     assert result["candles_selected"] == 3
     assert result["accepted"] == 3
     assert [call[1] for call in client.calls] == ["1min", "5min", "15min"]
+    assert client.priorities == [
+        ("btc_jpy", "1min", True),
+        ("btc_jpy", "5min", False),
+        ("btc_jpy", "15min", False),
+    ]
+    assert result["request_ms_avg"] >= 0
+    assert result["request_ms_p95"] >= 0
+    assert result["request_ms_max"] >= 0
     assert all(source == "rest_historical" for source, _ in processor.calls)
     assert all(len(candles) == 1 for _, candles in processor.calls)
 
