@@ -43,6 +43,25 @@ def test_paper_dashboard_has_coin_level_decision_explorer_controls():
         assert feature in dashboard
 
 
+def test_paper_dashboard_loads_full_private_decision_evidence_only_when_expanded():
+    dashboard = (
+        Path(__file__).parents[1]
+        / "src"
+        / "sanny_crypto"
+        / "static"
+        / "paper_dashboard.html"
+    ).read_text(encoding="utf-8")
+
+    assert 'request("activity/"+encodeURIComponent(auditId))' in dashboard
+    assert 'addEventListener("toggle"' in dashboard
+    assert "loadDecisionDetailOnExpand(card)" in dashboard
+    assert "decisionDetailCache.has(auditId)" in dashboard
+    assert "decisionDetailRequests.has(auditId)" in dashboard
+    assert "decisionDetailCache.clear()" in dashboard
+    assert 'data-audit-id="' in dashboard
+    assert "Full evidence loads when this decision is expanded." in dashboard
+
+
 def test_paper_dashboard_keeps_decision_history_read_only():
     dashboard = (
         Path(__file__).parents[1]
