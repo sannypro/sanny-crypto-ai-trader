@@ -49,7 +49,7 @@ async def test_postgres_activity_analytics_combines_period_reads_and_preserves_s
         selects = []
 
         def count_selects(_connection, _cursor, statement, _parameters, _context, _many):
-            if statement.lstrip().upper().startswith("SELECT"):
+            if statement.lstrip().upper().startswith(("SELECT", "WITH")):
                 selects.append(statement)
 
         event.listen(repository.engine.sync_engine, "before_cursor_execute", count_selects)
@@ -62,7 +62,7 @@ async def test_postgres_activity_analytics_combines_period_reads_and_preserves_s
         finally:
             event.remove(repository.engine.sync_engine, "before_cursor_execute", count_selects)
 
-        assert len(selects) == 11
+        assert len(selects) == 10
         assert analytics["all_time"]["total_decisions"] == 3
         assert analytics["all_time"]["state_counts"] == {
             "disabled": 1,
