@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from sanny_crypto.exchange.bitbank.stream import BitbankPublicStream
 
 
