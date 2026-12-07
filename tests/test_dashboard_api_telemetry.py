@@ -79,3 +79,61 @@ def test_dashboard_refresh_telemetry_uses_configured_api_prefix(caplog):
         "endpoint=/paper/activity" in record.message
         for record in caplog.records
     )
+
+
+def test_dashboard_refresh_telemetry_does_not_count_body_rejected_by_downstream_send(caplog):
+    import asyncio
+
+    from sanny_crypto.telemetry import DashboardRefreshTelemetryMiddleware
+
+    async def app(scope, receive, send):
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [],
+            }
+        )
+        await send(
+            {
+                "type": "http.response.body",
+                "body": b"payload",
+                "more_body": False,
+            }
+        )
+
+    async def run_request():
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            if message["type"] == "http.response.body":
+                raise RuntimeError("downstream send rejected")
+
+        middleware = DashboardRefreshTelemetryMiddleware(app)
+        with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+            try:
+                await middleware(
+                    {
+                        "type": "http",
+                        "method": "GET",
+                        "path": "/api/v1/paper/activity",
+                        "headers": [],
+                        "query_string": b"",
+                        "server": ("test", 80),
+                        "client": ("127.0.0.1", 1234),
+                        "scheme": "http",
+                        "http_version": "1.1",
+                    },
+                    receive,
+                    send,
+                )
+            except RuntimeError as exc:
+                assert str(exc) == "downstream send rejected"
+
+    asyncio.run(run_request())
+    record = next(
+        record for record in caplog.records if "dashboard_api_request" in record.message
+    )
+    assert "status=200" in record.message
+    assert "response_bytes=0" in record.message
