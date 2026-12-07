@@ -95,7 +95,7 @@ class BacktestService:
         # bypass the runtime cache. Runtime callers share data for at most 8 seconds,
         # and the minute bucket prevents a cached pre-close frame crossing a candle
         # boundary. This cache is process-local and never persists trading decisions.
-        if now_ms is not None:
+        if now_ms is not None or log_progress:
             return await self._load_frames_uncached(
                 pair,
                 limit=limit,
