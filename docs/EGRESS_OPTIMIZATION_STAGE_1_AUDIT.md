@@ -1,0 +1,90 @@
+# Stage 1 — Supabase Egress Audit & Root Cause Analysis
+
+**Repository:** `sannypro/sanny-crypto-ai-trader`  
+**Supabase project:** `sanny-crypto-ai-trader` (`zseotgdiktzgidbuncjt`)  
+**Audit date:** 2026-12-07  
+**Scope:** Read-only inspection. No schema, data, secrets, scheduler, or application settings changed.
+
+## Executive summary
+
+The organization warning identifies **Egress Exceeded** in the previous billing cycle. The available project-level database statistics show a potentially expensive repeated historical candle-read query and a very high volume of market-event insert attempts. These are optimization leads, not a byte-accurate attribution of the prior billing-cycle egress.
+
+The second project in the same organization had far fewer log records in the inspected 24-hour window, but logs are not a substitute for the billing Egress breakdown. The organization-level usage page must still be used to attribute actual egress between projects and services.
+
+## Current project snapshot
+
+- Project status at audit: `ACTIVE_HEALTHY`.
+- Database engine: PostgreSQL 17.
+- Database size: approximately **603 MB**.
+- Public tables: **16**.
+- `public.market_events`: approximately **589 MB**, with **864,438** rows reported by the table listing.
+- Largest table by total relation size: `market_events` (617,734,144 bytes).
+- `pg_stat_statements` statistics reset: `2026-12-03 18:17:56+00`.
+
+## Query-statistics findings
+
+Since the statistics reset:
+
+1. Market event insert statement:
+   - Calls: approximately **5,002,783**.
+   - Rows inserted: approximately **866,283**.
+   - Statement uses `ON CONFLICT (event_id) DO NOTHING`.
+   - This indicates substantial repeated insert attempts relative to successful inserts. It is primarily write/query-load evidence, not direct proof of outbound egress.
+
+2. Historical market-event SELECT statement:
+   - Calls: **15,878**.
+   - Rows reported by `pg_stat_statements`: **47,037,424**.
+   - The query selected all market-event columns, including JSON `payload`, and used a window-function revision-ranking subquery before applying its final limit.
+   - Average rows reported per call: approximately 2,961.
+   - This is the strongest database-read optimization lead. The current repository implementation has a PostgreSQL-specific `DISTINCT ON` path in `_build_postgresql_candle_history_statement`, which is narrower than the historical window-function query observed in statistics. Re-check current production query statistics after the current code has run long enough to establish a fresh baseline.
+
+3. Other frequent activity includes scheduler job reads/writes and worker lease operations. Those are comparatively small rows in the current result and should not be changed before measuring their contribution.
+
+## 24-hour unified-log snapshot
+
+Window: `2026-12-06T02:58:00Z` to `2026-12-07T02:58:00Z`.
+
+Crypto Trader project log records:
+- PostgreSQL: 4,755
+- PostgREST: 3,241
+- Supavisor: 2,105
+- PgBouncer: 440
+- Edge logs: 26
+- Realtime: 18
+- Storage: 16
+
+The sampled Edge records were Supabase management-plane health/readiness and storage-bucket checks, not evidence of dashboard client traffic. These counts are log volume, not transferred bytes. The PostgREST sample did not expose application request paths, so it cannot be used to identify top client endpoints.
+
+Second organization project log records in the same window:
+- PgBouncer: 69
+- PostgreSQL: 10
+
+This comparison is indicative only. It does not establish which project consumed the previous cycle's Egress.
+
+## Code-level observations
+
+- `src/sanny_crypto/market_data/storage.py` contains bounded event reads and a PostgreSQL-specific `DISTINCT ON` candle history path.
+- `src/sanny_crypto/api/market_data.py` exposes `GET /market-data/events` with a maximum limit of 1,000 and a status endpoint.
+- `src/sanny_crypto/market_data/processor.py` writes individual stream events and batches candle inserts where supported.
+- The production paper scheduler uses short-interval position management and persisted scheduler/lease state. Preserve trading and risk behavior during optimization.
+- The architecture documentation confirms GitHub Actions is the production backfill trigger; the legacy Supabase Cron implementation is superseded and remains a cleanup item pending production verification.
+
+## Stage 1 conclusion
+
+**Stage 1 audit is complete, with one important billing-attribution gap.**
+
+The leading application-level optimization target is repeated, wide historical candle reads from `market_events`, followed by repeated insert attempts and unnecessary dashboard/API refreshes. However, the actual source of the previous billing-cycle egress is not yet proven.
+
+Before claiming an Egress reduction or changing production behavior, obtain the Supabase Usage page's previous-cycle **Total Egress** breakdown (per project and service). The usage page's byte/GB values are the authoritative billing attribution.
+
+## Stage 2 implementation priorities
+
+1. Trace every caller of candle-history reads and identify the highest-frequency / widest-range call paths.
+2. Verify the deployed query plan and confirm the current `DISTINCT ON` SQL is active in production.
+3. Reduce repeated history reads using safe in-process TTL caching or request coalescing where freshness requirements permit.
+4. Ensure API consumers request only the fields and bounded rows they need.
+5. Measure before/after query calls and rows; preserve candle completeness, paper ledger, risk checks, and scheduler behavior.
+
+## Safety
+
+No production writes, schema changes, project pauses, billing changes, credential changes, or trading-rule changes were performed during this audit.
