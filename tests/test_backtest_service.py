@@ -295,3 +295,26 @@ async def test_backtest_service_explicit_clock_bypasses_runtime_cache(monkeypatc
         ("1min", 60), ("5min", 60), ("15min", 60),
         ("1min", 60), ("5min", 60), ("15min", 60),
     ]
+
+
+@pytest.mark.asyncio
+async def test_backtest_service_coalesces_concurrent_identical_history_reads(monkeypatch):
+    import asyncio
+    import sanny_crypto.backtest.service as backtest_service_module
+
+    monkeypatch.setattr(
+        backtest_service_module.time,
+        "time",
+        lambda: 1_800_000_000.0,
+    )
+    repository = FakeCandleRepository([])
+    service = BacktestService(repository, ShortTermBacktestEngine())
+
+    results = await asyncio.gather(
+        *(service.load_frames("btc_jpy", limit=60) for _ in range(4))
+    )
+
+    assert len(results) == 4
+    assert repository.requested_limits == [
+        ("1min", 60), ("5min", 60), ("15min", 60)
+    ]
