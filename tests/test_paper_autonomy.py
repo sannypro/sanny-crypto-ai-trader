@@ -714,7 +714,7 @@ async def test_python_rejection_records_one_shadow_sample_per_strategy():
 
     async def research_two_rejected_strategies(
         pair, *, limit, now_ms, fee_bps_per_side=None,
-        fee_source="configured_assumption",
+        fee_source="configured_assumption", preloaded_frames=None,
     ):
         return SimpleNamespace(
             news_guard=SimpleNamespace(state="clear", flags=[]),
@@ -800,7 +800,7 @@ async def test_walkforward_records_same_pair_strategy_that_was_not_selected():
 
     async def research_two_strategies(
         pair, *, limit, now_ms, fee_bps_per_side=None,
-        fee_source="configured_assumption",
+        fee_source="configured_assumption", preloaded_frames=None,
     ):
         return SimpleNamespace(
             news_guard=SimpleNamespace(state="clear"),
