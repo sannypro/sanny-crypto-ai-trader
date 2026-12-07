@@ -4,6 +4,8 @@ import time
 
 import pytest
 
+from sanny_crypto.backtest.engine import ShortTermBacktestEngine
+from sanny_crypto.backtest.service import BacktestService
 from sanny_crypto.market_data.models import NormalizedMarketEvent
 from sanny_crypto.news.models import NewsArticle
 from sanny_crypto.strategy.service import StrategyResearchService
@@ -84,9 +86,21 @@ class IntervalMarketRepo:
     async def list_events(self, *, limit=100, pair=None, event_type=None):
         raise AssertionError("mixed-timeframe query must not be used when candle reader exists")
 
-    async def list_candle_events(self, *, pair, interval=None, limit=12000):
+    async def list_candle_events(
+        self, *, pair, interval=None, limit=12000, statement_timeout_ms=None,
+        start_timestamp_ms=None, end_timestamp_ms=None,
+    ):
         self.calls.append((pair, interval, limit))
-        return self.rows_by_interval[interval][:limit]
+        rows = [
+            event for event in self.rows_by_interval[interval]
+            if (start_timestamp_ms is None or event.event_timestamp_ms >= start_timestamp_ms)
+            and (end_timestamp_ms is None or event.event_timestamp_ms < end_timestamp_ms)
+        ]
+        return sorted(
+            rows,
+            key=lambda event: event.event_timestamp_ms,
+            reverse=True,
+        )[:limit]
 
 
 class CaptureStrategyEngine:
@@ -152,3 +166,53 @@ async def test_strategy_research_loads_each_timeframe_with_its_own_limit():
         ("btc_jpy", "5min", 60),
         ("btc_jpy", "15min", 60),
     ]
+
+
+@pytest.mark.asyncio
+async def test_strategy_research_reuses_backtest_frames_without_market_reads():
+    now = 1_800_000_000_000
+    rows = {
+        interval: make_candle_events("btc_jpy", interval, now_ms=now, count=300)
+        for interval in ("1min", "5min", "15min")
+    }
+    snapshot_repository = IntervalMarketRepo(rows)
+    preloaded = await BacktestService(
+        snapshot_repository, ShortTermBacktestEngine()
+    ).load_frames("btc_jpy", limit=250, now_ms=now)
+
+    shared_repository = IntervalMarketRepo(rows)
+    shared_engine = CaptureStrategyEngine()
+    shared_service = StrategyResearchService(
+        shared_repository, NewsRepo([]), engine=shared_engine
+    )
+    shared_result = await shared_service.research(
+        "btc_jpy",
+        limit=250,
+        now_ms=now,
+        preloaded_frames=preloaded,
+    )
+
+    baseline_repository = IntervalMarketRepo(rows)
+    baseline_engine = CaptureStrategyEngine()
+    baseline_service = StrategyResearchService(
+        baseline_repository, NewsRepo([]), engine=baseline_engine
+    )
+    baseline_result = await baseline_service.research(
+        "btc_jpy", limit=250, now_ms=now,
+    )
+
+    assert set(shared_result) == {"1min", "5min", "15min"}
+    assert all(len(shared_result[interval]) == 250 for interval in shared_result)
+    assert shared_repository.calls == []
+    assert snapshot_repository.calls == [
+        ("btc_jpy", "1min", 250),
+        ("btc_jpy", "5min", 250),
+        ("btc_jpy", "15min", 250),
+    ]
+    assert baseline_repository.calls == [
+        ("btc_jpy", "1min", 250),
+        ("btc_jpy", "5min", 250),
+        ("btc_jpy", "15min", 250),
+    ]
+    assert shared_engine.frames == baseline_engine.frames
+    assert shared_result == baseline_result

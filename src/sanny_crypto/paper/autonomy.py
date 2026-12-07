@@ -12,10 +12,10 @@ from sanny_crypto.paper.models import PaperAutoEntryCycleResponse, PaperEntryReq
 
 LOGGER = logging.getLogger(__name__)
 MAX_LATEST_1M_CANDLE_AGE_MS = 300_000
-# Gemini only receives the most recent 60 bars per timeframe. Keep a small
-# buffer for the freshness/availability checks instead of reading 12,000 bars
-# for each candidate before the strategy stage has independently requested its own history.
-SNAPSHOT_CANDLE_LIMIT = 300
+# Gemini receives the latest 60 bars; Python strategy research uses 250.
+# Load that shared 250-bar closed-candle window once, then reuse it for both
+# independent analyses instead of issuing a second three-timeframe DB read.
+SNAPSHOT_CANDLE_LIMIT = 250
 SNAPSHOT_DB_RETRY_ATTEMPTS = 3
 SNAPSHOT_DB_RETRY_DELAYS_SECONDS = (1.0, 2.0)
 
@@ -186,8 +186,12 @@ class PaperAutoEntryService:
                 )
                 await asyncio.sleep(delay)
 
-    async def _build_market_snapshot(self, pair: str, ticker, *, now_ms: int):
-        frames = await self._load_snapshot_frames(pair, now_ms=now_ms)
+    async def _build_market_snapshot(
+        self, pair: str, ticker, *, now_ms: int,
+        frames: dict[str, list] | None = None,
+    ):
+        if frames is None:
+            frames = await self._load_snapshot_frames(pair, now_ms=now_ms)
         required = ("1min", "5min", "15min")
         missing = [interval for interval in required if len(frames.get(interval, [])) < 60]
         if missing:
@@ -404,7 +408,10 @@ class PaperAutoEntryService:
                 rejections.append(f"ticker_missing:{pair}")
                 continue
             try:
-                snapshot = await self._build_market_snapshot(pair, ticker, now_ms=now_ms)
+                frames = await self._load_snapshot_frames(pair, now_ms=now_ms)
+                snapshot = await self._build_market_snapshot(
+                    pair, ticker, now_ms=now_ms, frames=frames,
+                )
             except LookupError as exc:
                 # Missing closed history is specific to this pair. Skip it and
                 # continue evaluating other scanner-eligible markets.
@@ -569,6 +576,7 @@ class PaperAutoEntryService:
                     pair,
                     limit=250,
                     now_ms=now_ms,
+                    preloaded_frames=frames,
                     fee_bps_per_side=fee_bps_per_side,
                     fee_source=fee_source,
                 )
