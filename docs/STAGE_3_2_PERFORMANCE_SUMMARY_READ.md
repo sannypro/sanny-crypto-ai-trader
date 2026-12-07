@@ -16,11 +16,12 @@ Before this change, the summary method performed five SELECT statements:
 
 The first two reads are now combined. A grouped order-count CTE is left-joined to the requested account row. The outer join preserves the account row when there are no orders, and returns one row per order side when orders exist. The Python aggregation reconstructs the same order-count mapping and account cash values.
 
-The exit-allocation, FIFO-lot, fill, fee, strategy-attribution, and profit-factor calculations are unchanged.
+The fill read is also aggregated in SQL by side: fill count, total notional, and total fees are returned as at most one row per side instead of one row per historical fill. The Python layer still computes the same BUY/SELL turnover, total fill count, and total fees from those grouped values. The exit-allocation, FIFO-lot, strategy-attribution, and profit-factor calculations are unchanged.
 
 ## Static query-count impact
 
 - `get_performance_ledger_summary()`: 5 → 4 SELECT statements.
+- The fill aggregate now returns at most one row per side (normally two) instead of returning every historical fill row; this reduces result-row transfer and Python-side iteration as fill history grows.
 - On the current main-branch implementation, this removes one repository SELECT from the performance endpoint (16 → 15 by the existing source inventory).
 - If the separate valuation-read proposal in PR #187 is also applied, the performance endpoint estimate becomes 10 rather than 11.
 - If PR #188's activity and shadow-trade changes are also applied, the five dashboard resources are estimated at 34 rather than the corrected original baseline of 50 statements per complete refresh.
@@ -29,7 +30,7 @@ These are static source-level statement counts. The CTE combines a round trip bu
 
 ## Correctness coverage
 
-A regression test checks both an account with no orders and an account with BUY and SELL orders. It asserts four SELECT statements in both states and verifies initial cash, total order count, side-specific counts, fill count, and total fees. Existing performance tests continue to verify realized PnL, FIFO allocation, open inventory, strategy attribution, and mark freshness.
+A regression test checks both an account with no orders and an account with BUY and SELL orders. It asserts four SELECT statements in both states, verifies that fill count/notional/fee are aggregated by side in SQL, and checks initial cash, total order count, side-specific counts, fill count, and total fees. Existing performance tests continue to verify realized PnL, FIFO allocation, open inventory, strategy attribution, and mark freshness.
 
 ## Safety
 
