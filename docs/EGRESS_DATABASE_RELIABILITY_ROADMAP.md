@@ -703,3 +703,6 @@ For comparison, the same repository's `main` branch CI run [47898769918](https:/
 
 
 **Isolated telemetry test result (2026-12-07 19:46 UTC):** Fetched the current `telemetry.py` and `test_dashboard_api_telemetry.py` from the integration branch, reconstructed the isolated middleware/test harness in a temporary directory, and ran it with the installed FastAPI/Starlette/pytest dependencies: **6 passed in 0.29 s**. This component-level rerun covers streamed chunk aggregation and downstream-send rejection, but does not execute the repository's complete dependency installation, Ruff, full pytest suite, dashboard build, or GitHub Actions workflows. Keep full CI pending.
+
+
+**Exception-path regression test (2026-12-07):** Added a seventh focused test verifying that an exception raised by the endpoint before `http.response.start` is propagated unchanged while telemetry records the fallback status 500 and zero response bytes. A disposable subprocess-based pytest harness using a reconstructed copy of the current middleware and seven corresponding component scenarios passed **7 tests in 0.24 s**. This is a local isolated reproduction, not execution of the repository's exact test file or full project suite; Ruff, full pytest, dashboard build and GitHub Actions remain pending.
