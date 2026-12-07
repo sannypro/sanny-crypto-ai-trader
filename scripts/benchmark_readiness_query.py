@@ -10,7 +10,6 @@ import json
 import os
 import statistics
 import time
-from datetime import datetime, timezone
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -152,15 +151,14 @@ def seed_database(conn: psycopg.Connection) -> int:
             WHERE event_type = 'candle'
         """)
     batch = []
-    base_ts = NOW_MS - ROWS_PER_INTERVAL * 900_000 * 2
     for pair in PAIRS:
         for interval, interval_ms in INTERVALS.items():
             for index in range(ROWS_PER_INTERVAL):
-                ts = base_ts + index * interval_ms
+                ts = NOW_MS - ROWS_PER_INTERVAL * interval_ms + index * interval_ms
                 for revision in range(2):
                     event_id = f"{pair}:{interval}:{index}:{revision}"
                     payload = {
-                        "pair": pair, "interval": interval, "timestamp": str(ts),
+                        "pair": pair, "interval": interval, "timestamp": str(ts + (1 if index % 97 == 0 else 0)),
                         "is_closed": True, "open": "100.0", "high": "102.0",
                         "low": "99.0", "close": "101.0", "volume": "12.5",
                     }
