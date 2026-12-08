@@ -59,7 +59,7 @@ The checkpoint write occurs only after the source response passes pair/timeframe
 7. **Crash before ingest / after claim:** stale-running recovery remains bounded and retryable.
 8. **Exchange maintenance / listing boundary / empty source response:** do not synthesize expected candles or treat an empty response as proof of complete coverage.
 9. **Malformed source response:** wrong pair, timeframe, UTC-day boundary, duplicate timestamps, invalid timestamps, or quality rejection cannot produce a verified checkpoint.
-10. **Retry fairness and pacing:** never-attempted work remains ahead of retries; retry cooldown, bounded tasks per cycle, and configured request spacing remain unchanged.
+10. **Retry fairness and pacing:** never-attempted work remains ahead of retries; retry cooldown, bounded tasks per cycle, and configured request spacing remain unchanged.\n\nThe first implementation slice now has explicit regression tests for an empty exchange response on a legacy completed task (it remains unverified, gets an `empty` state, and receives no checkpoint) and malformed responses with wrong timeframe, UTC-day overflow, duplicate timestamps, or invalid timestamps (none are ingested or checkpointed). These tests exercise fail-closed behavior; they do not establish Bitbank's historical retention or maintenance schedule.
 
 ## Acceptance gates
 
@@ -88,3 +88,16 @@ Head commit: `5dbae2fac5353f65c236c4f7182eab5cec9cbf8a`.
 - Stage 3.2 PostgreSQL Activity Analytics: passed.
 
 The SQLite repository test exercises the actual bounded batched timestamp-membership SQL, including historical-source acceptance, closed stream-candle acceptance, open stream-candle exclusion, and pair/timeframe isolation. These checks validate the isolated implementation; they do not authorize deployment of the additive production table. The exact-head run is the current code validation; subsequent documentation-only commits may trigger a new CI run but do not change the tested implementation.
+
+
+## Latest exact-head validation (2026-12-08 11:38 UTC)
+
+Head commit: `5582caa5660a74a64e44b243826f3f66e3aaf888`.
+
+- Ruff: passed.
+- Pytest: **521 passed, 5 skipped**.
+- Secret history audit: passed.
+- Dashboard Tailwind build: passed.
+- Stage 3.2 PostgreSQL Risk Snapshot, Performance Summary, and Activity Analytics: passed.
+
+This adds five parameterized regression cases covering legacy empty-response handling and malformed historical responses. It does not change production adoption status: the additive checkpoint table remains unmerged and undeployed.
