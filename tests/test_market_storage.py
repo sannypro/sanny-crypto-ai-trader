@@ -941,3 +941,67 @@ async def test_postgres_readiness_summary_excludes_unclosed_historical_rows_befo
             assert summary[interval]["gap_count"] == 0
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_postgres_checkpoint_timestamp_membership_query_has_local_statement_timeout():
+    class CaptureResult:
+        def __init__(self, rows=None):
+            self.rows = rows or []
+
+        def mappings(self):
+            return self
+
+        def all(self):
+            return self.rows
+
+    class CaptureConnection:
+        def __init__(self):
+            self.statements = []
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def execute(self, statement, parameters=None):
+            self.statements.append((str(statement), parameters))
+            if "FROM market_events" in str(statement):
+                return CaptureResult([{
+                    "pair": "btc_jpy",
+                    "event_timestamp_ms": 1_000,
+                    "source": "rest_historical",
+                    "payload": {"interval": "1min"},
+                }])
+            return CaptureResult()
+
+    class CaptureEngine:
+        dialect = postgresql.dialect()
+
+        def __init__(self):
+            self.connection = CaptureConnection()
+
+        def connect(self):
+            return self.connection
+
+    engine = CaptureEngine()
+    repository = SQLAlchemyMarketEventRepository(
+        "postgresql+asyncpg://unused:unused@localhost/unused",
+        engine=engine,
+    )
+    result = await repository.get_persisted_candle_timestamp_sets(
+        checkpoints=[{
+            "pair": "btc_jpy",
+            "interval": "1min",
+            "expected_timestamps_ms": [1_000, 2_000],
+        }],
+    )
+
+    assert result == {("btc_jpy", "1min"): {1_000}}
+    assert len(engine.connection.statements) == 2
+    timeout_sql, timeout_params = engine.connection.statements[0]
+    assert "set_config('statement_timeout'" in timeout_sql
+    assert timeout_params == {"timeout": "15000ms"}
+    membership_sql, _ = engine.connection.statements[1]
+    assert "market_events.event_timestamp_ms IN" in membership_sql
