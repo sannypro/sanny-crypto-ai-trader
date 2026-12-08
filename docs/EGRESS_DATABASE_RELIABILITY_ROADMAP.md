@@ -849,3 +849,17 @@ No schema changes, production data writes/backfills, Supabase development branch
 **Stage 3.8 calibration follow-up (2026-12-08 00:23 UTC):** PR [#215](https://github.com/sannypro/sanny-crypto-ai-trader/pull/215) was squash-merged as `65da9f696fd46a9a3a2226681599dbdaf3464970`. The activity fixture now represents the compact per-decision pair projection, compatibility AI/Python arrays, bounded rejection-reason duplication, and first-page analytics; it has separate limit=1 and limit=20 budgets. The shadow fixture now includes rejection reasons and all selected horizon-result fields. Updated synthetic ceilings are 50 KB for activity limit=1, 450 KB for activity limit=20, and 90 KB for 100 shadow rows; other resource budgets remain as previously defined. Exact-head CI (Ruff and pytest), Tailwind build, and secret-history audit all passed. Render auto-deployment `dep-dcbkrfvb9u1s73dquub0` reached `live`; new instance `srv-dc992o7lk1mc73e6o2og-rw5w8` logged application startup complete, Bitbank connected for 43 pairs, health HTTP 200, and `trading_mode=paper`, `live_trading_enabled=False`. This is test-only source change; the production deploy was triggered by repository auto-deploy. The fixture ceilings are guardrails around deterministic synthetic shapes, not production hard limits or evidence of reduced Supabase egress.
 
 Stage 3.9 remains open for a second observed 30-second refresh cycle and user-side confirmation of mobile layout and login/logout behavior. No further stage should mark those acceptance criteria complete without evidence.
+
+
+## Stage 3.9 repeated dashboard refresh observation (2026-12-08 00:53–00:54 UTC)
+
+After the user confirmed keeping the authenticated dashboard open in iPhone Safari, Render application logs from instance `srv-dc992o7lk1mc73e6o2og-qwx4j` recorded two complete five-resource dashboard refresh groups. All ten resource requests returned HTTP 200.
+
+- First complete group: scheduler 00:53:05, portfolio 00:53:08, shadow trades 00:53:08, performance 00:53:10, activity (limit=20) 00:53:13 UTC.
+- Subsequent complete group: scheduler 00:53:46, portfolio 00:53:49, shadow trades 00:53:50, performance 00:53:52, activity (limit=20) 00:53:54 UTC.
+- The scheduler request-group start times were approximately 41.7 seconds apart. Record the observed interval as-is; this is not evidence of an exact 30-second wall-clock cadence.
+- First group middleware response-body sizes: scheduler 883 B, portfolio 776 B, shadow trades 71,656 B, performance 1,263 B, activity 372,811 B; aggregate 447,389 B.
+- Second group: scheduler 925 B, portfolio 776 B, shadow trades 71,656 B, performance 1,263 B, activity 372,811 B; aggregate 447,431 B.
+- Two additional `/paper/activity` requests with the smaller activity projection were observed at 00:52:56 and 00:53:02 UTC (41,712 B each); they are not counted in the two complete five-resource groups above.
+
+These are application middleware response-body sizes, not compressed browser transfer bytes or direct Supabase egress. The logs establish successful API responses and a subsequent full refresh group. They do not independently establish viewport layout, touch usability, or login/logout session-boundary behavior. User confirmation of those mobile/authentication checks remains outstanding. Stage 3.9 therefore remains open; Stage 4.1 must wait until those remaining acceptance checks are confirmed or explicitly dispositioned. No schema change, production data write/backfill, Supabase development branch, or live-trading change occurred.
