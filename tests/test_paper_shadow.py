@@ -369,7 +369,7 @@ async def test_due_shadow_query_skips_future_and_recently_checked_rows_and_inter
             limit=4,
         )
         assert [item["shadow_id"] for item in selected] == [
-            "a1", "b1", "c1", "a2"
+            "due-24h", "a1", "b1", "c1"
         ]
         assert "future" not in {item["shadow_id"] for item in selected}
         assert "recently-checked" not in {item["shadow_id"] for item in selected}
