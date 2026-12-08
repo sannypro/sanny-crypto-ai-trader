@@ -584,3 +584,92 @@ async def test_backfill_recovers_after_persistence_before_checkpoint_completion(
         assert status["last_state"] == "completed"
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_backfill_fills_only_missing_timestamps_on_partial_retry():
+    """Partial persisted coverage stays partial until every requested timestamp exists."""
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    task_date = date(2026, 12, 3)
+    first_timestamp = int(
+        datetime.strptime(task_date.strftime("%Y%m%d"), "%Y%m%d")
+        .replace(hour=12, tzinfo=timezone.utc).timestamp() * 1000
+    )
+    candles = [
+        Candle(
+            pair="btc_jpy",
+            interval="1min",
+            open=Decimal("100"),
+            high=Decimal("101"),
+            low=Decimal("99"),
+            close=Decimal("100.5"),
+            volume=Decimal("10"),
+            timestamp=first_timestamp + offset * 60_000,
+        )
+        for offset in range(2)
+    ]
+
+    class TwoCandleClient:
+        async def get_candlesticks(self, pair, interval, *, date):
+            assert (pair, interval, date) == ("btc_jpy", "1min", "20261203")
+            return candles
+
+    class PartialPersistProcessor:
+        def __init__(self):
+            self.persisted = set()
+            self.calls = 0
+
+        async def ingest_candles(self, values, *, source):
+            assert source == "rest_historical"
+            self.calls += 1
+            timestamps = [item.timestamp for item in values]
+            missing = [value for value in timestamps if value not in self.persisted]
+            # First attempt commits only the first row; retry commits the remainder.
+            to_commit = missing if self.calls > 1 else missing[:1]
+            self.persisted.update(to_commit)
+            return SimpleNamespace(
+                accepted=len(to_commit),
+                duplicates=len(values) - len(to_commit),
+                stale=0,
+                out_of_order=0,
+                future_timestamp=0,
+            )
+
+    processor = PartialPersistProcessor()
+
+    async def exact_timestamps(*, pair, interval, timestamps_ms):
+        assert (pair, interval) == ("btc_jpy", "1min")
+        return set(timestamps_ms).intersection(processor.persisted)
+
+    processor.repository = SimpleNamespace(
+        get_persisted_candle_timestamps=exact_timestamps,
+    )
+    task = ("btc_jpy", task_date, "1min")
+    name = backfill_task_job_name(*task)
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        first = await run_resumable_backfill_tasks(
+            repository, TwoCandleClient(), processor, [task],
+            now_ms=NOW + 1, max_tasks=1,
+        )
+        assert first["tasks_partial"] == 1
+        assert processor.persisted == {first_timestamp}
+        status = await repository.get_scheduler_job_status(job_name=name)
+        assert status["last_state"] == "partial"
+
+        second = await run_resumable_backfill_tasks(
+            repository, TwoCandleClient(), processor, [task],
+            now_ms=NOW + 15 * 60 * 1000 + 2, max_tasks=1,
+        )
+        assert second["tasks_completed"] == 1
+        assert processor.persisted == {first_timestamp, first_timestamp + 60_000}
+        assert processor.calls == 2
+        status = await repository.get_scheduler_job_status(job_name=name)
+        assert status["last_state"] == "completed"
+    finally:
+        await repository.close()
