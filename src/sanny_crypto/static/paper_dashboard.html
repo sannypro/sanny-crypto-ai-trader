@@ -935,7 +935,8 @@ th{letter-spacing:.75px}
 let timer = null;
 let connected = false;
 let refreshing = false;
-let refreshPending = false;
+let refreshPromise = null;
+let dashboardSessionGeneration = 0;
 function startDashboardPolling(){
   if(timer){clearInterval(timer);timer=null;}
   if(connected&&document.visibilityState==="visible"){
@@ -1991,64 +1992,77 @@ async function refreshBitbankAccount(){
     button.textContent="↻ Refresh account";
   }
 }
-async function refreshDashboard(showNotice=false){
-  if(!connected)return;
-  if(refreshing){refreshPending=true;return}
+function refreshDashboard(showNotice=false){
+  if(!connected)return Promise.resolve();
+  if(refreshPromise)return refreshPromise;
+  const sessionGeneration=dashboardSessionGeneration;
   refreshing=true;
   $("refreshBtn").classList.add("is-loading");
   $("refreshBtn").textContent="Refreshing";
   setConnection("Refreshing","neutral");
-  const [activity,performance,portfolio,scheduler,shadows]=await Promise.allSettled([
-    request("activity?limit=20"),request("performance"),request("portfolio?limit=20"),request("scheduler"),request("shadow-trades?limit=100")
-  ]);
-  const act=activity.status==="fulfilled"?activity.value:null;
-  const perf=performance.status==="fulfilled"?performance.value:null;
-  const port=portfolio.status==="fulfilled"?portfolio.value:null;
-  const sched=scheduler.status==="fulfilled"?scheduler.value:null;
-  renderPerformance(perf,port);
-  renderStrategyAttribution(perf);
-  renderBot(sched,perf);
-  renderCycleInsight(act,sched);
-  renderToday(obj(act?.analytics));
-  renderPositions(port);
-  renderOrders(port);
-  renderPositionActivity(sched,port);
-  renderDecisions(act?.decisions||[],{hasMore:act?.has_more,nextCursor:act?.next_cursor});
-  renderShadowTrades(shadows.status==="fulfilled"?shadows.value:null);
-  if(activity.status==="rejected"){
-    $("activityList").innerHTML='<div class="error">Could not load the private decision log: '+safe(activity.reason.message)+'</div>';
-    if(activity.reason.status===401){
-      connected=false;
-      clearDecisionDetailSession();
-      if(timer)clearInterval(timer);
-      timer=null;
-      setAuthUI(false);
+  const task=(async()=>{
+    try{
+      const [activity,performance,portfolio,scheduler,shadows]=await Promise.allSettled([
+      request("activity?limit=20"),request("performance"),request("portfolio?limit=20"),request("scheduler"),request("shadow-trades?limit=100")
+    ]);
+    if(!connected||sessionGeneration!==dashboardSessionGeneration)return;
+    const act=activity.status==="fulfilled"?activity.value:null;
+    const perf=performance.status==="fulfilled"?performance.value:null;
+    const port=portfolio.status==="fulfilled"?portfolio.value:null;
+    const sched=scheduler.status==="fulfilled"?scheduler.value:null;
+    renderPerformance(perf,port);
+    renderStrategyAttribution(perf);
+    renderBot(sched,perf);
+    renderCycleInsight(act,sched);
+    renderToday(obj(act?.analytics));
+    renderPositions(port);
+    renderOrders(port);
+    renderPositionActivity(sched,port);
+    renderDecisions(act?.decisions||[],{hasMore:act?.has_more,nextCursor:act?.next_cursor});
+    renderShadowTrades(shadows.status==="fulfilled"?shadows.value:null);
+    if(activity.status==="rejected"){
+      $("activityList").innerHTML='<div class="error">Could not load the private decision log: '+safe(activity.reason.message)+'</div>';
+      if(activity.reason.status===401){
+        connected=false;
+        clearDecisionDetailSession();
+        if(timer)clearInterval(timer);
+        timer=null;
+        setAuthUI(false);
+      }
     }
-  }
-  if(performance.status==="rejected"){
-    $("totalReturn").textContent="Fresh market mark/performance unavailable";
-    $("equity").textContent=port?yen(port.account?.cash_balance_jpy):"Unavailable";
-    $("dailyReturn").textContent="Performance refresh failed";
-  }
-  if(portfolio.status==="rejected"){
-    $("positionsList").innerHTML='<div class="error">Could not load portfolio: '+safe(portfolio.reason.message)+'</div>';
-    $("ordersList").innerHTML='<div class="error">Could not load paper order history.</div>';
-  }
-  if(scheduler.status==="rejected"){
-    $("schedulerPanel").innerHTML='<div class="error">Could not load scheduler status: '+safe(scheduler.reason.message)+'</div>';
-  }
-  const failed=[activity,performance,portfolio,scheduler,shadows].filter(x=>x.status==="rejected").length;
-  setConnection(failed===0?"Connected":failed+" data source(s) unavailable",failed===0?"good":"warn");
-  setText("lastUpdated","Last updated: "+new Date().toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo"}));
-  $("refreshBtn").classList.remove("is-loading");
-  $("refreshBtn").textContent="↻ Refresh";
-  refreshing=false;
-  if(showNotice)showToast(failed===0?"Dashboard refreshed":"Dashboard partially refreshed",failed===0?"All dashboard data is up to date.":failed+" data source(s) could not be refreshed.",failed===0?"success":"warning");
-  if(refreshPending&&connected){
-    refreshPending=false;
-    void refreshDashboard();
-  }
+    if(performance.status==="rejected"){
+      $("totalReturn").textContent="Fresh market mark/performance unavailable";
+      $("equity").textContent=port?yen(port.account?.cash_balance_jpy):"Unavailable";
+      $("dailyReturn").textContent="Performance refresh failed";
+    }
+    if(portfolio.status==="rejected"){
+      $("positionsList").innerHTML='<div class="error">Could not load portfolio: '+safe(portfolio.reason.message)+'</div>';
+      $("ordersList").innerHTML='<div class="error">Could not load paper order history.</div>';
+    }
+    if(scheduler.status==="rejected"){
+      $("schedulerPanel").innerHTML='<div class="error">Could not load scheduler status: '+safe(scheduler.reason.message)+'</div>';
+    }
+    const failed=[activity,performance,portfolio,scheduler,shadows].filter(x=>x.status==="rejected").length;
+    setConnection(failed===0?"Connected":failed+" data source(s) unavailable",failed===0?"good":"warn");
+    setText("lastUpdated","Last updated: "+new Date().toLocaleTimeString("ja-JP",{timeZone:"Asia/Tokyo"}));
+    $("refreshBtn").classList.remove("is-loading");
+    $("refreshBtn").textContent="↻ Refresh";
+    refreshing=false;
+    if(showNotice)showToast(failed===0?"Dashboard refreshed":"Dashboard partially refreshed",failed===0?"All dashboard data is up to date.":failed+" data source(s) could not be refreshed.",failed===0?"success":"warning");
+  
+    }finally{
+      if(refreshPromise===task){
+        refreshPromise=null;
+        refreshing=false;
+        $("refreshBtn").classList.remove("is-loading");
+        $("refreshBtn").textContent="↻ Refresh";
+      }
+    }
+  })();
+  refreshPromise=task;
+  return task;
 }
+
 async function connect(){
   const creatingPassword=passwordSetupRequired;
   const password=$("dashboardPassword").value;
@@ -2065,6 +2079,7 @@ async function connect(){
     });
     $("dashboardPassword").value="";
     if(passwordSetupRequired){passwordSetupRequired=false;$("dashboardSetupToken").value="";}
+    dashboardSessionGeneration+=1;
     connected=true;setAuthUI(true);setConnection("Authenticated","good");
     showToast(creatingPassword?"Password created":"Welcome back","Your secure paper-trading dashboard is connected.","success");
     await refreshDashboard();
@@ -2093,6 +2108,7 @@ async function recoverDashboardPassword(){
     $("dashboardRecoveryToken").value="";
     $("dashboardNewPassword").value="";
     recoveryMode=false;passwordSetupRequired=false;
+    dashboardSessionGeneration+=1;
     connected=true;setAuthUI(true);setConnection("Authenticated","good");
     showToast("Password reset","Your dashboard password has been changed securely.","success");
     await refreshDashboard();
@@ -2105,8 +2121,13 @@ async function recoverDashboardPassword(){
   }
 }
 async function logout(){
-  try{await request("auth/logout",{method:"POST"})}catch(error){console.warn("Dashboard logout request failed",error)}
+  dashboardSessionGeneration+=1;
   connected=false;
+  refreshPromise=null;
+  refreshing=false;
+  if(timer)clearInterval(timer);
+  timer=null;
+  try{await request("auth/logout",{method:"POST"})}catch(error){console.warn("Dashboard logout request failed",error)}
   clearDecisionDetailSession();
   if(timer)clearInterval(timer);
   timer=null;
@@ -2290,6 +2311,7 @@ async function restoreSession(){
     passwordSetupRequired=!!authStatus.setup_required;
     setAuthUI(false);
     await request("activity?limit=1");
+    dashboardSessionGeneration+=1;
     connected=true;setAuthUI(true);setConnection("Authenticated","good");
     await refreshDashboard();
     startDashboardPolling();
