@@ -355,3 +355,20 @@ Separately, Render event history shows a successful deployment at 23:07:04 UTC f
 ### Explicit-date Bitbank 404 regression (2026-12-08 23:52 UTC)
 
 The public client intentionally tolerates an ambiguous 404 / code 10000 only for its automatically selected current UTC day, where yesterday's closed candles remain available as a fallback. An explicit date request must not inherit that exception, even if the requested date is today. A new regression test checks explicit current-day and previous-day requests both preserve the HTTP 404/application code as errors; neither becomes an empty successful response. Exact PR head 69d82f085122e09f985988d05007fa9de2771866 passed Ruff and 533 tests (8 skipped), plus all seven exact-head workflows including the disposable PostgreSQL 16 checkpoint rehearsal. This strengthens the source-error boundary but does not establish pair-specific listing dates or historical retention.
+
+
+
+### Task-level fairness telemetry and scheduler recheck (2026-12-09 23:55 UTC)
+
+A source-level review traced the deployed worker path from `HistoricalBackfillWorker.run_cycle()` into `run_resumable_backfill_tasks()`:
+
+- The worker uses a five-minute cycle interval, a 12-task per-cycle budget, and a deterministic rotating readiness window of four candidates. The rotation is based on the time bucket and stable pair ordering, so it continues across process restarts without relying on an in-memory counter.
+- Unfinished scheduler rows are merged back into the task list even when their pair is no longer in the current readiness batch or their date has left the rolling horizon. The runner sorts never-attempted work before retries, then orders retries by oldest `last_started_at_ms` with original task order as a stable tie-breaker.
+- Per-task JSON logs are emitted only after a task is actually attempted. They include pair/date/interval/state and candle counts, but not the task's enqueue age or the reason a task remained unvisited/deferred. The cycle summary reports aggregate attempted/completed/partial/failed/deferred/skipped counts and budget exhaustion, but no oldest pending age or stable list of pending task identities. Consequently, the existing production logs cannot prove sustained retry fairness or identify which task is aging.
+- A deterministic four-pair readiness rotation is not equivalent to a fairness guarantee for the 129-task (43-pair × three-interval) backlog. The isolated 129-task model remains useful regression evidence, but must not be described as a production fairness pass.
+
+A fresh read-only production check at 2026-12-09 23:54 UTC reconfirmed Supabase pg_cron job 1 remains configured as `*/5 * * * *` with `active=false`. The latest recorded run remains run 763 at 2026-12-08 23:05:00 UTC. No later run was recorded in the queried job history. The inactive flag was not changed. The separate GitHub Actions paper scheduler periodic trigger also remains paused; neither trigger may be re-enabled without separate explicit approval.
+
+**Next Stage 4.2 engineering slice:** add bounded, low-cardinality task-age telemetry to the worker's cycle summary (oldest pending age, never-attempted count, retry-eligible count, cooldown-deferred count, budget-unvisited count, and bounded sample of stable task keys), with tests proving the metrics do not alter ordering, claims, pacing, or task budget. Avoid logging exchange payloads, credentials, or unbounded task lists. This code change should remain isolated on PR #224 and be validated on its exact head. Production fairness observation remains blocked until an independently authorized scheduler trigger is active.
+
+No production data, schema, scheduler state, or runtime configuration was changed by this review. PR #224 remains open and unmerged; no deployment, R2 provisioning, archive export, or source deletion occurred. Paper mode remains enabled and live trading remains disabled.
