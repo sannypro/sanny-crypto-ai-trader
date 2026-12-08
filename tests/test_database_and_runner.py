@@ -287,3 +287,53 @@ async def test_news_repository_can_share_market_database_engine():
     finally:
         await news_repository.close()
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_paper_backfill_checkpoint_metadata_is_backend_only_under_postgres():
+    from sqlalchemy.dialects.postgresql.base import PGDialect
+
+    from sanny_crypto.database import initialize_metadata
+    from sanny_crypto.paper.storage import metadata as paper_metadata
+
+    class FakeConnection:
+        dialect = PGDialect()
+
+        def __init__(self):
+            self.calls = []
+            self.scalar_values = iter(
+                value
+                for _ in paper_metadata.sorted_tables
+                for value in (True, False)
+            )
+
+        async def run_sync(self, callback, *args):
+            self.calls.append(("run_sync", None, None))
+
+        async def scalar(self, statement, params=None):
+            self.calls.append(("scalar", str(statement), params))
+            return next(self.scalar_values)
+
+        async def execute(self, statement, params=None):
+            self.calls.append(("execute", str(statement), params))
+
+    checkpoint_table = paper_metadata.tables["paper_backfill_checkpoints"]
+    assert checkpoint_table.primary_key.columns.keys() == ["job_name"]
+    assert checkpoint_table.c.expected_timestamps_ms.nullable is False
+
+    connection = FakeConnection()
+    await initialize_metadata(connection, paper_metadata)
+
+    table_checks = [
+        params for kind, _, params in connection.calls
+        if kind == "scalar" and params
+        and params.get("table_name") == "paper_backfill_checkpoints"
+    ]
+    assert table_checks == [
+        {"schema_name": "public", "table_name": "paper_backfill_checkpoints"},
+        {"schema_name": "public", "table_name": "paper_backfill_checkpoints"},
+    ]
+    assert not [
+        statement for kind, statement, _ in connection.calls
+        if kind == "execute" and statement
+    ]
