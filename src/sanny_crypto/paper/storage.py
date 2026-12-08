@@ -1,5 +1,6 @@
 """Transactional paper ledger persistence for SQLite and PostgreSQL."""
 
+import hashlib
 from datetime import datetime, time as datetime_time
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
@@ -2106,11 +2107,14 @@ class SQLAlchemyPaperLedgerRepository:
     ) -> None:
         """Persist a verified source timestamp-set fingerprint after exact read-back."""
         normalized_timestamps = sorted({int(value) for value in expected_timestamps_ms})
+        canonical = ",".join(str(value) for value in normalized_timestamps).encode("ascii")
+        expected_digest = hashlib.sha256(canonical).hexdigest()
         if (
             not job_name or len(job_name) > 64
             or fingerprint_version != 1
             or expected_count < 1
             or len(normalized_timestamps) != expected_count
+            or timestamp_digest != expected_digest
             or len(timestamp_digest) != 64
             or any(char not in "0123456789abcdef" for char in timestamp_digest)
         ):
