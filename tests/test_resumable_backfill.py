@@ -824,3 +824,65 @@ async def test_malformed_historical_response_never_creates_checkpoint(mutation):
         assert status["last_state"] == "partial"
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_crash_after_claim_before_ingest_recovers_only_after_stale_timeout():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    processor = FakeMarketDataProcessor()
+    client = FlakyBitbankClient()
+    task_date = date(2026, 12, 3)
+    task = ("btc_jpy", task_date, "1min")
+    name = backfill_task_job_name(*task)
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+
+        # Simulate a worker process dying immediately after claiming the task,
+        # before it fetches or ingests any exchange candles.
+        assert await repository.claim_scheduler_job(
+            job_name=name,
+            now_ms=NOW,
+            interval_ms=15 * 60 * 1000,
+            stale_timeout_ms=5 * 60 * 1000,
+        )
+        running = await repository.get_scheduler_job_status(job_name=name)
+        assert running["last_state"] == "running"
+        assert await repository.get_backfill_checkpoints(job_names=[name]) == {}
+
+        too_early = await run_resumable_backfill_tasks(
+            repository,
+            client,
+            processor,
+            [task],
+            now_ms=NOW + 4 * 60 * 1000,
+            max_tasks=1,
+        )
+        assert too_early["tasks_attempted"] == 0
+        assert too_early["tasks_deferred"] == 1
+        assert client.calls == []
+        assert processor.persisted == {}
+
+        recovered = await run_resumable_backfill_tasks(
+            repository,
+            client,
+            processor,
+            [task],
+            now_ms=NOW + 5 * 60 * 1000 + 1,
+            max_tasks=1,
+        )
+        assert recovered["tasks_attempted"] == 1
+        assert recovered["tasks_completed"] == 1
+        assert recovered["tasks_failed"] == 0
+        assert len(client.calls) == 1
+        assert processor.persisted[(task[0], task[2])]
+        checkpoint = (await repository.get_backfill_checkpoints(job_names=[name]))[name]
+        assert checkpoint["expected_count"] == 1
+        status = await repository.get_scheduler_job_status(job_name=name)
+        assert status["last_state"] == "completed"
+    finally:
+        await repository.close()
