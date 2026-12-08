@@ -32,7 +32,7 @@ BACKFILL_INTERVALS = ("1min", "5min", "15min")
 MINIMUM_FRAME_COUNTS = dict(REQUIRED_COUNTS)
 
 
-def backfill_timestamp_fingerprint(timestamps_ms) -> dict[str, int | str]:
+def backfill_timestamp_fingerprint(timestamps_ms) -> dict[str, int | str | list[int]]:
     """Return a deterministic SHA-256 fingerprint for unique UTC millisecond timestamps."""
     normalized = sorted({int(value) for value in timestamps_ms})
     canonical = ",".join(str(value) for value in normalized).encode("ascii")
