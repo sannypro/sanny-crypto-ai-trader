@@ -772,7 +772,7 @@ async def test_persisted_trade_is_not_reaggregated_after_processor_restart():
     """The durable trade ID prevents replay, even though open bars are process-local."""
     repository = MemoryRepository()
     timestamp_ms = int(time.time() * 1000)
-    transaction = _trade("restart-replay-1", timestamp_ms, "100", "0.25")
+    transaction = _trade(987654321, timestamp_ms, "100", "0.25")
 
     first_process = MarketDataProcessor(repository)
     first = await first_process.ingest_transactions(
