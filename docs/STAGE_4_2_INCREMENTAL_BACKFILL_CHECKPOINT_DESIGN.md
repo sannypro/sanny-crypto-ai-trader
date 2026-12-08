@@ -144,3 +144,27 @@ Head commit: `3f518eb5d200ae7ad10be790d52d17cd58ad1a3b`.
 - Stage 3.2 PostgreSQL Risk Snapshot, Performance Summary, and Activity Analytics: passed.
 
 The additional regression test simulates an ambiguous Bitbank HTTP 404 / `success=0, data.code=10000` response for a historical task. The task is recorded as an error with no persisted candles or checkpoint, is deferred until the retry interval expires, and succeeds on a later retry. This deliberately avoids treating an undocumented pair/date availability boundary as a successful empty history result.
+
+
+## Production-readiness review — schema lifecycle (2026-12-09)
+
+The checkpoint table is declared in the paper repository's shared SQLAlchemy metadata. The existing `initialize_metadata()` path runs `metadata.create_all` within the caller's database transaction, then checks/enables RLS and checks/revokes grants for every declared PostgreSQL table. The new table is additive, has a primary key on `job_name`, and does not require altering or backfilling existing rows. Repeated initialization uses `CREATE TABLE IF NOT EXISTS` semantics and leaves saved checkpoint rows intact (covered by an SQLite restart/idempotency regression test). A PostgreSQL metadata test asserts the checkpoint table is included in the RLS/grant audit path. No public/anon/authenticated grants are intentionally added.
+
+Operational implications:
+- Application startup performs the additive table creation on the first successful initialization after merge; this is still a production DDL change and is not covered by the existing PR merge approval.
+- The DDL and RLS/grant checks execute in the initialization transaction. A failed initialization should roll back the transaction; the new table remains absent until a later successful startup.
+- Rollback of application code does not automatically drop the table. The safe rollback is to revert application code while retaining the unused additive table; do not drop it without a separately reviewed migration and backup/restore plan.
+- No data backfill, delete, archive migration, or existing-table column alteration is needed for this checkpoint feature.
+- This review is based on code paths and disposable test doubles/SQLite, not a live production PostgreSQL migration rehearsal. Before deployment, a separate staging rehearsal and explicit approval remain required.
+
+## Latest exact-head validation (2026-12-09)
+
+Head commit: `ce61b75330e6b44c6eb72c5a467127242552f295`.
+
+- Ruff: passed.
+- Pytest: **525 passed, 5 skipped**.
+- Secret history audit: passed.
+- Dashboard Tailwind build: passed.
+- Stage 3.2 PostgreSQL Risk Snapshot, Performance Summary, and Activity Analytics: passed.
+
+Added regression tests cover repeat initialization preserving a saved checkpoint and PostgreSQL metadata inclusion of the checkpoint table in the backend-only RLS/grant audit path.
