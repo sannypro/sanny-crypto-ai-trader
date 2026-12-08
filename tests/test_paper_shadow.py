@@ -258,6 +258,43 @@ async def test_shadow_tracker_never_resolves_from_predecision_or_unclosed_candle
 
 
 @pytest.mark.asyncio
+async def test_shadow_tracker_preserves_per_horizon_retry_cooldown_when_another_horizon_is_due():
+    entry_at = NOW - HORIZONS_MS["4h"] - 1
+    recent_check = NOW - 30_000
+    row = {
+        "shadow_id": "shadow-cooldown",
+        "generated_at_ms": entry_at,
+        "pair": "btc_jpy",
+        "entry_price_jpy": "100",
+        "fee_bps_per_side": "12",
+        "slippage_bps_per_side": "5",
+        "spread_cost_bps": "10",
+        "reference_notional_jpy": "10000",
+        "horizon_results_json": {
+            "1h": {
+                "status": "pending",
+                "last_checked_at_ms": recent_check,
+            },
+            "4h": {"status": "pending"},
+            "24h": {"status": "pending"},
+        },
+    }
+    ledger = FakeShadowLedger([row])
+    tracker = PaperShadowTradeTracker(
+        paper_ledger_repository=ledger,
+        market_data_repository=FakeMarketData([]),
+        check_interval_ms=60_000,
+    )
+
+    assert await tracker.process_pending(now_ms=NOW) == 1
+    saved = ledger.updates[0]["horizon_results_json"]
+    assert saved["1h"]["last_checked_at_ms"] == recent_check
+    assert "last_checked_at_ms" not in saved["4h"]
+    assert saved["4h"]["data_status"] == "awaiting_closed_future_candle"
+    assert saved["4h"]["last_checked_at_ms"] == NOW
+
+
+@pytest.mark.asyncio
 async def test_shadow_tracker_check_interval_prevents_duplicate_polling():
     ledger = FakeShadowLedger([])
     market = FakeMarketData([])
