@@ -43,7 +43,7 @@ def test_bitbank_account_refresh_is_manual_and_never_changes_paper_ledger():
         in dashboard
     )
     refresh_function = dashboard.split(
-        "async function refreshDashboard(showNotice=false){", 1
+        "function refreshDashboard(showNotice=false){", 1
     )[1].split("async function connect(){", 1)[0]
     assert "/api/v1/bitbank/account/assets" not in refresh_function
     assert 'request("execute"' not in dashboard
