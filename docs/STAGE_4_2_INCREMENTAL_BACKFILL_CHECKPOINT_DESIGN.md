@@ -372,3 +372,19 @@ A fresh read-only production check at 2026-12-09 23:54 UTC reconfirmed Supabase 
 **Next Stage 4.2 engineering slice:** add bounded, low-cardinality task-age telemetry to the worker's cycle summary (oldest pending age, never-attempted count, retry-eligible count, cooldown-deferred count, budget-unvisited count, and bounded sample of stable task keys), with tests proving the metrics do not alter ordering, claims, pacing, or task budget. Avoid logging exchange payloads, credentials, or unbounded task lists. This code change should remain isolated on PR #224 and be validated on its exact head. Production fairness observation remains blocked until an independently authorized scheduler trigger is active.
 
 No production data, schema, scheduler state, or runtime configuration was changed by this review. PR #224 remains open and unmerged; no deployment, R2 provisioning, archive export, or source deletion occurred. Paper mode remains enabled and live trading remains disabled.
+
+
+### Bounded fairness telemetry implementation (2026-12-09 00:00 UTC)
+
+Added observational fields to the resumable backfill cycle summary:
+- pending task count before claims;
+- never-attempted task count;
+- retry-eligible count using the same 15-minute retry cooldown, five-minute abandoned-running recovery threshold, and interrupted-state exception as the claim path;
+- cooldown-deferred estimate;
+- oldest pending historical task date/UTC-midnight age (explicitly **not** queue wait age);
+- oldest pending stable task key and a maximum-five-key sample in the existing deterministic task priority order;
+- existing `unvisited_tasks` continues to report work left after the bounded task budget is reached.
+
+The telemetry is calculated from the already-fetched scheduler snapshot before execution. It does not make additional database calls, change task sorting, alter claim decisions, or increase the 12-task deployed endpoint budget. The key sample is bounded to five entries; it contains stable pair/date/timeframe task identifiers only, not exchange payloads or credentials. Added a regression test with one never-attempted task, one retry-eligible task, and one cooldown-deferred task; it asserts counts, bounded task-key sample, budget-unvisited count, and that the never-attempted task remains first.
+
+This is an isolated code/test change on PR #224. It is not yet accepted until exact-head Ruff, full test suite, and all required workflows pass. Production scheduler job 1 remains inactive, so this telemetry cannot yet produce live fairness evidence. PR remains open/unmerged; no production change, merge, deployment, or R2 operation occurred.
