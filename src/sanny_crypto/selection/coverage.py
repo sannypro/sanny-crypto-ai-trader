@@ -264,6 +264,10 @@ class SelectionDataReadiness:
                     "insufficient_common_timeframe_overlap:"
                     f"{common_coverage_minutes}_of_{MINIMUM_COMMON_COVERAGE_MINUTES}_minutes"
                 )
+                if _recent_common_overlap_edge_is_stale(
+                    available_ranges, now_ms=now_ms,
+                ):
+                    reasons.append("latest_common_timeframe_close_is_stale")
 
         latest_close_by_interval = {
             interval: (
@@ -307,6 +311,7 @@ class SelectionDataReadiness:
                 "latest_5min_close_timestamp_is_in_the_future",
                 "latest_15min_close_timestamp_is_in_the_future",
                 "latest_1min_candle_is_stale",
+                "latest_common_timeframe_close_is_stale",
             }
             for reason in reasons
         )
