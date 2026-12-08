@@ -886,3 +886,69 @@ async def test_crash_after_claim_before_ingest_recovers_only_after_stale_timeout
         assert status["last_state"] == "completed"
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_historical_unavailable_error_remains_retryable_not_checkpointed():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    processor = FakeMarketDataProcessor()
+    successful_client = TwoCandleBitbankClient()
+    task_date = date(2026, 12, 3)
+    task = ("btc_jpy", task_date, "1min")
+    name = backfill_task_job_name(*task)
+
+    class TemporarilyUnavailableThenRecoveredClient:
+        def __init__(self):
+            self.calls = 0
+
+        async def get_candlesticks(self, pair, interval, *, date):
+            self.calls += 1
+            if self.calls == 1:
+                # Bitbank's generic 404/code-10000 response does not prove
+                # that this pair/date is permanently outside historical coverage.
+                raise RuntimeError(
+                    "Bitbank HTTP 404; success=0; data.code=10000"
+                )
+            return await successful_client.get_candlesticks(
+                pair, interval, date=date
+            )
+
+    client = TemporarilyUnavailableThenRecoveredClient()
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+
+        first = await run_resumable_backfill_tasks(
+            repository, client, processor, [task],
+            now_ms=NOW + 1, max_tasks=1,
+        )
+        assert first["tasks_failed"] == 1
+        assert first["tasks_completed"] == 0
+        assert processor.persisted == {}
+        assert await repository.get_backfill_checkpoints(job_names=[name]) == {}
+        failed = await repository.get_scheduler_job_status(job_name=name)
+        assert failed["last_state"] == "error"
+
+        before_cooldown = await run_resumable_backfill_tasks(
+            repository, client, processor, [task],
+            now_ms=NOW + 15 * 60 * 1000, max_tasks=1,
+        )
+        assert before_cooldown["tasks_attempted"] == 0
+        assert before_cooldown["tasks_deferred"] == 1
+        assert client.calls == 1
+
+        recovered = await run_resumable_backfill_tasks(
+            repository, client, processor, [task],
+            now_ms=NOW + 15 * 60 * 1000 + 2, max_tasks=1,
+        )
+        assert recovered["tasks_completed"] == 1
+        assert recovered["tasks_failed"] == 0
+        assert client.calls == 2
+        assert processor.persisted[(task[0], task[2])]
+        assert name in await repository.get_backfill_checkpoints(job_names=[name])
+    finally:
+        await repository.close()
