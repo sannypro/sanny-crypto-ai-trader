@@ -1024,7 +1024,7 @@ async def test_deployed_budget_12_services_rolling_129_task_universe_without_ret
                 client,
                 processor,
                 tasks,
-                now_ms=NOW + cycle * 15 * 60 * 1000,
+                now_ms=NOW + cycle * 5 * 60 * 1000,
                 max_tasks=12,
             )
             cycle_results.append(result)
