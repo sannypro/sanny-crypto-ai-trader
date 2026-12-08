@@ -122,6 +122,13 @@ async def run_resumable_backfill_tasks(
         "task_budget": max_tasks,
         "budget_exhausted": False,
         "unvisited_tasks": 0,
+        "pending_tasks_before_cycle": 0,
+        "never_attempted_tasks": 0,
+        "retry_eligible_tasks": 0,
+        "retry_cooldown_deferred_tasks": 0,
+        "oldest_pending_task_age_ms": 0,
+        "oldest_pending_task_key": None,
+        "pending_task_key_sample": [],
         "per_pair": {},
     }
 
@@ -262,6 +269,58 @@ async def run_resumable_backfill_tasks(
     # New work first; then retry the oldest previously attempted tasks first.
     # The original task index is a stable tie-breaker for deterministic runs.
     pending_tasks.sort(key=lambda item: (item[0], item[1], item[2]))
+
+    # Snapshot bounded fairness diagnostics before claims. These are observational
+    # only: they do not reorder tasks, claim rows, or change the execution budget.
+    aggregate["pending_tasks_before_cycle"] = len(pending_tasks)
+    aggregate["never_attempted_tasks"] = sum(
+        1 for item in pending_tasks if not item[0]
+    )
+    aggregate["retry_eligible_tasks"] = sum(
+        1 for item in pending_tasks
+        if item[0] and (
+            item[5] is not None
+            and (
+                (
+                    (existing_by_name.get(item[6]) or {}).get("last_state") == "interrupted"
+                )
+                or (
+                    (existing_by_name.get(item[6]) or {}).get("last_state") == "running"
+                    and now_ms >= item[1]
+                    and now_ms - item[1] >= BACKFILL_TASK_STALE_TIMEOUT_MS
+                )
+                or (
+                    now_ms >= item[1]
+                    and now_ms - item[1] >= BACKFILL_TASK_RETRY_INTERVAL_MS
+                )
+            )
+        )
+    )
+    aggregate["retry_cooldown_deferred_tasks"] = (
+        aggregate["pending_tasks_before_cycle"]
+        - aggregate["never_attempted_tasks"]
+        - aggregate["retry_eligible_tasks"]
+    )
+    if pending_tasks:
+        oldest_task = min(
+            pending_tasks,
+            key=lambda item: (
+                item[4],
+                item[3],
+                item[5],
+                item[2],
+            ),
+        )
+        oldest_task_start_ms = int(datetime.combine(
+            oldest_task[4], datetime.min.time(), tzinfo=timezone.utc
+        ).timestamp() * 1000)
+        aggregate["oldest_pending_task_age_ms"] = max(
+            0, now_ms - oldest_task_start_ms
+        )
+        aggregate["oldest_pending_task_key"] = oldest_task[6]
+    aggregate["pending_task_key_sample"] = [
+        item[6] for item in pending_tasks[:5]
+    ]
 
     for pending_index, (_, _, _, pair, task_date, interval, job_name) in enumerate(pending_tasks):
         stats = pair_stats(pair)
