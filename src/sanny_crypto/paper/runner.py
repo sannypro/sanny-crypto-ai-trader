@@ -28,6 +28,7 @@ BACKFILL_TASK_STALE_TIMEOUT_MS = 5 * 60 * 1000
 BACKFILL_LOOKBACK_DAYS = 9
 BACKFILL_TASKS_PER_CYCLE = 18
 BACKFILL_COVERAGE_PAIR_BATCH_SIZE = 3
+BACKFILL_CHECKPOINT_PAIR_BATCH_SIZE = 3
 BACKFILL_INTERVALS = ("1min", "5min", "15min")
 MINIMUM_FRAME_COUNTS = dict(REQUIRED_COUNTS)
 
@@ -148,6 +149,9 @@ async def run_resumable_backfill_tasks(
     )
     checkpoint_reader = getattr(repository, "get_backfill_checkpoints", None)
     checkpoint_writer = getattr(repository, "save_backfill_checkpoint", None)
+    checkpoint_batch_reader = getattr(
+        data_repository, "get_persisted_candle_timestamp_sets", None
+    )
     existing_by_name = await repository.get_scheduler_job_statuses(
         job_names=[item[4] for item in task_specs]
     )
@@ -162,37 +166,69 @@ async def run_resumable_backfill_tasks(
         )
 
     verified_completed_names = set()
-    if callable(exact_timestamp_reader):
-        for _, pair, task_date, interval, job_name in completed_specs:
+    checkpoint_records = []
+    if callable(checkpoint_batch_reader):
+        for _, pair, _, interval, job_name in completed_specs:
             checkpoint = checkpoint_by_name.get(job_name)
+            expected_timestamps = (
+                checkpoint.get("expected_timestamps_ms") if checkpoint else None
+            )
             if (
                 not checkpoint
                 or int(checkpoint.get("fingerprint_version") or 0) != 1
+                or not isinstance(expected_timestamps, list)
+                or not expected_timestamps
             ):
                 # Legacy completed rows are unverified; reconcile them from source.
                 continue
-            expected_timestamps = checkpoint.get("expected_timestamps_ms")
-            if not isinstance(expected_timestamps, list) or not expected_timestamps:
-                continue
-            try:
-                persisted_timestamps = await exact_timestamp_reader(
-                    pair=pair,
-                    interval=interval,
-                    timestamps_ms=expected_timestamps,
-                )
-            except SQLAlchemyError as exc:
-                LOGGER.warning(
-                    "Backfill checkpoint verification failed; task will be revalidated: "
-                    "pair=%s interval=%s error_type=%s",
-                    pair, interval, type(exc).__name__,
-                )
-                continue
-            actual = backfill_timestamp_fingerprint(persisted_timestamps)
+            checkpoint_records.append({
+                "pair": pair,
+                "interval": interval,
+                "job_name": job_name,
+                "expected_timestamps_ms": expected_timestamps,
+                "expected_count": int(checkpoint["expected_count"]),
+                "timestamp_digest": str(checkpoint["timestamp_digest"]),
+            })
+
+    # Batch checkpoint membership by at most three pairs to cap the timestamp IN
+    # list below 50,000 values and avoid one database round-trip per completed task.
+    checkpoint_pairs = sorted({item["pair"] for item in checkpoint_records})
+    for offset in range(0, len(checkpoint_pairs), BACKFILL_CHECKPOINT_PAIR_BATCH_SIZE):
+        pair_batch = set(
+            checkpoint_pairs[offset:offset + BACKFILL_CHECKPOINT_PAIR_BATCH_SIZE]
+        )
+        batch_records = [
+            item for item in checkpoint_records if item["pair"] in pair_batch
+        ]
+        try:
+            persisted_by_pair_interval = await checkpoint_batch_reader(
+                checkpoints=[
+                    {
+                        "pair": item["pair"],
+                        "interval": item["interval"],
+                        "expected_timestamps_ms": item["expected_timestamps_ms"],
+                    }
+                    for item in batch_records
+                ]
+            )
+        except SQLAlchemyError as exc:
+            LOGGER.warning(
+                "Backfill checkpoint batch verification failed; tasks will be revalidated: "
+                "pair_count=%d error_type=%s",
+                len(pair_batch), type(exc).__name__,
+            )
+            continue
+        for item in batch_records:
+            expected = set(int(value) for value in item["expected_timestamps_ms"])
+            persisted = persisted_by_pair_interval.get(
+                (item["pair"], item["interval"]), set()
+            )
+            actual = backfill_timestamp_fingerprint(expected.intersection(persisted))
             if (
-                actual["expected_count"] == int(checkpoint["expected_count"])
-                and actual["timestamp_digest"] == checkpoint["timestamp_digest"]
+                actual["expected_count"] == item["expected_count"]
+                and actual["timestamp_digest"] == item["timestamp_digest"]
             ):
-                verified_completed_names.add(job_name)
+                verified_completed_names.add(item["job_name"])
 
     # Inspect all checkpoints in one database round-trip. A full universe can
     # create hundreds of pair/date/timeframe tasks; querying each key separately
