@@ -13,6 +13,22 @@ class EventRepository:
     def __init__(self, events):
         self.events = events
 
+    async def list_candle_events(self, *, pair, interval=None, limit=12_000, **kwargs):
+        selected = [item for item in self.events if item.pair == pair and item.event_type == "candle"]
+        if interval:
+            selected = [item for item in selected if item.payload.get("interval") == interval]
+        selected = [
+            item for item in selected
+            if item.source == "rest_historical" or item.payload.get("is_closed") is True
+        ]
+        latest = {}
+        for item in selected:
+            key = (item.payload.get("interval"), item.event_timestamp_ms)
+            current = latest.get(key)
+            if current is None or (item.received_at_ms, item.event_id) > (current.received_at_ms, current.event_id):
+                latest[key] = item
+        return sorted(latest.values(), key=lambda item: item.event_timestamp_ms, reverse=True)[:limit]
+
     async def list_events(self, *, limit=100, pair=None, event_type=None):
         selected = list(self.events)
         if pair:
@@ -63,6 +79,19 @@ async def test_intelligence_service_filters_interval_and_uses_latest_revision():
 
 
 @pytest.mark.asyncio
+async def test_intelligence_service_uses_bounded_closed_candle_reader_and_ignores_open_revision():
+    events = [_event(index) for index in range(1, 61)]
+    open_revision = _event(60, revision=9)
+    open_revision = open_revision.model_copy(update={
+        "source": "aggregated_trade",
+        "payload": {**open_revision.payload, "is_closed": False},
+    })
+    service = MarketIntelligenceService(EventRepository(events + [open_revision]))
+    result = await service.analyze("btc_jpy", "1min", limit=50)
+    assert result.candle_count == 50
+    assert result.latest.timestamp == 60 * 60_000
+
+
 async def test_intelligence_service_reports_missing_history():
     service = MarketIntelligenceService(EventRepository([]))
     with pytest.raises(LookupError, match="No stored"):
