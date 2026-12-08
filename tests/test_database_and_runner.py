@@ -406,7 +406,7 @@ async def test_postgres_checkpoint_metadata_rls_grants_and_restart():
 
 
 @pytest.mark.asyncio
-async def test_postgres_checkpoint_json_storage_growth_projection(capsys):
+async def test_postgres_checkpoint_json_storage_growth_projection():
     import hashlib
     import os
 
