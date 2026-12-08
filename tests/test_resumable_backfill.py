@@ -727,3 +727,100 @@ async def test_legacy_completed_task_retries_and_exact_timestamp_verification_su
         assert status["last_state"] == "completed"
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_completed_task_with_empty_exchange_response_is_not_falsely_verified():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    processor = FakeMarketDataProcessor()
+
+    class EmptyHistoricalClient:
+        async def get_candlesticks(self, pair, interval, *, date):
+            return []
+
+    task_date = date(2026, 12, 3)
+    task = ("btc_jpy", task_date, "1min")
+    name = backfill_task_job_name(*task)
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        assert await repository.claim_scheduler_job(
+            job_name=name, now_ms=NOW, interval_ms=15 * 60 * 1000
+        )
+        await repository.complete_scheduler_job(
+            job_name=name, now_ms=NOW + 1, success=True, state="completed"
+        )
+
+        result = await run_resumable_backfill_tasks(
+            repository,
+            EmptyHistoricalClient(),
+            processor,
+            [task],
+            now_ms=NOW + 15 * 60 * 1000 + 2,
+            max_tasks=1,
+        )
+
+        assert result["tasks_skipped_completed"] == 0
+        assert result["tasks_attempted"] == 1
+        assert result["tasks_empty"] == 1
+        status = await repository.get_scheduler_job_status(job_name=name)
+        assert status["last_state"] == "empty"
+        assert await repository.get_backfill_checkpoints(job_names=[name]) == {}
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mutation",
+    ["wrong_interval", "outside_utc_day", "duplicate_timestamp", "invalid_timestamp"],
+)
+async def test_malformed_historical_response_never_creates_checkpoint(mutation):
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    processor = FakeMarketDataProcessor()
+    base_client = TwoCandleBitbankClient()
+
+    class MalformedHistoricalClient:
+        async def get_candlesticks(self, pair, interval, *, date):
+            candles = await base_client.get_candlesticks(pair, interval, date=date)
+            if mutation == "wrong_interval":
+                return [candles[0].model_copy(update={"interval": "5min"})]
+            if mutation == "outside_utc_day":
+                return [candles[0].model_copy(update={"timestamp": candles[0].timestamp + 86_400_000})]
+            if mutation == "duplicate_timestamp":
+                return [candles[0], candles[0].model_copy()]
+            if mutation == "invalid_timestamp":
+                return [candles[0].model_copy(update={"timestamp": "not-a-timestamp"})]
+            raise AssertionError("Unknown malformed-response fixture")
+
+    task_date = date(2026, 12, 3)
+    task = ("btc_jpy", task_date, "1min")
+    name = backfill_task_job_name(*task)
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        result = await run_resumable_backfill_tasks(
+            repository,
+            MalformedHistoricalClient(),
+            processor,
+            [task],
+            now_ms=NOW + 1,
+            max_tasks=1,
+        )
+
+        assert result["tasks_partial"] == 1
+        assert result["tasks_completed"] == 0
+        assert processor.persisted == {}
+        assert await repository.get_backfill_checkpoints(job_names=[name]) == {}
+        status = await repository.get_scheduler_job_status(job_name=name)
+        assert status["last_state"] == "partial"
+    finally:
+        await repository.close()
