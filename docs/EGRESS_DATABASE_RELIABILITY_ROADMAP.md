@@ -820,3 +820,27 @@ A follow-up branch based on the unmerged Stage 3.5 head introduces single-flight
 No endpoint currently exposes a trustworthy complete-resource version/ETag/Last-Modified token. A client-time heuristic or response-generation timestamp would risk returning stale portfolio, scheduler, analytics, or market-mark data. Adding a conditional request that still has to query the same database state would reduce only Render-to-browser response bytes, not establish a Supabase read/egress reduction. Therefore no conditional caching, 304 handling, or client-side stale reuse was added. Existing refresh behavior remains unchanged and fail-safe. Revisit only after a reliable database-backed revision/change-sequence is designed with complete mutation coverage and a way to validate it without repeating the expensive reads. This is an intentional Stage 3.7 no-op, not an omitted implementation.
 
 Stage 3.7 made documentation-only changes. No application code, API behavior, schema, indexes, scheduler, trading logic, or production data changed. Stage 3.6 browser/mobile verification and Stage 3.8 regression-budget work remain outstanding.
+
+
+---
+
+## Stage 3.8/3.9 production observation and deployment verification (2026-12-08 00:19 UTC)
+
+**Stage 3.8 — synthetic payload regression budgets: merged, but the first production observation exposed an important fixture limitation.** PR #212 was squash-merged as `b0dc9def27ed2354e65160070712db58edb96821`. Its deterministic synthetic payload fixtures and byte ceilings passed CI. These fixtures are explicitly synthetic and must not be treated as production payload baselines. A signed-in dashboard session subsequently generated the following Render middleware observations on the Stage 3.8 runtime (UTC 00:19:02–00:19:11):
+
+| Endpoint/request | HTTP | Middleware response body | Duration |
+|---|---:|---:|---:|
+| `/paper/activity?limit=1` | 200 | 36,140 bytes | 7,818.72 ms |
+| `/paper/scheduler` | 200 | 863 bytes | 3,658.81 ms |
+| `/paper/portfolio?limit=20` | 200 | 776 bytes | 4,347.77 ms |
+| `/paper/shadow-trades?limit=100` | 200 | 70,548 bytes | 7,083.91 ms |
+| `/paper/performance` | 200 | 1,263 bytes | 8,914.63 ms |
+| `/paper/activity?limit=20` | 200 | 367,009 bytes | 9,408.33 ms |
+
+These are accepted response-body byte counts observed by the application middleware; they are not compressed wire bytes, browser transfer sizes, nor direct Supabase egress. The sample represents individual endpoint requests, not a complete refresh-cycle aggregate. The first-page activity response alone is much larger than the original synthetic 24 KB activity budget, and shadow-trades also exceeds its original 48 KB synthetic budget. This demonstrates that the synthetic fixtures are not yet representative of production data shape. Do not claim the Stage 3.8 budget is an enforced production ceiling. A follow-up fixture calibration must use sanitized structural shapes and representative size distributions without copying production records or sensitive evidence. The actual response size should be budgeted separately for the page limit, and the large activity fixed/analytics component should be profiled before setting a meaningful threshold.
+
+**Stage 3.9 — merge, deployment, and initial real dashboard observation.** PR #213 adds a Node.js DOM-shim test that executes the actual dashboard visibility-polling source and verifies visible/hidden/disconnected transitions. Exact-head CI (Ruff + full pytest), Tailwind build/responsive utility verification, and secret-history audit all passed. PR #213 was squash-merged as `419ab7f317ad0c99140ad0fe94f66a518dd17d40`. Render auto-deploy `dep-dcbkpc68bjmc73ecg1r0` reached `live` at 2026-12-08 00:19:23 UTC. New instance `srv-dc992o7lk1mc73e6o2og-tgk7k` logged application startup complete, Bitbank stream connected for 43 pairs, repeated health HTTP 200, and startup configuration `trading_mode=paper`, `live_trading_enabled=False`. The previous instance shut down gracefully. The dashboard page and both CSS assets returned HTTP 200. The observed dashboard API requests above returned HTTP 200. This establishes one authenticated-dashboard refresh observation in the logs, but not full real-browser/mobile acceptance: no device viewport, touch interaction, login/logout boundary, hidden-tab timer behavior, or complete repeated refresh cycle was independently inspected in a browser automation session. The automated test covers the polling source in a deterministic DOM shim only.
+
+**Next Stage 3.9 actions:** (1) calibrate synthetic byte fixtures using representative sanitized response structure and explicit per-resource page sizes; (2) observe at least one complete refresh cycle and a subsequent 30-second refresh in telemetry, counting all five refresh resources and summing response bytes; (3) obtain user confirmation of mobile layout and login/logout behavior, because no authenticated real-browser control is available in this run; (4) separately inspect query-count and database-read telemetry before making any Supabase egress claim. Stage 4.1 must not start until Stage 3.9 acceptance criteria are met or explicitly documented as blocked with the remaining user-side verification identified.
+
+No schema changes, production data writes/backfills, Supabase development branch, or live-trading enablement occurred during these stages.
