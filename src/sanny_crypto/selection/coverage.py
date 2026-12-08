@@ -52,10 +52,16 @@ def _recent_common_overlap_edge_is_stale(
     common_end = min(end for _, end in available_ranges)
     end_age_seconds = (now_ms - common_end) / 1000
     start_skew_seconds = (max(starts) - min(starts)) / 1000
+    # A stale trailing edge is the sole cause only when the newest start still
+    # leaves enough history if the common end were fresh at now_ms. Otherwise the
+    # short overlap also contains a genuine start-of-history deficit.
+    available_history_if_fresh = now_ms - max(starts)
     return (
         MIN_COMMON_OVERLAP_END_AGE_SECONDS < end_age_seconds
         <= MAX_COMMON_OVERLAP_END_AGE_SECONDS
         and start_skew_seconds <= MAX_COMMON_OVERLAP_START_SKEW_SECONDS
+        and available_history_if_fresh
+        >= MINIMUM_COMMON_COVERAGE_MINUTES * 60_000
     )
 
 
