@@ -866,3 +866,18 @@ These are application middleware response-body sizes, not compressed browser tra
 
 
 **Stage 3.9 user-side acceptance update (2026-12-08 09:44 UTC):** The user explicitly confirmed both (a) logout followed by login with the existing password succeeds and (b) the dashboard's iPhone layout and controls are visible and usable. Record the authentication boundary and mobile layout/touch usability checks as user-confirmed. No password reset, credential rotation, recovery-token use, or authentication configuration change was performed. The PR #221 application update was separately merged as `2c42ccc4cba3f89aa8799eb2b619af8023cb31ea` and Render deployment `dep-dcbtci8u01pc738ebbp0` reached `live` at 2026-12-08 10:06:16 UTC; the new instance logged application startup complete and repeated `GET /api/v1/health` HTTP 200. This completes the user-side Stage 3.9 acceptance items, subject to merging this documentation reconciliation. Do not claim measured Supabase egress reduction: middleware response bytes are not direct database egress measurements. Live trading remains disabled.
+
+
+---
+
+## Stage 4.2 — incremental backfill and checkpoint correctness (started; isolated design audit)
+
+**2026-12-08:** Stage 3.9 acceptance reconciliation PR #222 was squash-merged to `main` as `ecb60aa9d9523143e3bdbaf18ff346c021937ac4`. Render deployment `dep-dcbu1b15efls739v5ic0` reached live at 10:50:41 UTC; the new instance logged application startup complete, Bitbank public stream connected for 43 pairs, and repeated `GET /api/v1/health` HTTP 200. Startup reported `trading_mode=paper` and `live_trading_enabled=False`.
+
+Stage 4.1's source/storage audit and 43-pair checkpoint-universe readiness census are recorded in PR [#223](https://github.com/sannypro/sanny-crypto-ai-trader/pull/223), which remains open and unmerged. The Stage 4.2 branch is based on the post-#222 main commit; it does not silently merge or close PR #223.
+
+The first Stage 4.2 source audit identified a checkpoint correctness gap in `run_resumable_backfill_tasks()`: completed tasks are skipped when persisted daily candle count is positive (or unavailable). Positive count alone does not prove the expected timestamp set is complete. Exact persisted timestamp verification currently occurs after a fresh exchange fetch, not as part of the completed-checkpoint skip decision. Do not replace this with guessed full-day candle counts; listing dates, exchange maintenance, and unavailable historical ranges must be respected.
+
+The isolated design note is [Stage 4.2 checkpoint correctness design](STAGE_4_2_INCREMENTAL_BACKFILL_CHECKPOINT_DESIGN.md). It defines the regression matrix and a proposed compact expected-timestamp fingerprint (count plus deterministic digest) so a completed task can be skipped only when persisted closed-candle timestamps match the exact validated source set. Legacy checkpoints without fingerprints must remain unverified until safely reconciled; an empty/unavailable exchange response is not proof of an empty expected set.
+
+**Current status:** design/audit started; implementation, isolated regression tests, and Stage 4.2 acceptance are pending. No production Supabase writes, backfills, migrations, schema/index changes, deletes, archive exports, Supabase development branch, or R2 provisioning occurred. No changes to scheduler pacing, paper ledger, strategy/risk behavior, or live-trading configuration occurred. Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
