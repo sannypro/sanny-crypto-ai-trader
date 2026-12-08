@@ -629,9 +629,11 @@ class SQLAlchemyMarketEventRepository:
                       -- drops it without backfilling the slot from an older closed candle.
                       AND CASE
                           WHEN payload->>'is_closed' = 'false' THEN false
+                          -- A true flag is not sufficient if the candle interval
+                          -- has not ended relative to this readiness snapshot.
+                          WHEN event_timestamp_ms > p.now_ms - c.interval_ms THEN false
                           WHEN payload->>'is_closed' = 'true' THEN true
-                          WHEN source = 'rest_historical'
-                              THEN event_timestamp_ms + c.interval_ms <= p.now_ms
+                          WHEN source = 'rest_historical' THEN true
                           ELSE false
                       END
                     ORDER BY event_timestamp_ms DESC, received_at_ms DESC, event_id DESC
@@ -687,9 +689,9 @@ class SQLAlchemyMarketEventRepository:
                     COALESCE(
                         CASE
                             WHEN is_closed = 'false' THEN false
+                            WHEN event_timestamp_ms > now_ms - interval_ms THEN false
                             WHEN is_closed = 'true' THEN true
-                            WHEN source = 'rest_historical'
-                                THEN event_timestamp_ms + interval_ms <= now_ms
+                            WHEN source = 'rest_historical' THEN true
                             ELSE false
                         END,
                         false
