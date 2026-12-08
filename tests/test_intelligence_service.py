@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 
 from sanny_crypto.analysis.models import AnalysisCandle
+from sanny_crypto.intelligence.engine import MarketIntelligenceEngine
 from sanny_crypto.intelligence.service import MarketIntelligenceService
 from sanny_crypto.market_data.models import NormalizedMarketEvent
 
@@ -123,6 +124,38 @@ async def test_intelligence_service_breaks_received_at_ties_by_event_id():
     older = _event(60, revision=1).model_copy(update={"event_id": "a"})
     newer = _event(60, revision=2).model_copy(update={"event_id": "z", "received_at_ms": older.received_at_ms})
     events = [_event(index) for index in range(1, 60)] + [older, newer]
-    service = MarketIntelligenceService(UncollapsedEventRepository(events))
+    engine = MarketIntelligenceEngine()
+    captured = {}
+    original_analyze = engine.analyze
+
+    def capture_candles(candles):
+        captured["candles"] = list(candles)
+        return original_analyze(captured["candles"])
+
+    engine.analyze = capture_candles
+    service = MarketIntelligenceService(UncollapsedEventRepository(events), engine=engine)
     result = await service.analyze("btc_jpy", "1min", limit=50)
     assert result.candle_count == 50
+    assert captured["candles"][-1].close == Decimal("160.2")
+
+
+class LegacyOnlyRepository:
+    def __init__(self, events):
+        self.events = events
+
+    async def list_events(self, *, limit=100, pair=None, event_type=None):
+        selected = list(self.events)
+        if pair:
+            selected = [item for item in selected if item.pair == pair]
+        if event_type:
+            selected = [item for item in selected if item.event_type == event_type]
+        return sorted(selected, key=lambda item: item.received_at_ms, reverse=True)[:limit]
+
+
+@pytest.mark.asyncio
+async def test_intelligence_legacy_fallback_is_best_effort_when_other_intervals_fill_limit():
+    target_history = [_event(index) for index in range(1, 61)]
+    newer_other_interval = [_event(index, interval="5min") for index in range(1000, 2000)]
+    service = MarketIntelligenceService(LegacyOnlyRepository(target_history + newer_other_interval))
+    with pytest.raises(LookupError, match="No stored"):
+        await service.analyze("btc_jpy", "1min", limit=50)
