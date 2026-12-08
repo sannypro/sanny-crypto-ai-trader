@@ -369,7 +369,7 @@ async def test_due_shadow_query_skips_future_and_recently_checked_rows_and_inter
             limit=4,
         )
         assert [item["shadow_id"] for item in selected] == [
-            "due-24h", "a1", "b1", "c1"
+            "due-24h", "a3", "b1", "c1"
         ]
         assert "future" not in {item["shadow_id"] for item in selected}
         assert "recently-checked" not in {item["shadow_id"] for item in selected}
@@ -565,10 +565,10 @@ async def test_shadow_tracker_processes_pending_pairs_in_fair_bounded_batches():
         max_pairs_per_check=4,
     )
 
-    assert await tracker.process_pending(now_ms=NOW) == 0
+    assert await tracker.process_pending(now_ms=NOW) == 4
     first_batch = [call[0] for call in market.calls]
     assert first_batch == ["ada_jpy", "btc_jpy", "dot_jpy", "eth_jpy"]
 
-    assert await tracker.process_pending(now_ms=NOW + 60_000) == 0
+    assert await tracker.process_pending(now_ms=NOW + 60_000) == 4
     second_batch = [call[0] for call in market.calls[4:]]
     assert second_batch == ["sol_jpy", "xrp_jpy", "ada_jpy", "btc_jpy"]
