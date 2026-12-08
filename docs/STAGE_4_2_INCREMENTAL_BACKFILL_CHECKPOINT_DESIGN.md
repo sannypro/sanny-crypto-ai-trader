@@ -61,6 +61,18 @@ The checkpoint write occurs only after the source response passes pair/timeframe
 9. **Malformed source response:** wrong pair, timeframe, UTC-day boundary, duplicate timestamps, invalid timestamps, or quality rejection cannot produce a verified checkpoint.
 10. **Retry fairness and pacing:** never-attempted work remains ahead of retries; retry cooldown, bounded tasks per cycle, and configured request spacing remain unchanged.\n\nThe first implementation slice now has explicit regression tests for an empty exchange response on a legacy completed task (it remains unverified, gets an `empty` state, and receives no checkpoint) and malformed responses with wrong timeframe, UTC-day overflow, duplicate timestamps, or invalid timestamps (none are ingested or checkpointed). A crash-after-claim/before-fetch simulation also confirms the task stays deferred before the five-minute stale timeout, then is reclaimed and completed after the timeout with a verified checkpoint. Existing regression coverage confirms never-attempted tasks are not starved by retries and the Bitbank public client retains its shared request-start pacing and reserved priority capacity. These tests exercise fail-closed behavior; they do not establish Bitbank's historical retention or maintenance schedule.
 
+
+### Exchange availability and maintenance evidence boundary
+
+The official [Bitbank Public API documentation](https://github.com/bitbankinc/bitbank-api-docs/blob/master/public-api.md) documents the candlestick endpoint's date format and response shape, but does not specify a historical-retention window, per-pair listing-start calendar, or a public candlestick maintenance-status contract. Its general API section describes 4XX responses and the generic `success: 0 / data.code: 10000` error payload; that code alone is not enough to classify a historical day as permanently unavailable versus a transient or endpoint-level failure. Therefore:
+- Never synthesize a successful empty timestamp set from HTTP 404, code 10000, maintenance, timeout, or an empty response.
+- Keep historical fetch failures retryable/visible as errors or empty outcomes; do not write a completion fingerprint.
+- Do not infer a pair's historical listing boundary from its current catalogue membership.
+- Before adding a terminal `not_available` state or suppressing retries, obtain a trustworthy pair-specific listing-start/retention source and explicit acceptance rules.
+- Continue to preserve the existing shared REST request-start pacing, low-priority concurrency cap, retry backoff, and priority capacity for freshness-critical candles.
+
+This is a conservative source-evidence limitation, not a claim that Bitbank has no retention or listing metadata elsewhere.
+
 ## Acceptance gates
 
 - Tests use deterministic synthetic candles and disposable SQLite/PostgreSQL only.
@@ -114,3 +126,8 @@ Head commit: `3d70309b1b2adac88686da4d5876a31ee504aa03`.
 - Stage 3.2 PostgreSQL Risk Snapshot, Performance Summary, and Activity Analytics: passed.
 
 The added crash-recovery test simulates process loss immediately after a persistent scheduler claim and before the exchange fetch or candle ingest. It confirms that the task is not reclaimed prematurely and is recovered only after the configured stale timeout. No exchange requests or data writes occur in the premature-retry branch.
+
+
+## Source-boundary audit (2026-12-09)
+
+The official Public API documentation was reviewed for the date-keyed candlestick endpoint and error envelope. It documents valid date-key formats and response fields but does not establish the per-pair historical availability facts needed to mark a date permanently unavailable. Stage 4.2 therefore keeps ambiguous historical 404/code-10000 and empty-response cases unverified and retryable/visible; it does not promote them to successful checkpoints. No API behavior, request pacing, or production data was changed by this documentation audit.
