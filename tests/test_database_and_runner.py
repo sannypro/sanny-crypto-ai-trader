@@ -353,7 +353,6 @@ async def test_postgres_checkpoint_metadata_rls_grants_and_restart():
     if not database_url:
         pytest.skip("TEST_POSTGRES_URL is not configured for disposable PostgreSQL integration")
 
-    table_name = "paper_backfill_checkpoints"
     engine = create_database_engine(database_url)
     try:
         async with engine.begin() as connection:
