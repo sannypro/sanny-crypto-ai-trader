@@ -883,3 +883,32 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 ### Stage 4.1 exit decision
 
 **Audit complete; no production changes.** The ingestion, persistence, checkpoint, primary candle-reader, dependent consumer, and retention-policy surfaces have been mapped sufficiently to start Stage 4.2 as an isolated correctness-test phase. Stage 4.2 must first cover restart continuity, exact timestamp/checkpoint idempotency, reader parity (especially analysis/intelligence versus backtest), revision selection, closed-candle eligibility, and retry fairness. Use disposable SQLite/PostgreSQL or deterministic synthetic fixtures only. No production Supabase backfill writes, schema changes, or archive provisioning are authorized by this audit. Stage 4.3 remains gated on measured retention needs and an approved cost comparison.
+
+
+## Stage 4.2 — isolated candle-reader and checkpoint correctness (2026-12-08; in progress)
+
+**Verified commit:** `e8ceda22f2e6fe2b9854f77cad3af51d0973f0bd` on `test/stage-4-2-candle-reader-parity`; PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
+
+### Implemented and verified in isolated tests
+
+- Technical-analysis and market-intelligence now prefer the bounded `list_candle_events(pair, interval, limit=1000)` repository path; a generic `list_events` fallback remains for legacy/lightweight integrations.
+- Both consumers reject explicitly open candles. A legacy row with no `is_closed` value is admitted only when its source is `rest_historical`, the timeframe is supported, and the candle interval has elapsed.
+- Regression fixtures verify that a later open aggregate revision cannot displace the latest eligible closed candle.
+- A processor-restart test verifies durable trade-event duplicate suppression after restart, while explicitly demonstrating that the new process starts with an empty in-memory open-candle aggregator. This test does **not** prove open-bucket restoration or uninterrupted trade-derived candle continuity.
+- Backfill crash-recovery test simulates persistence succeeding before the worker is interrupted ahead of checkpoint completion; a retry recognizes exact persisted timestamps and completes the task.
+- Partial-coverage retry test simulates only part of a requested timestamp set being persisted; the checkpoint remains `partial` and completes only after the missing timestamp is persisted.
+- Existing backfill tests continue to cover completed-task rechecks, exact timestamp coverage, bounded task budgets, retry windows, and fairness for never-attempted tasks.
+
+### CI evidence
+
+For exact head commit `e8ceda22f2e6fe2b9854f77cad3af51d0973f0bd`, GitHub Actions completed successfully: **513 passed, 4 skipped**; Ruff reported **All checks passed**. Two workflow runs for the same commit both completed successfully. These are CI fixture/test results, not production-database observations.
+
+### Remaining Stage 4.2 exit work
+
+- Complete an explicit acceptance matrix for closed 1m/5m/15m history: required coverage counts, timestamp continuity/gap thresholds, freshness, OHLC validity, and latest-revision selection across the canonical reader and readiness consumers.
+- Verify canonical-reader pagination and limit behavior with revision-heavy histories, including the compatibility fallback's boundedness limitations.
+- Keep process-local open-bucket loss after restart visible as a separate continuity limitation; do not claim it is repaired by duplicate suppression.
+- Review the production SQL path and its tests for PostgreSQL-specific behavior independently of SQLite fixture results.
+- Do not perform production Supabase backfill writes, schema/index changes, archive provisioning, or Render deployment as part of this isolated phase.
+
+**Exit status: in progress.** The current PR closes important reader-parity and checkpoint-idempotency gaps, but does not yet establish full 1m/5m/15m production acceptance or restart continuity. Stage 4.3 remains gated on measured retention needs and an approved cost comparison.
