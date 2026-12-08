@@ -1018,7 +1018,6 @@ async def test_deployed_budget_12_services_rolling_129_task_universe_without_ret
 
         cycle_results = []
         retry_cycle = None
-        previous_call_count = 0
         for cycle in range(1, 12):
             result = await run_resumable_backfill_tasks(
                 repository,
@@ -1029,8 +1028,6 @@ async def test_deployed_budget_12_services_rolling_129_task_universe_without_ret
                 max_tasks=12,
             )
             cycle_results.append(result)
-            cycle_calls = client.calls[previous_call_count:]
-            previous_call_count = len(client.calls)
             if client.calls.count((
                 first_task[0], first_task[2], first_task[1].strftime("%Y%m%d")
             )) > 1:
