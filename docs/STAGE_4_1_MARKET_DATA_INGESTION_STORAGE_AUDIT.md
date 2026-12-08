@@ -75,24 +75,29 @@ The audit confirms a single append-oriented Supabase event store with determinis
 **No egress reduction is claimed.** The production observations above describe database storage and scheduler metadata only; they do not measure Supabase cached or uncached egress.
 
 
-## Bounded production candle-readiness sample (2026-12-08 10:28 UTC)
+## Bounded production candle-readiness sample — all checkpoint pairs (2026-12-08 10:28 UTC)
 
-A read-only SQL sample reproduced the application's current `get_candle_readiness_summary` selection rules for 28 pairs recovered from persisted backfill task keys. The sample used the same required counts as `SelectionDataReadiness`: 9,600 1m, 1,920 5m, and 640 15m closed candles per pair, with the same two-times lookback window, newest revision per timestamp, payload/model validation, and large-gap threshold (>3 timeframe intervals). It was run in seven four-pair batches to bound database work; it is not a full-universe census.
+A read-only SQL sample reproduced the application's `get_candle_readiness_summary` selection rules for all 43 distinct pairs represented in persisted `candle-bf-*` checkpoint keys. The 43 names are the historical checkpoint universe, not a guarantee that all 43 pairs remain currently listed or trade-enabled. The sample used the configured requirements from `SelectionDataReadiness`: 9,600 1m, 1,920 5m, and 640 15m closed candles per pair, the two-times lookback window, newest revision per timestamp, payload/model validation, and the large-gap threshold (>3 timeframe intervals). It was run in bounded batches of three or four pairs.
 
-| Pair group | Pairs | 1m count | 5m count | 15m count | Invalid OHLC | Large gaps | Count-gate result |
-|---|---:|---:|---:|---:|---:|---:|---|
-| ada, ape, arb, astr | 4 | 9,600 each | 1,920 each | 640 each | 0 | 0 | 4 pass |
-| atom, avax, axs, bat | 4 | 9,600 each | 1,920 each | 640 each | 0 | 0 | 4 pass |
-| bcc, bnb, boba, btc | 4 | 9,600 each | 1,920 each | 640 each | 0 | 0 | 4 pass |
-| chz, cyber, dai, doge | 4 | 9,599 each | 1,920 each | 640 each | 0 | 0 | 4 short by 1 |
-| dot, flr, gala, grt | 4 | 9,599 each | 1,920 each | 640 each | 0 | 0 | 4 short by 1 |
-| imx, klay, link, lpt | 4 | 9,598 each | 1,920 each | 640 each | 0 | 0 | 4 short by 2 |
-| ltc, mana, mask, mona | 4 | 9,598 each | 1,920 each | 640 each | 0 | 0 | 4 short by 2 |
+| 1m count per pair | Number of pairs | 5m/15m counts |
+|---:|---:|---|
+| 9,600 | 12 | All 1,920 / 640 |
+| 9,599 | 8 | All 1,920 / 640 |
+| 9,598 | 12 | All 1,920 / 640 |
+| 9,597 | 11 | All 1,920 / 640 |
 
-Across 28 sampled pairs (84 pair/timeframe combinations), 12 pairs met all three configured count thresholds. Sixteen pairs were below the 1m minimum (eight by one candle and eight by two); every sampled pair met the 5m and 15m count thresholds. All sampled combinations had zero invalid OHLC values, zero non-monotonic timestamps, and zero *large* gaps under the application's >3-interval gap rule.
+All 129 pair/timeframe combinations had zero invalid OHLC values, zero non-monotonic timestamps, and zero *large* gaps under the application's >3-interval gap rule. Twelve pairs passed all three count thresholds; 31 failed the 1m minimum by one to three candles. For the 12 count-passing pairs, common timeframe overlap exceeded the configured 9,585-minute minimum.
 
-The latest sampled 1m close timestamps were at the query-time boundary for most pairs, supporting freshness for this snapshot only. The full `SelectionDataReadiness.evaluate_summary` logic also checks common timeframe overlap and latest interval close timestamps; results should not be generalized beyond this bounded sample or timestamp.
+### Latest-candle timestamp exceptions
 
-**Important interpretation:** `gap_count = 0` is not proof that every adjacent expected bar exists. The production readiness SQL intentionally counts only gaps larger than three intervals; the minimum-count gate separately catches the 1m shortfalls above. Stage 4.2 should distinguish isolated missing bars from true large gaps and should not assume every exchange pair has identical listing/maintenance history.
+The query-time reference was 2026-12-08 10:28:15 UTC.
+
+- 41 pairs had their latest 1m candle timestamp at 10:27 UTC, so its close time was 10:28 UTC (15 seconds old at query time).
+- `btc_jpy` had a latest 1m timestamp of 10:28 UTC, whose calculated close time was 10:29 UTC — 45 seconds in the future.
+- `eth_jpy` had a latest 1m timestamp of 10:29 UTC, whose calculated close time was 10:30 UTC — 105 seconds in the future.
+
+The production `SelectionDataReadiness.evaluate_summary` logic treats future close timestamps as blockers. Therefore, of the 12 pairs that passed the count and common-overlap gates, `btc_jpy` was not ready at this snapshot due to its future 1m close timestamp; 11 were eligible on the sampled summary fields. `eth_jpy` was both below the 1m count threshold and had a future 1m close timestamp. The remaining 30 below-count pairs had no future-close exception in the observed latest timestamps.
+
+**Important interpretation:** `gap_count = 0` is not proof that every adjacent expected bar exists. The production readiness SQL intentionally counts only gaps larger than three intervals; the minimum-count gate separately catches the 31 one-minute count shortfalls. Stage 4.2 should distinguish isolated missing bars from true large gaps, and should investigate why the BTC/ETH payloads produced future latest-close timestamps before changing any freshness rules. Do not backfill old days to address a future/latest-candle blocker; the code explicitly treats that as a recent-candle refresh concern.
 
 No source data was read out as a bulk export, modified, or backfilled. The query returned aggregate counts/timestamps only. It does not measure egress.
