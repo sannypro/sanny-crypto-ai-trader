@@ -180,4 +180,7 @@ A dedicated GitHub Actions workflow now starts a fresh PostgreSQL 16 service and
 - the owner retains its implicit owner access;
 - a second independent initialization transaction preserves the previously inserted row.
 
-The rehearsal passed on PR head `0953745018429b12ee243eaf849101b1c45bb3db`. The probe table is dropped and the disposable PostgreSQL service is destroyed at job completion. This is an isolated CI rehearsal only, not a Supabase staging or production migration.
+The rehearsal now uses the actual `paper_backfill_checkpoints` SQLAlchemy table and the full paper metadata, rather than a synthetic probe table. It passed on PR code head `2f14b77c299ac0dd34c7bd0742d7e266a18d2fe4`. The checkpoint table is dropped and the disposable PostgreSQL service is destroyed at job completion. This is an isolated CI rehearsal only, not a Supabase staging or production migration.
+
+
+Latest exact code/test validation: `2f14b77c299ac0dd34c7bd0742d7e266a18d2fe4` — CI **525 passed, 6 skipped**; the actual-table PostgreSQL 16 checkpoint schema rehearsal passed; secret audit, Tailwind build, and all three Stage 3.2 PostgreSQL workflows passed.
