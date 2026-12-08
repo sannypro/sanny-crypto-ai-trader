@@ -1992,7 +1992,7 @@ async function refreshBitbankAccount(){
     button.textContent="↻ Refresh account";
   }
 }
-async function refreshDashboard(showNotice=false){
+function refreshDashboard(showNotice=false){
   if(!connected)return Promise.resolve();
   if(refreshPromise)return refreshPromise;
   const sessionGeneration=dashboardSessionGeneration;
@@ -2061,4 +2061,329 @@ async function refreshDashboard(showNotice=false){
   })();
   refreshPromise=task;
   return task;
-}>
+}
+
+async function connect(){
+  const creatingPassword=passwordSetupRequired;
+  const password=$("dashboardPassword").value;
+  const setupToken=$("dashboardSetupToken").value.trim();
+  if(!password){setText("authState","Enter your dashboard password.");return}
+  if(passwordSetupRequired&&password.length<12){setText("authState","Use a password with at least 12 characters.");return}
+  if(passwordSetupRequired&&setupToken.length<32){setText("authState","Enter the 32+ character setup token from your deployment environment.");return}
+  $("connectBtn").disabled=true;$("connectBtn").textContent="Connecting…";
+  try{
+    await request(passwordSetupRequired?"auth/setup":"auth/login",{
+      method:"POST",
+      headers:passwordSetupRequired?{"X-Dashboard-Setup-Token":setupToken}:{},
+      body:JSON.stringify({password})
+    });
+    $("dashboardPassword").value="";
+    if(passwordSetupRequired){passwordSetupRequired=false;$("dashboardSetupToken").value="";}
+    dashboardSessionGeneration+=1;
+    connected=true;setAuthUI(true);setConnection("Authenticated","good");
+    showToast(creatingPassword?"Password created":"Welcome back","Your secure paper-trading dashboard is connected.","success");
+    await refreshDashboard();
+    startDashboardPolling();
+  }catch(error){
+    connected=false;setText("authState",error.status===401?"Incorrect password":error.message);
+    showToast("Login failed",error.message,"error");
+    setConnection("Login required","bad");
+    $("activityList").innerHTML='<div class="error">'+safe(error.message)+'</div>';
+  }finally{
+    $("connectBtn").disabled=false;$("connectBtn").textContent=passwordSetupRequired?"🔐 Set password":"🔐 Login";
+  }
+}
+async function recoverDashboardPassword(){
+  const token=$("dashboardRecoveryToken").value.trim();
+  const password=$("dashboardNewPassword").value;
+  if(token.length<32){setText("authState","Recovery token must be at least 32 characters.");return}
+  if(password.length<12){setText("authState","New password must be at least 12 characters.");return}
+  $("recoverBtn").disabled=true;$("recoverBtn").textContent="Resetting…";
+  try{
+    await request("auth/recover",{
+      method:"POST",
+      headers:{"X-Dashboard-Recovery-Token":token},
+      body:JSON.stringify({password})
+    });
+    $("dashboardRecoveryToken").value="";
+    $("dashboardNewPassword").value="";
+    recoveryMode=false;passwordSetupRequired=false;
+    dashboardSessionGeneration+=1;
+    connected=true;setAuthUI(true);setConnection("Authenticated","good");
+    showToast("Password reset","Your dashboard password has been changed securely.","success");
+    await refreshDashboard();
+    startDashboardPolling();
+  }catch(error){
+    setText("authState",error.status===429?"Temporarily locked. Wait before trying again.":error.message);
+    showToast("Password reset failed",error.message,"error");
+  }finally{
+    $("recoverBtn").disabled=false;$("recoverBtn").textContent="Reset password";
+  }
+}
+async function logout(){
+  dashboardSessionGeneration+=1;
+  connected=false;
+  refreshPromise=null;
+  refreshing=false;
+  if(timer)clearInterval(timer);
+  timer=null;
+  try{await request("auth/logout",{method:"POST"})}catch(error){console.warn("Dashboard logout request failed",error)}
+  clearDecisionDetailSession();
+  if(timer)clearInterval(timer);
+  timer=null;
+  setAuthUI(false);
+  setConnection("Logged out","neutral");
+  showToast("Logged out","Your dashboard session has ended.","warning");
+  $("activityList").innerHTML='<div class="empty">Log in with your dashboard password to view the private decision log.</div>';
+}
+function applyTailwindResponsiveLayout(){
+  const add=(selector,...classes)=>document.querySelectorAll(selector).forEach(node=>node.classList.add(...classes));
+  add(".shell","!w-full","!max-w-[1600px]","!px-3","sm:!px-5","lg:!px-8");
+  add(".header","!grid","!grid-cols-1","!gap-3","sm:!grid-cols-[minmax(0,1fr)_auto]","sm:!items-center");
+  add(".header-right","!flex","!flex-wrap","!gap-2");
+  add(".intro","!flex","!flex-col","!items-start","!gap-3","sm:!flex-row","sm:!items-end","sm:!justify-between");
+  add(".auth","!grid","!grid-cols-1","sm:!grid-cols-2","lg:!grid-cols-[repeat(auto-fit,minmax(190px,1fr))]");
+  add(".dashboard-layout","!grid","!grid-cols-1","!gap-3","lg:!grid-cols-[246px_minmax(0,1fr)]","lg:!gap-5");
+  add(".dashboard-sidebar","!w-full","lg:!sticky","lg:!top-4","lg:!h-[calc(100vh-2rem)]");
+  add(".dashboard-main-column","!min-w-0");
+  add(".hero-grid","!grid","!grid-cols-1","lg:!grid-cols-[1.35fr_1fr]");
+  add(".metric-grid","!grid","!grid-cols-2","lg:!grid-cols-4");
+  add(".two-col","!grid","!grid-cols-1","lg:!grid-cols-2");
+  add(".cycle-stat-grid","!grid","!grid-cols-2","sm:!grid-cols-4");
+  add(".readiness-summary","!grid","!grid-cols-2","sm:!grid-cols-3");
+  add(".section-head,.panel-head","!flex","!flex-wrap","!items-start","sm:!items-center","!gap-3");
+  add(".decision-tools","!grid","!grid-cols-1","sm:!grid-cols-2");
+  add(".table-wrap","!w-full","!max-w-full","!overflow-x-auto","!overscroll-x-contain");
+  add(".table-wrap table","!min-w-[600px]","sm:!min-w-full");
+  add(".dashboard-workspace-nav","!fixed","!inset-x-2","!bottom-[calc(env(safe-area-inset-bottom)+0.5rem)]","!z-[950]","!grid","!grid-cols-5","!gap-1","!rounded-2xl","!p-2","!bg-slate-950/95","!backdrop-blur-xl","!shadow-2xl","lg:!static","lg:!inset-auto","lg:!z-auto","lg:!flex","lg:!grid-cols-none","lg:!bg-transparent","lg:!shadow-none","lg:!backdrop-blur-none");
+  add(".workspace-tab","!flex","!min-h-14","!min-w-0","!flex-col","!items-center","!justify-center","!gap-1","!px-1","!py-2","!text-center");
+  add(".workspace-tab-label","!whitespace-normal","!text-[10px]","!leading-tight","!text-center");
+  add("input,select,textarea","!max-w-full","focus:!outline-none");
+}
+function setupDashboardCategories(){
+  const root=$("dashboardMain");
+  const tabs=$("dashboardCategoryTabs");
+  const viewsRoot=$("dashboardCategoryViews");
+  const header=document.querySelector(".header");
+  const headerRight=header?.querySelector(".header-right");
+  if(!root||!tabs||!viewsRoot||!header||root.dataset.categoriesReady==="true")return;
+
+  const definitions=[
+    {id:"overview",title:"Command Center",mobileTitle:"Home",subtitle:"Your bot's operating state, latest decision, market-data readiness and paper-account snapshot.",icon:"◫"},
+    {id:"trading",title:"Trading & Portfolio",mobileTitle:"Trading",subtitle:"Paper ledger, positions, fills, performance and exchange balances in one workspace.",icon:"⇄"},
+    {id:"intelligence",title:"AI Intelligence",mobileTitle:"AI",subtitle:"Inspect the bot's decision trail, position management and independent validation.",icon:"◈"},
+    {id:"research",title:"Research Lab",mobileTitle:"Research",subtitle:"Track hypothetical outcomes for coins the bot chose not to trade.",icon:"⌁"},
+    {id:"system",title:"System Control",mobileTitle:"System",subtitle:"AI providers, operating configuration and dashboard guidance.",icon:"⚙"}
+  ];
+  const views={};
+  for(const item of definitions){
+    const view=document.createElement("section");
+    view.className="dashboard-view workspace-view";
+    view.id="dashboard-page-"+item.id;
+    view.dataset.pageView=item.id;
+    view.setAttribute("role","region");
+    view.setAttribute("aria-label",item.title);
+    view.hidden=item.id!=="overview";
+    const intro=document.createElement("div");
+    intro.className="category-intro";
+    const copy=document.createElement("div");
+    const kicker=document.createElement("div");
+    kicker.className="category-kicker";
+    kicker.textContent="SANNY AI TRADER / "+item.title.toUpperCase();
+    const heading=document.createElement("h2");
+    heading.textContent=item.title;
+    const description=document.createElement("p");
+    description.textContent=item.subtitle;
+    copy.append(kicker,heading,description);
+    intro.appendChild(copy);
+    view.appendChild(intro);
+    viewsRoot.appendChild(view);
+    views[item.id]=view;
+  }
+
+  const workspaceNav=document.createElement("nav");
+  workspaceNav.className="dashboard-workspace-nav";
+  workspaceNav.id="dashboardWorkspaceNavigation";
+  workspaceNav.setAttribute("aria-label","Main workspaces");
+  workspaceNav.setAttribute("role","tablist");
+  for(const item of definitions){
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="workspace-tab"+(item.id==="overview"?" active":"");
+    button.dataset.page=item.id;
+    button.setAttribute("role","tab");
+    button.setAttribute("aria-selected",item.id==="overview"?"true":"false");
+    button.innerHTML='<span class="workspace-tab-icon" aria-hidden="true">'+item.icon+'</span><span class="workspace-tab-label workspace-tab-label-full">'+item.title+'</span><span class="workspace-tab-label workspace-tab-label-mobile">'+item.mobileTitle+'</span>';
+    workspaceNav.appendChild(button);
+  }
+  if(headerRight)header.insertBefore(workspaceNav,headerRight);
+  else header.appendChild(workspaceNav);
+
+  const providerCard=root.querySelector(".ai-flow");
+  if(providerCard)providerCard.remove();
+  const pageByTarget={
+    "bot-overview":"overview",
+    "cycleInsight":"overview",
+    "dataReadiness":"overview",
+    "account":"overview",
+    "bitbankAccount":"trading",
+    "activity":"trading",
+    "strategy":"trading",
+    "portfolio":"trading",
+    "orders":"trading",
+    "schedulerPanel":"trading",
+    "bot-logs":"intelligence",
+    "decisions":"intelligence",
+    "research":"research",
+    "guide":"system"
+  };
+  const originalNodes=[...root.children].filter(node=>node!==tabs&&node!==viewsRoot);
+  tabs.hidden=true;
+  tabs.setAttribute("aria-hidden","true");
+  root.appendChild(viewsRoot);
+
+  let current="overview";
+  const targetPage=(node)=>{
+    if(pageByTarget[node.id])return pageByTarget[node.id];
+    for(const [target,page] of Object.entries(pageByTarget)){
+      if(node.querySelector('[id="'+target+'"]'))return page;
+    }
+    return null;
+  };
+  for(const node of originalNodes){
+    const nextPage=targetPage(node);
+    if(nextPage)current=nextPage;
+    if(node.id==="bot-overview")node.classList.add("workspace-primary-status");
+    views[current].appendChild(node);
+  }
+  if(providerCard)views.system.appendChild(providerCard);
+
+  const routeFor=(page)=>"#/dashboard/"+page;
+  const pageFromLocation=()=>{
+    const match=window.location.hash.match(/^#\/(?:dashboard\/)?([a-z-]+)$/i);
+    const page=match?.[1]||"overview";
+    return views[page]?page:"overview";
+  };
+  const setActiveTab=(page)=>{
+    for(const button of workspaceNav.querySelectorAll(".workspace-tab")){
+      const active=button.dataset.page===page;
+      button.classList.toggle("active",active);
+      button.setAttribute("aria-selected",active?"true":"false");
+      if(active)button.setAttribute("aria-current","page");
+      else button.removeAttribute("aria-current");
+    }
+  };
+  const activate=(page,updateHistory=true)=>{
+    if(!views[page])page="overview";
+    for(const [id,view] of Object.entries(views)){
+      view.hidden=id!==page;
+      if(id===page){
+        view.classList.remove("view-enter");
+        void view.offsetWidth;
+        view.classList.add("view-enter");
+        window.setTimeout(()=>view.classList.remove("view-enter"),650);
+      }
+    }
+    current=page;
+    root.dataset.activePage=page;
+    root.dataset.activeCategory=page;
+    setActiveTab(page);
+    if(updateHistory&&window.location.hash!==routeFor(page)){
+      window.history.pushState({dashboardPage:page},"",routeFor(page));
+    }
+    window.scrollTo({top:0,behavior:"auto"});
+  };
+
+  workspaceNav.addEventListener("click",event=>{
+    const button=event.target.closest(".workspace-tab");
+    if(button)activate(button.dataset.page,true);
+  });
+  window.addEventListener("popstate",()=>activate(pageFromLocation(),false));
+  window.addEventListener("hashchange",()=>activate(pageFromLocation(),false));
+  const initialPage=pageFromLocation();
+  if(!window.location.hash)window.history.replaceState({dashboardPage:initialPage},"",routeFor(initialPage));
+  activate(initialPage,false);
+  root.dataset.categoriesReady="true";
+}
+async function restoreSession(){
+  try{
+    const authStatus=await request("auth/status");
+    passwordSetupRequired=!!authStatus.setup_required;
+    setAuthUI(false);
+    await request("activity?limit=1");
+    dashboardSessionGeneration+=1;
+    connected=true;setAuthUI(true);setConnection("Authenticated","good");
+    await refreshDashboard();
+    startDashboardPolling();
+  }catch(error){
+    connected=false;setAuthUI(false);
+    setConnection(error.status===401?"Login required":"Dashboard unavailable",error.status===401?"neutral":"warn");
+  }
+}
+$("connectBtn").addEventListener("click",connect);
+$("logoutBtn").addEventListener("click",logout);
+$("recoveryToggleBtn").addEventListener("click",()=>{recoveryMode=true;setAuthUI(false);$("dashboardRecoveryToken").focus()});
+$("recoverBtn").addEventListener("click",recoverDashboardPassword);
+$("dashboardRecoveryToken").addEventListener("keydown",e=>{if(e.key==="Enter")$("dashboardNewPassword").focus()});
+$("dashboardNewPassword").addEventListener("keydown",e=>{if(e.key==="Enter")recoverDashboardPassword()});
+$("refreshBtn").addEventListener("click",()=>refreshDashboard(true));
+$("refreshReadinessBtn").addEventListener("click",refreshDataReadiness);
+$("refreshBitbankAccountBtn").addEventListener("click",refreshBitbankAccount);
+$("runNowBtn").addEventListener("click",runAutoEntryNow);
+$("decisionSearch").addEventListener("input",renderDecisionExplorer);
+$("loadOlderDecisionsBtn").addEventListener("click",loadOlderDecisions);
+$("decisionFilter").addEventListener("change",renderDecisionExplorer);
+$("decisionSort").addEventListener("change",renderDecisionExplorer);
+$("activityList").addEventListener("toggle",event=>{
+  const card=event.target;
+  if(card instanceof HTMLDetailsElement&&card.matches("details.decision")&&card.open){
+    loadDecisionDetailOnExpand(card);
+  }
+},true);
+async function loadDecisionDetailOnExpand(card){
+  const auditId=String(card.dataset.auditId||"");
+  if(!connected||!auditId||decisionDetailCache.has(auditId)||decisionDetailRequests.has(auditId))return;
+  const generation=decisionPageGeneration;
+  const pair=String(card.dataset.pair||"");
+  const status=card.querySelector("[data-detail-status]");
+  if(status){status.hidden=false;status.textContent="Loading complete private evidence…";}
+  const task=(async()=>{
+    try{
+      const payload=await request("activity/"+encodeURIComponent(auditId));
+      if(!connected||generation!==decisionPageGeneration)return;
+      const detail=obj(payload.decision);
+      const row=decisionAuditRows.find(item=>String(item.audit_id||"")===auditId);
+      if(!row)return;
+      for(const key of ["gemini_assessments_json","python_validations_json","rejection_reasons_json","execution_summary_json"]){
+        if(Object.prototype.hasOwnProperty.call(detail,key))row[key]=detail[key];
+      }
+      decisionDetailCache.set(auditId,true);
+      decisionRecords=buildDecisionRecords(decisionAuditRows);
+      renderDecisionExplorer();
+      const replacement=[...document.querySelectorAll("#activityList details.decision")]
+        .find(item=>item.dataset.auditId===auditId&&(!pair||item.dataset.pair===pair));
+      if(replacement)replacement.open=true;
+    }catch(error){
+      if(status){status.hidden=false;status.textContent="Full evidence could not load. Expand again to retry.";}
+      if(connected&&generation===decisionPageGeneration){
+        showToast("Decision details unavailable",error.message||"Could not load the complete audit evidence.","error");
+      }
+    }finally{
+      if(decisionDetailRequests.get(auditId)===task){
+        decisionDetailRequests.delete(auditId);
+      }
+    }
+  })();
+  decisionDetailRequests.set(auditId,task);
+  await task;
+}
+
+$("expandDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=true));
+$("collapseDecisionsBtn").addEventListener("click",()=>document.querySelectorAll("#activityList details.decision").forEach(el=>el.open=false));
+$("dashboardPassword").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});
+setupDashboardCategories();
+applyTailwindResponsiveLayout();
+restoreSession();
+</script>
+</body>
+</html>
