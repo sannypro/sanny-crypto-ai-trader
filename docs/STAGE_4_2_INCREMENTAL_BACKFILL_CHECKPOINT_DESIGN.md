@@ -1,0 +1,68 @@
+# Stage 4.2 — Incremental backfill and checkpoint correctness
+
+**Started:** 2026-12-08 UTC  
+**Base:** `main` at `ecb60aa9d9523143e3bdbaf18ff346c021937ac4` (Stage 3.9 reconciliation merge)  
+**Status:** isolated design/audit in progress; implementation and acceptance tests are not yet complete.
+
+## Scope and safety
+
+This stage evaluates resumable historical candle backfill and persisted checkpoint correctness. Work is limited to repository inspection, deterministic fixtures, disposable SQLite/PostgreSQL tests, and documentation until a separately reviewed implementation is ready.
+
+- No production Supabase writes, backfills, migrations, schema/index changes, deletes, or archive exports.
+- No Supabase development branch and no R2/object-storage provisioning.
+- No changes to exchange request pacing, scheduler cadence, strategy, paper ledger, risk controls, or order execution during the audit.
+- Keep `TRADING_MODE=paper` and `LIVE_TRADING_ENABLED=false`.
+
+## Current source behavior
+
+The current task key is deterministic per normalized pair, UTC date, and timeframe: `candle-bf-<pair>-<YYYYMMDD>-<interval>`. The worker claims each task with retry/stale timeouts, validates the returned pair/timeframe/UTC-day and duplicate timestamps, ingests the response, and checks that the returned timestamps are persisted before marking a newly fetched task complete.
+
+The completed-task preflight in `run_resumable_backfill_tasks()` currently checks persisted daily candle count. If a completed task has `persisted_count > 0` (or the count is unavailable), it is skipped. A positive count does not prove that the expected timestamp set is complete: a day with one missing candle and many remaining candles can be skipped indefinitely. The exact timestamp reader is used after a fresh fetch, but not to validate an existing completed checkpoint before the skip decision.
+
+Existing tests cover:
+- completed tasks with zero persisted rows being retried;
+- newly fetched task responses being checked against exact persisted timestamps;
+- task retry intervals, never-attempted-task priority, bounded task budgets, and aggregate coverage-query timeout fallback.
+
+The inspected tests do not establish correct handling of a completed task with partial but nonzero persisted coverage. The current count-only preflight is therefore a correctness gap, not a verified completion guarantee.
+
+## Design decision required before implementation
+
+Do not replace the count threshold with a guessed nominal daily candle count. Exchange listing start/end, maintenance, and unavailable historical dates can make a full nominal count incorrect.
+
+A robust checkpoint should retain a compact expected-set fingerprint created from the validated exchange response, for example:
+- expected candle count;
+- SHA-256 digest of the sorted, unique UTC candle timestamps;
+- fingerprint format/version and the pair/date/timeframe task identity.
+
+The persisted store should be checked against that expected fingerprint using closed candles only. A matching count and timestamp digest can justify skipping the task without another exchange fetch. A mismatch must trigger a bounded revalidation path: fetch the available source timestamp set, compare exact timestamps, ingest only missing candles, then verify the complete expected set before marking completion. Never delete or rewrite existing source rows.
+
+Legacy completed checkpoints without an expected-set fingerprint are unverified. They must not be silently upgraded to verified merely because their persisted row count is positive. Their one-time recovery behavior must account for Bitbank historical availability: an empty or unavailable response is not proof that the expected set was empty. Preserve existing rows and record a deferred/unverifiable state for explicit follow-up rather than falsely claiming full coverage.
+
+The metadata persistence mechanism (additive checkpoint table/columns versus another safe representation) remains to be selected after inspecting the existing migration and RLS conventions. No production schema change is authorized by this audit.
+
+## Required isolated regression matrix
+
+1. **Verified complete checkpoint:** stored count and timestamp digest match the persisted closed-candle set; skip without exchange fetch or ingestion.
+2. **Partial nonzero coverage:** one or more expected timestamps are absent although the count is positive; do not skip; fetch and ingest only missing timestamps.
+3. **Wrong-set / same-count coverage:** persisted count matches but one timestamp differs; digest mismatch must prevent a false skip.
+4. **Empty legacy checkpoint:** legacy completed task has zero rows; retry/recover without marking it complete.
+5. **Legacy partial checkpoint:** legacy completed task has nonzero rows but no fingerprint; do not infer completeness from count alone.
+6. **Crash after ingest, before checkpoint completion:** rerun is idempotent, detects the already-persisted expected set, and safely completes without duplicate source rows.
+7. **Crash before ingest / after claim:** stale-running recovery remains bounded and retryable.
+8. **Exchange maintenance / listing boundary / empty source response:** do not synthesize expected candles or treat an empty response as proof of complete coverage.
+9. **Malformed source response:** wrong pair, timeframe, UTC-day boundary, duplicate timestamps, invalid timestamps, or quality rejection cannot produce a verified checkpoint.
+10. **Retry fairness and pacing:** never-attempted work remains ahead of retries; retry cooldown, bounded tasks per cycle, and configured request spacing remain unchanged.
+
+## Acceptance gates
+
+- Tests use deterministic synthetic candles and disposable SQLite/PostgreSQL only.
+- Fingerprint comparison is deterministic across process restarts and independent of input ordering.
+- Timestamp identity uses normalized integer UTC milliseconds and unique sorted values.
+- All three required timeframes remain governed by the existing selector readiness evaluator (9,600 1m / 1,920 5m / 640 15m, continuity, overlap, and freshness).
+- Existing retry/fairness/budget tests continue to pass.
+- No source-row deletion, archive cutover, production backfill, or live-trading change is part of Stage 4.2.
+
+## Current conclusion
+
+Stage 4.2 has started with a source-level checkpoint gap identified. No implementation change or production mutation has been made. The next implementation slice is the isolated checkpoint-fingerprint model and the regression tests above; production adoption remains a separate approval gate.
