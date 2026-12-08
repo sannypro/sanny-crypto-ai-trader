@@ -80,6 +80,122 @@ class FakeMarketDataProcessor:
         }
 
 
+class TwoCandleBitbankClient:
+    async def get_candlesticks(self, pair, interval, *, date):
+        start = int(
+            datetime.strptime(date, "%Y%m%d")
+            .replace(hour=12, tzinfo=timezone.utc)
+            .timestamp() * 1000
+        )
+        return [
+            Candle(
+                pair=pair, interval=interval,
+                open=Decimal("100"), high=Decimal("101"),
+                low=Decimal("99"), close=Decimal("100.5"),
+                volume=Decimal("10"), timestamp=start + offset,
+            )
+            for offset in (0, 60_000)
+        ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("persisted_offsets", [(0,), (0, 120_000)])
+async def test_completed_checkpoint_detects_partial_or_same_count_wrong_timestamp_set(
+    persisted_offsets,
+):
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    processor = FakeMarketDataProcessor()
+    client = TwoCandleBitbankClient()
+    task_date = date(2026, 12, 3)
+    task = ("btc_jpy", task_date, "1min")
+    name = backfill_task_job_name(*task)
+    start = int(
+        datetime.combine(task_date, datetime.min.time(), tzinfo=timezone.utc)
+        .replace(hour=12).timestamp() * 1000
+    )
+    expected = {start, start + 60_000}
+    processor.persisted[(task[0], task[2])] = {
+        start + offset for offset in persisted_offsets
+    }
+    fingerprint = backfill_timestamp_fingerprint(expected)
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        assert await repository.claim_scheduler_job(
+            job_name=name, now_ms=NOW, interval_ms=15 * 60 * 1000
+        )
+        await repository.complete_scheduler_job(
+            job_name=name, now_ms=NOW + 1, success=True, state="completed"
+        )
+        await repository.save_backfill_checkpoint(
+            job_name=name,
+            fingerprint_version=fingerprint["fingerprint_version"],
+            expected_count=fingerprint["expected_count"],
+            timestamp_digest=fingerprint["timestamp_digest"],
+            updated_at_ms=NOW + 1,
+        )
+
+        result = await run_resumable_backfill_tasks(
+            repository, client, processor, [task],
+            now_ms=NOW + 15 * 60 * 1000 + 2, max_tasks=1,
+        )
+
+        assert result["tasks_skipped_completed"] == 0
+        assert result["tasks_attempted"] == 1
+        assert result["tasks_completed"] == 1
+        assert processor.persisted[(task[0], task[2])] == expected
+        updated = (await repository.get_backfill_checkpoints(job_names=[name]))[name]
+        assert updated["expected_count"] == 2
+        assert updated["timestamp_digest"] == fingerprint["timestamp_digest"]
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_completed_checkpoint_with_positive_rows_is_reconciled_not_skipped():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    processor = FakeMarketDataProcessor()
+    client = TwoCandleBitbankClient()
+    task_date = date(2026, 12, 3)
+    task = ("eth_jpy", task_date, "5min")
+    name = backfill_task_job_name(*task)
+    start = int(
+        datetime.combine(task_date, datetime.min.time(), tzinfo=timezone.utc)
+        .replace(hour=12).timestamp() * 1000
+    )
+    processor.persisted[(task[0], task[2])] = {start}
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        assert await repository.claim_scheduler_job(
+            job_name=name, now_ms=NOW, interval_ms=15 * 60 * 1000
+        )
+        await repository.complete_scheduler_job(
+            job_name=name, now_ms=NOW + 1, success=True, state="completed"
+        )
+
+        result = await run_resumable_backfill_tasks(
+            repository, client, processor, [task],
+            now_ms=NOW + 15 * 60 * 1000 + 2, max_tasks=1,
+        )
+
+        assert result["tasks_skipped_completed"] == 0
+        assert result["tasks_attempted"] == 1
+        assert result["tasks_completed"] == 1
+        checkpoint = (await repository.get_backfill_checkpoints(job_names=[name]))[name]
+        assert checkpoint["expected_count"] == 2
+    finally:
+        await repository.close()
+
+
 async def seed_verified_checkpoint(repository, processor, task, *, now_ms=NOW):
     pair, task_date, interval = task
     timestamp = int(
