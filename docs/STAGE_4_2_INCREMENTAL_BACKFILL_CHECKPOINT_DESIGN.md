@@ -2,7 +2,7 @@
 
 **Started:** 2026-12-08 UTC  
 **Base:** `main` at `ecb60aa9d9523143e3bdbaf18ff346c021937ac4` (Stage 3.9 reconciliation merge)  
-**Status:** isolated design/audit in progress; implementation and acceptance tests are not yet complete.
+**Status:** isolated implementation and regression tests pass; production adoption and full Stage 4.2 acceptance remain pending.
 
 ## Scope and safety
 
@@ -26,7 +26,7 @@ Existing tests cover:
 
 The inspected tests do not establish correct handling of a completed task with partial but nonzero persisted coverage. The current count-only preflight is therefore a correctness gap, not a verified completion guarantee.
 
-## Design decision required before implementation
+## Design decision and implemented approach
 
 Do not replace the count threshold with a guessed nominal daily candle count. Exchange listing start/end, maintenance, and unavailable historical dates can make a full nominal count incorrect.
 
@@ -48,7 +48,7 @@ The worker reads expected timestamp membership in bounded batches of at most thr
 
 The checkpoint write occurs only after the source response passes pair/timeframe/UTC-day/duplicate validation, ingestion runs, and exact persisted timestamp read-back confirms every expected timestamp. If the process fails after ingestion but before the checkpoint write, the task remains retryable; the next fetch is idempotent and can establish the fingerprint. A legacy task with no fingerprint is never skipped based on a positive row count.
 
-## Required isolated regression matrix
+## Regression matrix and remaining acceptance cases
 
 1. **Verified complete checkpoint:** stored count and timestamp digest match the persisted closed-candle set; skip without exchange fetch or ingestion.
 2. **Partial nonzero coverage:** one or more expected timestamps are absent although the count is positive; do not skip; fetch and ingest only missing timestamps.
@@ -72,7 +72,7 @@ The checkpoint write occurs only after the source response passes pair/timeframe
 
 ## Current conclusion
 
-Stage 4.2 has started with a source-level checkpoint gap identified. No implementation change or production mutation has been made. The next implementation slice is the isolated checkpoint-fingerprint model and the regression tests above; production adoption remains a separate approval gate.
+The isolated checkpoint-fingerprint implementation and regression tests are complete for this first slice. Exact-head CI/security/build and PostgreSQL snapshot workflows passed. The production adoption gate remains open because merging/deploying creates the additive checkpoint table at startup; no production schema change, backfill, or data mutation has occurred. Remaining Stage 4.2 acceptance work includes exchange availability/maintenance boundaries, malformed-response and crash-before-ingest coverage, retry pacing/fairness regression confirmation, and safe legacy checkpoint handling when historical source data is unavailable.
 
 
 ## Exact-head validation (2026-12-08 11:23 UTC)
@@ -87,4 +87,4 @@ Head commit: `5dbae2fac5353f65c236c4f7182eab5cec9cbf8a`.
 - Stage 3.2 PostgreSQL Performance Summary: passed.
 - Stage 3.2 PostgreSQL Activity Analytics: passed.
 
-The SQLite repository test exercises the actual bounded batched timestamp-membership SQL, including historical-source acceptance, closed stream-candle acceptance, open stream-candle exclusion, and pair/timeframe isolation. These checks validate the isolated implementation; they do not authorize deployment of the additive production table.
+The SQLite repository test exercises the actual bounded batched timestamp-membership SQL, including historical-source acceptance, closed stream-candle acceptance, open stream-candle exclusion, and pair/timeframe isolation. These checks validate the isolated implementation; they do not authorize deployment of the additive production table. The exact-head run is the current code validation; subsequent documentation-only commits may trigger a new CI run but do not change the tested implementation.
