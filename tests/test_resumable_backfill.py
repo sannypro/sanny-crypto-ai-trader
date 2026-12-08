@@ -10,6 +10,7 @@ from sanny_crypto.paper.runner import (
     build_backfill_tasks,
     parse_backfill_task_job_name,
     run_resumable_backfill_tasks,
+    backfill_timestamp_fingerprint,
 )
 from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
 
@@ -46,8 +47,16 @@ class FlakyBitbankClient:
 
 
 class FakeMarketDataProcessor:
+    def __init__(self):
+        self.repository = self
+        self.persisted = {}
+
     async def ingest_candles(self, candles, *, source):
         assert source == "rest_historical"
+        for candle in candles:
+            self.persisted.setdefault(
+                (candle.pair, candle.interval), set()
+            ).add(int(candle.timestamp))
         return SimpleNamespace(
             accepted=len(candles),
             duplicates=0,
@@ -55,6 +64,37 @@ class FakeMarketDataProcessor:
             out_of_order=0,
             future_timestamp=0,
         )
+
+    async def get_persisted_candle_timestamps(
+        self, *, pair, interval, timestamps_ms
+    ):
+        stored = self.persisted.get((pair, interval), set())
+        return set(timestamps_ms).intersection(stored)
+
+    async def list_persisted_candle_timestamps_for_range(
+        self, *, pair, interval, start_timestamp_ms, end_timestamp_ms
+    ):
+        return {
+            value for value in self.persisted.get((pair, interval), set())
+            if start_timestamp_ms <= value < end_timestamp_ms
+        }
+
+
+async def seed_verified_checkpoint(repository, processor, task, *, now_ms=NOW):
+    pair, task_date, interval = task
+    timestamp = int(
+        datetime.combine(task_date, datetime.min.time(), tzinfo=timezone.utc)
+        .replace(hour=12).timestamp() * 1000
+    )
+    processor.persisted.setdefault((pair, interval), set()).add(timestamp)
+    fingerprint = backfill_timestamp_fingerprint({timestamp})
+    await repository.save_backfill_checkpoint(
+        job_name=backfill_task_job_name(*task),
+        fingerprint_version=fingerprint["fingerprint_version"],
+        expected_count=fingerprint["expected_count"],
+        timestamp_digest=fingerprint["timestamp_digest"],
+        updated_at_ms=now_ms,
+    )
 
 
 def test_backfill_plan_prioritizes_pairs_and_interleaves_timeframes():
@@ -110,6 +150,9 @@ async def test_resumable_backfill_skips_completed_and_retries_failed_task():
             now_ms=NOW + 1,
             success=True,
             state="completed",
+        )
+        await seed_verified_checkpoint(
+            repository, processor, completed_task, now_ms=NOW + 1
         )
 
         client.fail_once_for.add((retry_task[0], retry_task[2], retry_task[1].strftime("%Y%m%d")))
@@ -366,30 +409,27 @@ def test_parse_backfill_task_job_name_recovers_old_pair_and_date():
 
 
 @pytest.mark.asyncio
-async def test_backfill_coverage_counts_are_chunked_and_only_checked_for_completed_tasks():
+async def test_completed_backfill_tasks_are_skipped_only_when_timestamp_fingerprint_matches():
     repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
     client = FlakyBitbankClient()
+    processor = FakeMarketDataProcessor()
     today = date(2026, 12, 4)
     pairs = [
         "ada_jpy", "avax_jpy", "btc_jpy", "doge_jpy",
         "eth_jpy", "link_jpy", "xrp_jpy",
     ]
     tasks = [(pair, today - timedelta(days=1), "1min") for pair in pairs]
-    coverage_calls = []
+    range_calls = []
 
-    class CoverageRepository:
-        async def count_candle_events_by_utc_day(
-            self, *, pairs, start_timestamp_ms, end_timestamp_ms
-        ):
-            coverage_calls.append((list(pairs), start_timestamp_ms, end_timestamp_ms))
-            day_bucket = (today - timedelta(days=1) - date(1970, 1, 1)).days
-            return {(pair, "1min", day_bucket): 1 for pair in pairs}
-
+    class TrackingRepository:
         async def get_persisted_candle_timestamps(self, **kwargs):
-            raise AssertionError("exact timestamp check is unnecessary for completed tasks")
+            return await processor.get_persisted_candle_timestamps(**kwargs)
 
-    processor = FakeMarketDataProcessor()
-    processor.repository = CoverageRepository()
+        async def list_persisted_candle_timestamps_for_range(self, **kwargs):
+            range_calls.append(kwargs)
+            return await processor.list_persisted_candle_timestamps_for_range(**kwargs)
+
+    processor.repository = TrackingRepository()
 
     try:
         await repository.initialize(
@@ -405,16 +445,13 @@ async def test_backfill_coverage_counts_are_chunked_and_only_checked_for_complet
             await repository.complete_scheduler_job(
                 job_name=name, now_ms=NOW + 1, success=True, state="completed"
             )
+            await seed_verified_checkpoint(repository, processor, task)
 
         result = await run_resumable_backfill_tasks(
             repository, client, processor, tasks, now_ms=NOW + 2, max_tasks=3
         )
 
-        assert [call[0] for call in coverage_calls] == [
-            ["ada_jpy", "avax_jpy", "btc_jpy"],
-            ["doge_jpy", "eth_jpy", "link_jpy"],
-            ["xrp_jpy"],
-        ]
+        assert len(range_calls) == len(tasks)
         assert result["tasks_skipped_completed"] == 7
         assert result["tasks_attempted"] == 0
         assert client.calls == []
