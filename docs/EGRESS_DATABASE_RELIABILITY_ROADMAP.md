@@ -887,7 +887,7 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 
 ## Stage 4.2 — isolated candle-reader and checkpoint correctness (2026-12-08; in progress)
 
-**Latest code commit:** `fb23536d9d170044db625fd04d42fea80726b0ce` on `test/stage-4-2-candle-reader-parity`; the preceding verified head `8fc83c46f0d9e06d18d3a94a89431b5972b1555f` passed both CI runs with **521 passed, 4 skipped** and Ruff **All checks passed**. The new PostgreSQL 16 integration job and full CI for this head are pending. PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
+**Latest verified code commit:** `fb23536d9d170044db625fd04d42fea80726b0ce` on `test/stage-4-2-candle-reader-parity`; GitHub Actions run [#1389](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48006340714) passed the full suite (**521 passed, 5 skipped**, Ruff **All checks passed**) and the PostgreSQL 16 integration job (**1 passed, 23 deselected**). PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged. PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
 
 ### Implemented and verified in isolated tests
 
