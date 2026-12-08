@@ -41,7 +41,7 @@ jobs:
       - run: python -m pip install -e '.[dev]'
       - name: Create Supabase-like API roles in disposable PostgreSQL
         run: |
-          psql "$TEST_POSTGRES_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          psql "postgresql://postgres@localhost:5432/sanny_stage42_test" -v ON_ERROR_STOP=1 <<'SQL'
           DO $$
           BEGIN
             IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
