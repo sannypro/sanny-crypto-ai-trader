@@ -403,3 +403,71 @@ async def test_postgres_checkpoint_metadata_rls_grants_and_restart():
                 "DROP TABLE IF EXISTS public.paper_backfill_checkpoints"
             ))
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_postgres_checkpoint_json_storage_growth_projection(capsys):
+    import hashlib
+    import os
+
+    from sqlalchemy import text
+
+    from sanny_crypto.database import initialize_metadata
+    from sanny_crypto.paper.storage import metadata as paper_metadata
+    from sanny_crypto.paper.storage import paper_backfill_checkpoints
+
+    database_url = os.getenv("TEST_POSTGRES_URL")
+    if not database_url:
+        pytest.skip("TEST_POSTGRES_URL is not configured for disposable PostgreSQL integration")
+
+    pairs = [f"pair{index:03d}_jpy" for index in range(43)]
+    intervals = (("1min", 60_000, 1_440), ("5min", 300_000, 288), ("15min", 900_000, 96))
+    base_ms = 1_800_000_000_000
+    rows = []
+    total_timestamps = 0
+    for pair in pairs:
+        for interval, step_ms, count in intervals:
+            timestamps = [base_ms + index * step_ms for index in range(count)]
+            digest = hashlib.sha256(
+                ",".join(str(value) for value in timestamps).encode("ascii")
+            ).hexdigest()
+            rows.append({
+                "job_name": f"bench-{pair}-{interval}",
+                "fingerprint_version": 1,
+                "expected_count": count,
+                "timestamp_digest": digest,
+                "expected_timestamps_ms": timestamps,
+                "updated_at_ms": base_ms,
+            })
+            total_timestamps += count
+
+    engine = create_database_engine(database_url)
+    try:
+        async with engine.begin() as connection:
+            await initialize_metadata(connection, paper_metadata)
+            await connection.execute(paper_backfill_checkpoints.insert(), rows)
+            measured = (await connection.execute(text(
+                "SELECT COUNT(*) AS rows, "
+                "SUM(json_array_length(expected_timestamps_ms)) AS timestamps, "
+                "SUM(pg_column_size(expected_timestamps_ms)) AS json_bytes "
+                "FROM public.paper_backfill_checkpoints "
+                "WHERE job_name LIKE 'bench-pair%'"
+            ))).mappings().one()
+            assert measured["rows"] == 43 * 3
+            assert measured["timestamps"] == total_timestamps == 78_432
+            daily_bytes = int(measured["json_bytes"])
+            annual_bytes = daily_bytes * 365
+            print(
+                "CHECKPOINT_STORAGE_BENCHMARK "
+                f"rows_per_day={measured['rows']} "
+                f"timestamps_per_day={total_timestamps} "
+                f"json_bytes_per_day={daily_bytes} "
+                f"projected_json_mib_per_year={annual_bytes / (1024 ** 2):.2f}"
+            )
+            await connection.execute(
+                paper_backfill_checkpoints.delete().where(
+                    paper_backfill_checkpoints.c.job_name.like("bench-pair%")
+                )
+            )
+    finally:
+        await engine.dispose()
