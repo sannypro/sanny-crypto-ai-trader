@@ -168,3 +168,16 @@ Head commit: `ce61b75330e6b44c6eb72c5a467127242552f295`.
 - Stage 3.2 PostgreSQL Risk Snapshot, Performance Summary, and Activity Analytics: passed.
 
 Added regression tests cover repeat initialization preserving a saved checkpoint and PostgreSQL metadata inclusion of the checkpoint table in the backend-only RLS/grant audit path.
+
+
+## Disposable PostgreSQL 16 schema rehearsal (2026-12-09)
+
+A dedicated GitHub Actions workflow now starts a fresh PostgreSQL 16 service and creates disposable `anon` and `authenticated` roles. The integration test runs the actual `initialize_metadata()` implementation against a probe table and verifies:
+- table creation succeeds;
+- PostgreSQL reports row-level security enabled;
+- `anon` and `authenticated` cannot SELECT from the backend-only table;
+- the PUBLIC ACL contains no SELECT grant;
+- the owner retains its implicit owner access;
+- a second independent initialization transaction preserves the previously inserted row.
+
+The rehearsal passed on PR head `0953745018429b12ee243eaf849101b1c45bb3db`. The probe table is dropped and the disposable PostgreSQL service is destroyed at job completion. This is an isolated CI rehearsal only, not a Supabase staging or production migration.
