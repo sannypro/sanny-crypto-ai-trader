@@ -441,7 +441,7 @@ async def test_transaction_queue_overflow_drops_oldest_and_exposes_loss_metrics(
 
 
 @pytest.mark.asyncio
-async def test_transaction_batch_drains_fifo_without_crossing_ticker_boundary():
+async def test_transaction_batch_preserves_fifo_and_serves_ticker_after_burst():
     fake = FakeSocketIO()
     stream = BitbankPublicStream(socket_client=fake, queue_maxsize=8)
 
@@ -460,12 +460,16 @@ async def test_transaction_batch_drains_fifo_without_crossing_ticker_boundary():
         "room_name": "ticker_btc_jpy",
         "message": {"data": {"timestamp": 1_700_000_000_003}},
     })
-    await fake.handlers["message"](transaction_event(3))
-    await fake.handlers["message"](transaction_event(4))
+    for transaction_id in range(3, 8):
+        await fake.handlers["message"](transaction_event(transaction_id))
 
     first_batch = await stream.get_event_batch()
-    assert [item.data["transactions"][0]["transaction_id"] for item in first_batch] == [1, 2]
+    assert [
+        item.data["transactions"][0]["transaction_id"] for item in first_batch
+    ] == [1, 2, 3, 4]
     ticker = await stream.get_event()
     assert ticker.channel == "ticker"
     second_batch = await stream.get_event_batch()
-    assert [item.data["transactions"][0]["transaction_id"] for item in second_batch] == [3, 4]
+    assert [
+        item.data["transactions"][0]["transaction_id"] for item in second_batch
+    ] == [5, 6, 7]
