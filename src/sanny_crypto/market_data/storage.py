@@ -954,6 +954,62 @@ class SQLAlchemyMarketEventRepository:
             end_timestamp_ms=end_timestamp_ms,
         )
 
+    async def get_persisted_candle_timestamp_sets(
+        self,
+        *,
+        checkpoints: list[dict],
+    ) -> dict[tuple[str, str], set[int]]:
+        """Read expected timestamp membership for at most three pairs in one bounded query."""
+        if not checkpoints:
+            return {}
+        requested_by_pair_interval = {}
+        for item in checkpoints:
+            pair = str(item.get("pair", "")).strip().lower()
+            interval = str(item.get("interval", ""))
+            if not pair or interval not in {"1min", "5min", "15min"}:
+                raise ValueError("Backfill checkpoint pair or interval is invalid.")
+            timestamps = {int(value) for value in item.get("expected_timestamps_ms", [])}
+            if not timestamps:
+                raise ValueError("Backfill checkpoint timestamps cannot be empty.")
+            requested_by_pair_interval.setdefault((pair, interval), set()).update(timestamps)
+        pairs = sorted({pair for pair, _ in requested_by_pair_interval})
+        intervals = sorted({interval for _, interval in requested_by_pair_interval})
+        requested_timestamps = sorted({
+            value for values in requested_by_pair_interval.values() for value in values
+        })
+        if len(pairs) > 3 or len(requested_timestamps) > 50_000:
+            raise ValueError("Backfill checkpoint verification batch exceeds its bounded query limit.")
+        statement = select(
+            market_events.c.pair,
+            market_events.c.event_timestamp_ms,
+            market_events.c.source,
+            market_events.c.payload,
+        ).where(
+            market_events.c.pair.in_(pairs),
+            market_events.c.event_type == "candle",
+            market_events.c.payload["interval"].as_string().in_(intervals),
+            market_events.c.event_timestamp_ms.in_(requested_timestamps),
+            or_(
+                market_events.c.source == "rest_historical",
+                market_events.c.payload["is_closed"].as_boolean().is_(True),
+            ),
+        )
+        method = "get_persisted_candle_timestamp_sets"
+        read_started = time.perf_counter()
+        try:
+            async with self._timed_read_connection(method) as connection:
+                rows = await self._execute_read_rows(method, connection, statement)
+        except Exception as exc:
+            self._record_read_timing(method, read_started, error=exc)
+            raise
+        persisted = {key: set() for key in requested_by_pair_interval}
+        for row in rows:
+            key = (str(row["pair"]).lower(), str(row["payload"].get("interval", "")))
+            if key in persisted:
+                persisted[key].add(int(row["event_timestamp_ms"]))
+        self._record_read_timing(method, read_started, rows=len(rows))
+        return persisted
+
     async def get_persisted_candle_timestamps(
         self,
         *,
