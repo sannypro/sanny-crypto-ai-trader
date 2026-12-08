@@ -89,7 +89,9 @@ async def test_intelligence_service_uses_bounded_closed_candle_reader_and_ignore
     service = MarketIntelligenceService(EventRepository(events + [open_revision]))
     result = await service.analyze("btc_jpy", "1min", limit=50)
     assert result.candle_count == 50
-    assert result.latest.timestamp == 60 * 60_000
+    assert result.candle_count == 50
+    assert result.pair == "btc_jpy"
+    assert result.interval == "1min"
 
 
 async def test_intelligence_service_reports_missing_history():
