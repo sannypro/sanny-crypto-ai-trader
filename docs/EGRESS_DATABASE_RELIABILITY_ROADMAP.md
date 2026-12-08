@@ -887,7 +887,7 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 
 ## Stage 4.2 — isolated candle-reader and checkpoint correctness (2026-12-08; in progress)
 
-**Latest verified code commit:** `8fc83c46f0d9e06d18d3a94a89431b5972b1555f` on `test/stage-4-2-candle-reader-parity`; GitHub Actions runs [#1380](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48005744429) and [#1381](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48005749866) both completed successfully: **521 passed, 4 skipped**, Ruff **All checks passed**. PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
+**Latest code commit:** `fb23536d9d170044db625fd04d42fea80726b0ce` on `test/stage-4-2-candle-reader-parity`; the preceding verified head `8fc83c46f0d9e06d18d3a94a89431b5972b1555f` passed both CI runs with **521 passed, 4 skipped** and Ruff **All checks passed**. The new PostgreSQL 16 integration job and full CI for this head are pending. PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
 
 ### Implemented and verified in isolated tests
 
@@ -910,10 +910,11 @@ For exact code head `8fc83c46f0d9e06d18f2b14e0f15d8772b1555f`, GitHub Actions ru
 
 ### Remaining Stage 4.2 exit work
 
-- Complete the remaining PostgreSQL-specific validation: current test compiles/inspects the PostgreSQL `DISTINCT ON` statement (filter bounds, revision ordering, limit, no per-row rejoin), but does not connect to a live PostgreSQL service.
+- Verify the newly added disposable PostgreSQL 16 CI integration job. It tests the actual PostgreSQL `DISTINCT ON` execution and timestamp keyset pagination; this is not a live Supabase connection or production query-plan benchmark.
 - Canonical reader SQLite pagination and revision-heavy limit boundaries are covered by isolated tests. The compatibility fallback's current no-pagination/1,000-event limitation is documented; keep it best-effort until a deliberate deprecation or separately approved interface change. Do not silently increase the limit or scan without bounds.
 - Keep process-local open-bucket loss after restart visible as a separate continuity limitation; do not claim it is repaired by duplicate suppression.
-- Review the production SQL path and its tests for PostgreSQL-specific behavior independently of SQLite fixture results; no live PostgreSQL integration has been run.
+- A dedicated GitHub Actions PostgreSQL 16 service job and live integration test have now been added. The test writes isolated fixture candles to the disposable CI database, then exercises the actual PostgreSQL `DISTINCT ON` reader and keyset pagination with multiple revisions and open snapshots. CI is pending; do not mark PostgreSQL integration verified until the job passes.
+- This disposable CI database is not the user's Supabase project and does not verify deployed indexes or production query plans.
 - Index review: the checked-in interval-query migration creates a partial index for candle events with pair/timeframe/timestamp/revision keys; a separate standalone SQL file proposes a narrower closed-candle partial index with descending timestamp ordering. The repository SQL comment describes the narrower index as supporting the query, but this audit has not verified which index definitions are actually present on the deployed database or inspected a live `EXPLAIN (ANALYZE, BUFFERS)` plan. Do not infer deployed index presence or query-plan performance from repository files alone.
 - Do not perform production Supabase backfill writes, schema/index changes, archive provisioning, or Render deployment as part of this isolated phase.
 
