@@ -9,8 +9,8 @@ from sanny_crypto.paper.runner import (
     backfill_task_job_name,
     build_backfill_tasks,
     parse_backfill_task_job_name,
-    run_resumable_backfill_tasks,
     backfill_timestamp_fingerprint,
+    run_resumable_backfill_tasks,
 )
 from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
 
@@ -136,6 +136,7 @@ async def test_completed_checkpoint_detects_partial_or_same_count_wrong_timestam
             fingerprint_version=fingerprint["fingerprint_version"],
             expected_count=fingerprint["expected_count"],
             timestamp_digest=fingerprint["timestamp_digest"],
+            expected_timestamps_ms=fingerprint["expected_timestamps_ms"],
             updated_at_ms=NOW + 1,
         )
 
@@ -209,6 +210,7 @@ async def seed_verified_checkpoint(repository, processor, task, *, now_ms=NOW):
         fingerprint_version=fingerprint["fingerprint_version"],
         expected_count=fingerprint["expected_count"],
         timestamp_digest=fingerprint["timestamp_digest"],
+        expected_timestamps_ms=fingerprint["expected_timestamps_ms"],
         updated_at_ms=now_ms,
     )
 
