@@ -887,13 +887,14 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 
 ## Stage 4.2 — isolated candle-reader and checkpoint correctness (2026-12-08; in progress)
 
-**Verified commit:** `e8ceda22f2e6fe2b9854f77cad3af51d0973f0bd` on `test/stage-4-2-candle-reader-parity`; PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
+**Verified commit:** `9c3bdf767f35f2fc7af6342fa58894df37799fc8` on `test/stage-4-2-candle-reader-parity`; PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
 
 ### Implemented and verified in isolated tests
 
 - Technical-analysis and market-intelligence now prefer the bounded `list_candle_events(pair, interval, limit=1000)` repository path; a generic `list_events` fallback remains for legacy/lightweight integrations.
 - Both consumers reject explicitly open candles. A legacy row with no `is_closed` value is admitted only when its source is `rest_historical`, the timeframe is supported, and the candle interval has elapsed.
 - Regression fixtures verify that a later open aggregate revision cannot displace the latest eligible closed candle.
+- A six-scenario readiness parity matrix compares summary-based and full-frame results for missing 1m coverage, 5m gaps, invalid 15m OHLC, stale latest 1m, future 5m close, and timeframe overlap; status, readiness code, blockers, and walk-forward eligibility must match.
 - A processor-restart test verifies durable trade-event duplicate suppression after restart, while explicitly demonstrating that the new process starts with an empty in-memory open-candle aggregator. This test does **not** prove open-bucket restoration or uninterrupted trade-derived candle continuity.
 - Backfill crash-recovery test simulates persistence succeeding before the worker is interrupted ahead of checkpoint completion; a retry recognizes exact persisted timestamps and completes the task.
 - Partial-coverage retry test simulates only part of a requested timestamp set being persisted; the checkpoint remains `partial` and completes only after the missing timestamp is persisted.
@@ -901,11 +902,11 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 
 ### CI evidence
 
-For exact head commit `e8ceda22f2e6fe2b9854f77cad3af51d0973f0bd`, GitHub Actions completed successfully: **513 passed, 4 skipped**; Ruff reported **All checks passed**. Two workflow runs for the same commit both completed successfully. These are CI fixture/test results, not production-database observations.
+For exact head commit `9c3bdf767f35f2fc7af6342fa58894df37799fc8`, GitHub Actions completed successfully: **514 passed, 4 skipped**; Ruff reported **All checks passed**. Two workflow runs for the same commit both completed successfully. These are CI fixture/test results, not production-database observations.
 
 ### Remaining Stage 4.2 exit work
 
-- Complete an explicit acceptance matrix for closed 1m/5m/15m history: required coverage counts, timestamp continuity/gap thresholds, freshness, OHLC validity, and latest-revision selection across the canonical reader and readiness consumers.
+- Extend the explicit acceptance matrix beyond the six summary/full-frame parity scenarios to cover required 1m/5m/15m coverage counts, threshold boundaries, and revision-heavy reader pagination.
 - Verify canonical-reader pagination and limit behavior with revision-heavy histories, including the compatibility fallback's boundedness limitations.
 - Keep process-local open-bucket loss after restart visible as a separate continuity limitation; do not claim it is repaired by duplicate suppression.
 - Review the production SQL path and its tests for PostgreSQL-specific behavior independently of SQLite fixture results.
