@@ -403,3 +403,69 @@ async def test_priority_request_can_enter_while_low_priority_slots_are_full():
         release_low.set()
         await asyncio.gather(*low_tasks)
         await http_client.aclose()
+
+
+
+@pytest.mark.asyncio
+async def test_transaction_queue_overflow_drops_oldest_and_exposes_loss_metrics():
+    fake = FakeSocketIO()
+    stream = BitbankPublicStream(socket_client=fake, queue_maxsize=2)
+
+    def payload(transaction_id):
+        return {
+            "room_name": "transactions_btc_jpy",
+            "message": {"data": {"transactions": [{
+                "transaction_id": transaction_id,
+                "executed_at": 1_700_000_000_000 + transaction_id,
+            }]}},
+        }
+
+    await fake.handlers["message"](payload(1))
+    await fake.handlers["message"](payload(2))
+    await fake.handlers["message"](payload(3))
+
+    assert stream.transaction_queue_size == 2
+    assert stream.dropped_transaction_messages == 1
+    assert stream.dropped_messages == 1
+    metrics = stream.drain_queue_metrics_window()
+    assert metrics["transactions_raw_received"] == 3
+    assert metrics["transactions_queue_added"] == 3
+    assert metrics["transactions_dropped"] == 1
+    assert metrics["transactions_queue_high_water"] == 2
+
+    first = await stream.get_event()
+    second = await stream.get_event()
+    assert first.data["transactions"][0]["transaction_id"] == 2
+    assert second.data["transactions"][0]["transaction_id"] == 3
+    assert stream.transaction_queue_size == 0
+
+
+@pytest.mark.asyncio
+async def test_transaction_batch_drains_fifo_without_crossing_ticker_boundary():
+    fake = FakeSocketIO()
+    stream = BitbankPublicStream(socket_client=fake, queue_maxsize=8)
+
+    def transaction_event(transaction_id):
+        return {
+            "room_name": "transactions_btc_jpy",
+            "message": {"data": {"transactions": [{
+                "transaction_id": transaction_id,
+                "executed_at": 1_700_000_000_000 + transaction_id,
+            }]}},
+        }
+
+    await fake.handlers["message"](transaction_event(1))
+    await fake.handlers["message"](transaction_event(2))
+    await fake.handlers["message"]({
+        "room_name": "ticker_btc_jpy",
+        "message": {"data": {"timestamp": 1_700_000_000_003}},
+    })
+    await fake.handlers["message"](transaction_event(3))
+    await fake.handlers["message"](transaction_event(4))
+
+    first_batch = await stream.get_event_batch()
+    assert [item.data["transactions"][0]["transaction_id"] for item in first_batch] == [1, 2]
+    ticker = await stream.get_event()
+    assert ticker.channel == "ticker"
+    second_batch = await stream.get_event_batch()
+    assert [item.data["transactions"][0]["transaction_id"] for item in second_batch] == [3, 4]
