@@ -131,3 +131,16 @@ The added crash-recovery test simulates process loss immediately after a persist
 ## Source-boundary audit (2026-12-09)
 
 The official Public API documentation was reviewed for the date-keyed candlestick endpoint and error envelope. It documents valid date-key formats and response fields but does not establish the per-pair historical availability facts needed to mark a date permanently unavailable. Stage 4.2 therefore keeps ambiguous historical 404/code-10000 and empty-response cases unverified and retryable/visible; it does not promote them to successful checkpoints. No API behavior, request pacing, or production data was changed by this documentation audit.
+
+
+## Latest exact code/test validation (2026-12-09)
+
+Head commit: `3f518eb5d200ae7ad10be790d52d17cd58ad1a3b`.
+
+- Ruff: passed.
+- Pytest: **523 passed, 5 skipped**.
+- Secret history audit: passed.
+- Dashboard Tailwind build: passed.
+- Stage 3.2 PostgreSQL Risk Snapshot, Performance Summary, and Activity Analytics: passed.
+
+The additional regression test simulates an ambiguous Bitbank HTTP 404 / `success=0, data.code=10000` response for a historical task. The task is recorded as an error with no persisted candles or checkpoint, is deferred until the retry interval expires, and succeeds on a later retry. This deliberately avoids treating an undocumented pair/date availability boundary as a successful empty history result.
