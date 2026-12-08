@@ -954,47 +954,6 @@ class SQLAlchemyMarketEventRepository:
             end_timestamp_ms=end_timestamp_ms,
         )
 
-    async def list_persisted_candle_timestamps_for_range(
-        self,
-        *,
-        pair: str,
-        interval: str,
-        start_timestamp_ms: int,
-        end_timestamp_ms: int,
-    ) -> set[int]:
-        """Return the bounded persisted closed-candle timestamp set for one UTC day."""
-        normalized_pair = pair.strip().lower()
-        if not normalized_pair or interval not in {"1min", "5min", "15min"}:
-            raise ValueError("Market pair or candle interval is invalid.")
-        if start_timestamp_ms < 0 or end_timestamp_ms <= start_timestamp_ms:
-            raise ValueError("Candle timestamp range is invalid.")
-        statement = select(
-            market_events.c.event_timestamp_ms,
-            market_events.c.source,
-            market_events.c.payload,
-        ).where(
-            market_events.c.pair == normalized_pair,
-            market_events.c.event_type == "candle",
-            market_events.c.payload["interval"].as_string() == interval,
-            market_events.c.event_timestamp_ms >= start_timestamp_ms,
-            market_events.c.event_timestamp_ms < end_timestamp_ms,
-            or_(
-                market_events.c.source == "rest_historical",
-                market_events.c.payload["is_closed"].as_boolean().is_(True),
-            ),
-        )
-        method = "list_persisted_candle_timestamps_for_range"
-        read_started = time.perf_counter()
-        try:
-            async with self._timed_read_connection(method) as connection:
-                rows = await self._execute_read_rows(method, connection, statement)
-        except Exception as exc:
-            self._record_read_timing(method, read_started, error=exc)
-            raise
-        timestamps = {int(row["event_timestamp_ms"]) for row in rows}
-        self._record_read_timing(method, read_started, rows=len(rows))
-        return timestamps
-
     async def get_persisted_candle_timestamps(
         self,
         *,
