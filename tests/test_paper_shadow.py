@@ -6,7 +6,11 @@ from sqlalchemy import event
 
 from sanny_crypto.paper.models import PaperAutoEntryCycleResponse
 from sanny_crypto.paper.shadow import HORIZONS_MS, PaperShadowTradeTracker
-from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
+from sanny_crypto.paper.storage import (
+    SQLAlchemyPaperLedgerRepository,
+    paper_entry_decision_audits,
+    paper_shadow_trade_outcomes,
+)
 
 
 NOW = 1_800_000_000_000
@@ -35,6 +39,30 @@ class FakeShadowLedger:
     async def list_pending_shadow_trades(self, *, limit):
         assert limit == 250
         return self.rows[:limit]
+
+    async def list_due_pending_shadow_trades(
+        self, *, now_ms, retry_interval_ms, limit
+    ):
+        assert limit == 250
+        offsets = {"1h": 3_600_000, "4h": 14_400_000, "24h": 86_400_000}
+        eligible = []
+        for row in self.rows:
+            generated = int(row["generated_at_ms"])
+            horizons = row.get("horizon_results_json") or {}
+            for name, offset in offsets.items():
+                horizon = horizons.get(name) or {}
+                last_checked = horizon.get("last_checked_at_ms")
+                if (
+                    horizon.get("status") != "resolved"
+                    and generated <= now_ms - offset
+                    and (
+                        last_checked is None
+                        or int(last_checked) <= now_ms - retry_interval_ms
+                    )
+                ):
+                    eligible.append(row)
+                    break
+        return eligible[:limit]
 
     async def update_shadow_trade_horizons(
         self, *, shadow_id, horizon_results_json, updated_at_ms
@@ -230,6 +258,42 @@ async def test_shadow_tracker_never_resolves_from_predecision_or_unclosed_candle
 
 
 @pytest.mark.asyncio
+async def test_shadow_tracker_preserves_per_horizon_retry_cooldown_when_another_horizon_is_due():
+    entry_at = NOW - HORIZONS_MS["4h"] - 1
+    recent_check = NOW - 30_000
+    row = {
+        "shadow_id": "shadow-cooldown",
+        "generated_at_ms": entry_at,
+        "pair": "btc_jpy",
+        "entry_price_jpy": "100",
+        "fee_bps_per_side": "12",
+        "slippage_bps_per_side": "5",
+        "spread_cost_bps": "10",
+        "reference_notional_jpy": "10000",
+        "horizon_results_json": {
+            "1h": {
+                "status": "pending",
+                "last_checked_at_ms": recent_check,
+            },
+            "4h": {"status": "pending"},
+            "24h": {"status": "pending"},
+        },
+    }
+    ledger = FakeShadowLedger([row])
+    tracker = PaperShadowTradeTracker(
+        paper_ledger_repository=ledger,
+        market_data_repository=FakeMarketData([]),
+        check_interval_ms=60_000,
+    )
+
+    assert await tracker.process_pending(now_ms=NOW) == 1
+    saved = ledger.updates[0]["horizon_results_json"]
+    assert saved["1h"]["last_checked_at_ms"] == recent_check
+    assert saved["4h"]["data_status"] == "awaiting_closed_future_candle"
+    assert saved["4h"]["last_checked_at_ms"] == NOW
+
+
+@pytest.mark.asyncio
 async def test_shadow_tracker_check_interval_prevents_duplicate_polling():
     ledger = FakeShadowLedger([])
     market = FakeMarketData([])
@@ -250,6 +314,112 @@ def candidate_for(pair, stage, reason):
     item["blocked_stage"] = stage
     item["rejection_reasons"] = [reason]
     return item
+
+
+@pytest.mark.asyncio
+async def test_due_shadow_query_skips_future_and_recently_checked_rows_and_interleaves_pairs():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        audit_id = "a" * 32
+        async with repository.engine.begin() as connection:
+            await connection.execute(paper_entry_decision_audits.insert().values(
+                audit_id=audit_id,
+                generated_at_ms=NOW,
+                state="no_trade",
+                scanner_eligible_pairs=0,
+                pairs_evaluated=0,
+                selected_pair=None,
+                selected_strategy=None,
+                selection_status=None,
+                gemini_assessments_json={},
+                python_validations_json={},
+                rejection_reasons_json=[],
+                execution_summary_json=None,
+                decision_summary_json=None,
+            ))
+
+            def row(shadow_id, pair, generated_at_ms, horizons=None):
+                return {
+                    "shadow_id": shadow_id,
+                    "audit_id": audit_id,
+                    "generated_at_ms": generated_at_ms,
+                    "pair": pair,
+                    "strategy": None,
+                    "blocked_stage": "python",
+                    "rejection_reasons_json": [],
+                    "entry_price_jpy": Decimal("100"),
+                    "entry_price_source": "best_ask",
+                    "fee_bps_per_side": Decimal("12"),
+                    "slippage_bps_per_side": Decimal("5"),
+                    "spread_cost_bps": Decimal("10"),
+                    "reference_notional_jpy": Decimal("10000"),
+                    "horizon_results_json": horizons or {
+                        name: {"status": "pending"} for name in HORIZONS_MS
+                    },
+                    "all_horizons_resolved": False,
+                    "created_at_ms": generated_at_ms,
+                    "updated_at_ms": generated_at_ms,
+                }
+
+            rows = [
+                row("a1", "btc_jpy", NOW - HORIZONS_MS["1h"] - 1),
+                row("a2", "btc_jpy", NOW - HORIZONS_MS["1h"] - 2),
+                row("a3", "btc_jpy", NOW - HORIZONS_MS["1h"] - 3),
+                row("b1", "eth_jpy", NOW - HORIZONS_MS["1h"] - 1),
+                row("c1", "xrp_jpy", NOW - HORIZONS_MS["1h"] - 1),
+                row("future", "doge_jpy", NOW - 30 * 60 * 1000),
+                row(
+                    "recently-checked",
+                    "sol_jpy",
+                    NOW - HORIZONS_MS["1h"] - 1,
+                    {
+                        "1h": {
+                            "status": "pending",
+                            "last_checked_at_ms": NOW - 30_000,
+                        },
+                        "4h": {"status": "pending"},
+                        "24h": {"status": "pending"},
+                    },
+                ),
+                row(
+                    "due-24h",
+                    "ada_jpy",
+                    NOW - HORIZONS_MS["24h"] - 1,
+                    {
+                        "1h": {"status": "resolved"},
+                        "4h": {"status": "resolved"},
+                        "24h": {"status": "pending"},
+                    },
+                ),
+            ]
+            await connection.execute(paper_shadow_trade_outcomes.insert(), rows)
+
+        selected = await repository.list_due_pending_shadow_trades(
+            now_ms=NOW,
+            retry_interval_ms=60_000,
+            limit=4,
+        )
+        assert [item["shadow_id"] for item in selected] == [
+            "due-24h", "a3", "b1", "c1"
+        ]
+        assert "future" not in {item["shadow_id"] for item in selected}
+        assert "recently-checked" not in {item["shadow_id"] for item in selected}
+
+        full = await repository.list_due_pending_shadow_trades(
+            now_ms=NOW,
+            retry_interval_ms=60_000,
+            limit=20,
+        )
+        assert "due-24h" in {item["shadow_id"] for item in full}
+        assert "future" not in {item["shadow_id"] for item in full}
+        assert "recently-checked" not in {item["shadow_id"] for item in full}
+    finally:
+        await repository.close()
 
 
 @pytest.mark.asyncio
@@ -409,7 +579,7 @@ async def test_shadow_tracker_processes_pending_pairs_in_fair_bounded_batches():
     rows = [
         {
             "shadow_id": f"shadow-{pair}",
-            "generated_at_ms": NOW,
+            "generated_at_ms": NOW - HORIZONS_MS["24h"] - 1,
             "pair": pair,
             "entry_price_jpy": "100",
             "fee_bps_per_side": "12",
@@ -431,10 +601,10 @@ async def test_shadow_tracker_processes_pending_pairs_in_fair_bounded_batches():
         max_pairs_per_check=4,
     )
 
-    assert await tracker.process_pending(now_ms=NOW) == 0
+    assert await tracker.process_pending(now_ms=NOW) == 4
     first_batch = [call[0] for call in market.calls]
     assert first_batch == ["ada_jpy", "btc_jpy", "dot_jpy", "eth_jpy"]
 
-    assert await tracker.process_pending(now_ms=NOW + 60_000) == 0
+    assert await tracker.process_pending(now_ms=NOW + 60_000) == 4
     second_batch = [call[0] for call in market.calls[4:]]
     assert second_batch == ["sol_jpy", "xrp_jpy", "ada_jpy", "btc_jpy"]

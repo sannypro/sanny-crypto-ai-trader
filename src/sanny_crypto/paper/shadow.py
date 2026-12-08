@@ -91,7 +91,11 @@ class PaperShadowTradeTracker:
             return 0
         self._last_check_at_ms = now
 
-        pending = await self.paper_ledger_repository.list_pending_shadow_trades(limit=250)
+        pending = await self.paper_ledger_repository.list_due_pending_shadow_trades(
+            now_ms=now,
+            retry_interval_ms=self.check_interval_ms,
+            limit=250,
+        )
         if not pending:
             return 0
 
@@ -174,6 +178,18 @@ class PaperShadowTradeTracker:
                     if now < target_at_ms:
                         results[horizon] = current
                         continue
+
+                    last_checked_at_ms = current.get("last_checked_at_ms")
+                    if last_checked_at_ms is not None:
+                        try:
+                            recently_checked = (
+                                now - int(last_checked_at_ms) < self.check_interval_ms
+                            )
+                        except (TypeError, ValueError):
+                            recently_checked = False
+                        if recently_checked:
+                            results[horizon] = current
+                            continue
 
                     mark = next(
                         (item for item in candles if item[0] >= target_at_ms),
