@@ -1005,6 +1005,10 @@ class SQLAlchemyMarketEventRepository:
         read_started = time.perf_counter()
         try:
             async with self._timed_read_connection(method) as connection:
+                if self.engine.dialect.name == "postgresql":
+                    await self._set_read_statement_timeout(
+                        method, connection, CANDLE_COVERAGE_QUERY_TIMEOUT_MS
+                    )
                 rows = await self._execute_read_rows(method, connection, statement)
         except Exception as exc:
             self._record_read_timing(method, read_started, error=exc)
