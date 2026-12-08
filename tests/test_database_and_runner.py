@@ -445,6 +445,9 @@ async def test_postgres_checkpoint_json_storage_growth_projection():
     try:
         async with engine.begin() as connection:
             await initialize_metadata(connection, paper_metadata)
+            baseline_relation_bytes = int(await connection.scalar(text(
+                "SELECT pg_total_relation_size('public.paper_backfill_checkpoints')"
+            )))
             await connection.execute(paper_backfill_checkpoints.insert(), rows)
             measured = (await connection.execute(text(
                 "SELECT COUNT(*) AS rows, "
@@ -453,16 +456,22 @@ async def test_postgres_checkpoint_json_storage_growth_projection():
                 "FROM public.paper_backfill_checkpoints "
                 "WHERE job_name LIKE 'bench-pair%'"
             ))).mappings().one()
+            relation_delta_bytes = int(await connection.scalar(text(
+                "SELECT pg_total_relation_size('public.paper_backfill_checkpoints')"
+            ))) - baseline_relation_bytes
             assert measured["rows"] == 43 * 3
             assert measured["timestamps"] == total_timestamps == 78_432
             daily_bytes = int(measured["json_bytes"])
             annual_bytes = daily_bytes * 365
+            annual_relation_bytes = relation_delta_bytes * 365
             print(
                 "CHECKPOINT_STORAGE_BENCHMARK "
                 f"rows_per_day={measured['rows']} "
                 f"timestamps_per_day={total_timestamps} "
                 f"json_bytes_per_day={daily_bytes} "
-                f"projected_json_mib_per_year={annual_bytes / (1024 ** 2):.2f}"
+                f"relation_delta_bytes_per_day={relation_delta_bytes} "
+                f"projected_json_mib_per_year={annual_bytes / (1024 ** 2):.2f} "
+                f"projected_relation_delta_mib_per_year={annual_relation_bytes / (1024 ** 2):.2f}"
             )
             await connection.execute(
                 paper_backfill_checkpoints.delete().where(
