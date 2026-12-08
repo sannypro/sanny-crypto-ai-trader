@@ -875,6 +875,8 @@ async def test_sqlite_candle_history_revision_heavy_pages_have_stable_limits_and
             assert len(page) <= 3
             collected.extend(page)
             end_timestamp = page[-1].event_timestamp_ms
+            if end_timestamp == start:
+                break
 
         timestamps = [row.event_timestamp_ms for row in collected]
         assert timestamps == sorted(expected_latest_received, reverse=True)
