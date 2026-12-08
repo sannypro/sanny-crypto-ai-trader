@@ -128,3 +128,25 @@ async def test_analysis_service_breaks_received_at_ties_by_event_id():
     service = TechnicalAnalysisService(UncollapsedEventRepository(events))
     result = await service.analyze("btc_jpy", "1min", limit=50)
     assert result.latest.close == Decimal("160.2")
+
+
+class LegacyOnlyRepository:
+    def __init__(self, events):
+        self.events = events
+
+    async def list_events(self, *, limit=100, pair=None, event_type=None):
+        selected = list(self.events)
+        if pair:
+            selected = [item for item in selected if item.pair == pair]
+        if event_type:
+            selected = [item for item in selected if item.event_type == event_type]
+        return sorted(selected, key=lambda item: item.received_at_ms, reverse=True)[:limit]
+
+
+@pytest.mark.asyncio
+async def test_analysis_legacy_fallback_is_best_effort_when_other_intervals_fill_limit():
+    target_history = [_event(index) for index in range(1, 61)]
+    newer_other_interval = [_event(index, interval="5min") for index in range(1000, 2000)]
+    service = TechnicalAnalysisService(LegacyOnlyRepository(target_history + newer_other_interval))
+    with pytest.raises(LookupError, match="No stored"):
+        await service.analyze("btc_jpy", "1min", limit=50)
