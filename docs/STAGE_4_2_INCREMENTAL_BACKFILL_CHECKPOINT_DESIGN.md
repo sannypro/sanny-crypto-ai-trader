@@ -271,3 +271,10 @@ A separate readiness-classification correction is now included in PR #224. When 
 The SQL change that moves closed-candle eligibility before the LATERAL `LIMIT` is now supported by the exact `sol_jpy` replay above: it fixes the one-count shortfall caused by a REST candle arriving during the sequential readiness scan. It does not resolve the separate 20-minute trailing-edge delay that keeps common overlap below threshold for all flagged batches. Its dedicated disposable-PostgreSQL regression passes.
 
 No production data, schema, scheduler state, or runtime configuration was changed. Both fixes remain unmerged and undeployed pending exact-head CI/review and separate explicit approval.
+
+
+## Production checkpoint membership query execution check — 2026-12-09
+
+A bounded, read-only production `EXPLAIN (ANALYZE, BUFFERS, SETTINGS)` exercised three pairs, all three candle intervals, and a synthetic 50,000-value timestamp array equivalent to the checkpoint membership filter. PostgreSQL used `Index Scan using ix_market_events_pair_type_timestamp_received`; index conditions covered pair, event type, and timestamp, while interval/source/closed-candle predicates remained residual filters. The plan returned 70,576 rows in **5.306 seconds**, with 34,709 shared-buffer hits, 269 reads, and 110 temporary blocks read/written. Planner estimate was 12 rows versus 70,576 actual (large cardinality underestimation). This is a bounded shape rehearsal using `ANY(array)` rather than the exact SQLAlchemy-expanded `IN` bind list; it supports the existing-index choice but does not replace monitoring of real application timings or exact-driver plan capture.
+
+The checkpoint timestamp-membership reader now applies the existing **15-second local PostgreSQL statement timeout** before executing its bounded query. This is above the measured 5.3-second rehearsal while preventing an unusually slow 50,000-value batch from holding a connection indefinitely. A capture regression test verifies the timeout is applied; SQLite remains unaffected. No production rows or schema were changed by the read-only plan check.
