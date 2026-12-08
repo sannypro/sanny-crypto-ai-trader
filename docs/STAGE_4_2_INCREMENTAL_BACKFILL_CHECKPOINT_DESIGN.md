@@ -245,3 +245,14 @@ A read-only aggregate query against the production Supabase `paper_scheduler_job
 - The most recent persisted `autonomous-paper-entry` scheduler row was `no_trade`, completed at 2026-12-08 20:46:41 UTC. That status is not a backfill failure; it only records the paper-entry cycle outcome.
 
 This snapshot supports that the current production scheduler had no recorded unfinished backfill jobs at that instant and that the observed rolling horizon matched the 43-pair census. It is a point-in-time scheduler-state observation, not a durable guarantee of future arrivals, a candle-level completeness audit, or validation of the not-yet-deployed Stage 4.2 fingerprint implementation. The new checkpoint table remains unmerged/uncreated in production. No production schema, candle data, paper ledger, or scheduler state was changed.
+
+
+## Production planner-only query check (read-only, 2026-12-08 20:47 UTC)
+
+A production `EXPLAIN (COSTS, VERBOSE, SETTINGS)` (without `ANALYZE`) was run for the exact bounded checkpoint-membership query shape: three pair keys, candle event type, three timeframe values, a small timestamp membership list, and the historical-source / closed-candle predicate.
+
+PostgreSQL selected `Index Scan using ix_market_events_pair_type_timestamp_received`. Its index condition used pair, event_type, and event_timestamp_ms; interval and source/closed checks remained residual payload/source filters, as expected from the schema. The estimated plan cost was 0.43..26.22 with five estimated rows for this deliberately small literal sample.
+
+This confirms the existing composite index is recognized by the production planner for the main membership predicates. It does not measure actual execution time, buffer reads, 50,000-value worst-case batches, or production-scale row counts because `ANALYZE` was intentionally not used. Do not infer a measured latency or prove no future index benefit from this planner-only check. A controlled staging/representative-volume `EXPLAIN (ANALYZE, BUFFERS)` remains the proper next performance test before any index change.
+
+No production data was modified; no index or schema change was made.
