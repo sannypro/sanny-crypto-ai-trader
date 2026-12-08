@@ -54,4 +54,4 @@ jobs:
           $$;
           SQL
       - name: Rehearse checkpoint table creation, RLS, grants, and restart
-        run: pytest -q -s tests/test_database_and_runner.py::test_postgres_checkpoint_metadata_rls_grants_and_restart tests/test_database_and_runner.py::test_postgres_checkpoint_json_storage_growth_projection
+        run: pytest -q -s tests/test_database_and_runner.py::test_postgres_checkpoint_metadata_rls_grants_and_restart tests/test_database_and_runner.py::test_postgres_checkpoint_json_storage_growth tests/test_market_storage.py::test_postgres_readiness_summary_excludes_unclosed_historical_rows_before_limit_projection
