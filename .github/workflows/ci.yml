@@ -2,9 +2,9 @@
 name: CI
 on:
   push:
-    branches: [main, "phase/**", "integration/stage-3-1-telemetry"]
+    branches: [main, "phase/**", "integration/stage-3-1-telemetry", "test/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "docs/stage-4-1-market-data-audit-20261208"]
 permissions:
   contents: read
 jobs:
