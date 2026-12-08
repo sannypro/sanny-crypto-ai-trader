@@ -200,3 +200,23 @@ These are controlled-fixture projections, not a production storage forecast. Act
 The current membership query filters by pair, event type, and event timestamp. The existing `ix_market_events_pair_type_timestamp_received` B-tree index begins with exactly those columns, so the main predicates have an existing index path; timeframe/source/closed-candle checks are residual filters against payload/source. No new production index is proposed from this code-only review. A representative PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` with production-scale market-event volume is still required before any index decision.
 
 Retention proposal (not implemented): retain at least 30 days of checkpoint fingerprints, which exceeds the current fixed nine-day task lookback with a safety margin. The worker currently only constructs tasks inside that nine-day window; older checkpoint rows are not consulted by the normal worker. A cleanup job would delete old checkpoint rows, however, and therefore is intentionally not added without explicit approval of a retention/deletion policy. Until then, the implementation keeps all records and the measured growth estimate is documented for capacity planning.
+
+
+## Scheduler recovery and retry-fairness audit (2026-12-09)
+
+A source review of the current scheduler implementation confirms the following behavior for historical backfill tasks:
+
+- Task identities are stable per normalized pair, UTC date, and timeframe. The current task horizon is nine days, with the three supported intervals interleaved per pair.
+- Each run builds the bounded task list, reads scheduler states in one batch, verifies fingerprinted completed tasks in pair batches, and sorts remaining work so never-attempted tasks precede retries. Previously attempted retries are ordered oldest-started first, with original task order as a deterministic tie-breaker.
+- The normal worker budget is 18 tasks per cycle. A task claim uses a 15-minute retry interval and a five-minute stale-running timeout. A running task is not reclaimed before the stale timeout; an interrupted task is eligible for recovery. Claim/update operations are guarded by a row lock and compare-and-set on the previous start timestamp.
+- Empty responses are recorded as unsuccessful `empty` outcomes. Ambiguous HTTP 404 / application code 10000 responses remain errors; neither outcome receives a timestamp fingerprint. The task is eligible for a later retry rather than being certified as a complete empty day.
+- A crash after ingestion but before checkpoint creation is safe for data idempotency: the task is retried after the claim/cooldown rules, the historical insert is repeatable, and a fingerprint is only saved after exact timestamp read-back. A crash after claim but before ingestion is recovered only after the stale timeout.
+- The public client retains the shared request-start lock/0.30-second pacing, global in-flight bound, low-priority concurrency cap, retry backoff, and priority capacity for freshness-sensitive requests. No pacing or scheduler behavior was changed in this audit.
+
+The repository search and inspected pair/ticker/candle models did not reveal a pair-specific listing-start timestamp, retention field, or authoritative historical-availability registry. This is a bounded codebase finding, not proof that no external Bitbank source exists. Therefore no permanent-unavailability classifier or retry suppression is justified yet.
+
+### Remaining acceptance limitation
+
+The retry ordering prevents a failing early task from consuming the budget ahead of never-attempted work within a given task list. However, the fixed nine-day rolling task horizon and 18-task cycle budget mean sustained backlog behavior should be measured against the actual active pair universe and run cadence before claiming every retry is eventually serviced. No scheduler policy change is made without a deterministic fairness test and separate review.
+
+No production database was queried or changed as part of this audit. No exchange requests, production backfill, deletion, archive migration, deployment, or live-trading action was performed.
