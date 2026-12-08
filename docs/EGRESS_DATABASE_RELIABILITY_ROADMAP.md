@@ -887,11 +887,11 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 
 ## Stage 4.2 — isolated candle-reader and checkpoint correctness (2026-12-08; in progress)
 
-**Verified commit:** `9c3bdf767f35f2fc7af6342fa58894df37799fc8` on `test/stage-4-2-candle-reader-parity`; PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
+**Latest verified code commit:** `7d4b1acdfa678608d77a1239e465d1728a091247` on `test/stage-4-2-candle-reader-parity`; GitHub Actions run [#1367](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48003925341) completed successfully (Ruff and pytest steps passed). PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
 
 ### Implemented and verified in isolated tests
 
-- Technical-analysis and market-intelligence now prefer the bounded `list_candle_events(pair, interval, limit=1000)` repository path; a generic `list_events` fallback remains for legacy/lightweight integrations.
+- Technical-analysis and market-intelligence now prefer the canonical `list_candle_events(pair, interval, limit=1000)` repository path. A compatibility fallback remains for legacy/lightweight integrations, but it calls `list_events(limit=1000)` with no offset/cursor pagination. That fallback is therefore best-effort only: mixed intervals or revision-heavy histories can consume the 1,000-event window before enough target-interval candles are seen. Do not describe fallback results as complete or equivalent to the canonical reader; do not add an unbounded scan or silently break legacy integrations.
 - Both consumers reject explicitly open candles. A legacy row with no `is_closed` value is admitted only when its source is `rest_historical`, the timeframe is supported, and the candle interval has elapsed.
 - Regression fixtures verify that a later open aggregate revision cannot displace the latest eligible closed candle.
 - A six-scenario readiness parity matrix compares summary-based and full-frame results for missing 1m coverage, 5m gaps, invalid 15m OHLC, stale latest 1m, future 5m close, and timeframe overlap; status, readiness code, blockers, and walk-forward eligibility must match.
@@ -907,7 +907,7 @@ For exact head commit `9c3bdf767f35f2fc7af6342fa58894df37799fc8`, GitHub Actions
 ### Remaining Stage 4.2 exit work
 
 - Extend the explicit acceptance matrix beyond the six summary/full-frame parity scenarios to cover required 1m/5m/15m coverage counts, threshold boundaries, and revision-heavy reader pagination.
-- Verify canonical-reader pagination and limit behavior with revision-heavy histories, including the compatibility fallback's boundedness limitations.
+- Add explicit tests for canonical-reader revision-heavy pagination/limit boundaries. The compatibility fallback's current no-pagination/1,000-event limitation is now documented; keep it best-effort until a deliberate deprecation or a separately approved interface change. Do not silently increase the limit or scan without bounds.
 - Keep process-local open-bucket loss after restart visible as a separate continuity limitation; do not claim it is repaired by duplicate suppression.
 - Review the production SQL path and its tests for PostgreSQL-specific behavior independently of SQLite fixture results.
 - Do not perform production Supabase backfill writes, schema/index changes, archive provisioning, or Render deployment as part of this isolated phase.
