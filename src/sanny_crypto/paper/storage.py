@@ -1207,7 +1207,10 @@ class SQLAlchemyPaperLedgerRepository:
 
         def horizon_is_due(name: str, offset_ms: int):
             status = horizons[name]["status"].as_string()
-            last_checked = horizons[name]["last_checked_at_ms"].as_integer()
+            last_checked = cast(
+                horizons[name]["last_checked_at_ms"].as_string(),
+                BigInteger,
+            )
             return and_(
                 or_(status.is_(None), status != "resolved"),
                 generated_at <= int(now_ms) - offset_ms,
