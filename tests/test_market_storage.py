@@ -872,7 +872,8 @@ async def test_postgres_readiness_summary_uses_narrow_single_pass_aggregation():
     assert "payload->>'timestamp' AS payload_timestamp" in readiness_sql
     assert "payload_timestamp = event_timestamp_ms::text" in readiness_sql
     assert "payload->>'timestamp' ~" not in readiness_sql
-    assert "THEN event_timestamp_ms + c.interval_ms <= p.now_ms" in readiness_sql
+    assert "event_timestamp_ms > p.now_ms - c.interval_ms" in readiness_sql
+    assert "event_timestamp_ms > now_ms - interval_ms" in readiness_sql
     closed_filter_position = readiness_sql.index("WHEN payload->>'is_closed' = 'false'")
     limit_position = readiness_sql.index("LIMIT c.required_count")
     assert closed_filter_position < limit_position
