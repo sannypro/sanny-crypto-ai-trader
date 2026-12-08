@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from uuid import uuid4
 
 from sqlalchemy import (
+    and_,
     BigInteger,
     Boolean,
     cast,
@@ -1176,6 +1177,73 @@ class SQLAlchemyPaperLedgerRepository:
                 .order_by(
                     paper_shadow_trade_outcomes.c.generated_at_ms.asc(),
                     paper_shadow_trade_outcomes.c.shadow_id.asc(),
+                )
+                .limit(limit)
+            )).mappings().all()
+        return [dict(row) for row in rows]
+
+    async def list_due_pending_shadow_trades(
+        self,
+        *,
+        now_ms: int,
+        retry_interval_ms: int = 60_000,
+        limit: int = 250,
+    ) -> list[dict]:
+        """Return due unresolved horizons in a fair, bounded per-pair batch.
+
+        Rows are eligible only when at least one unresolved horizon has reached
+        its target time and has not been checked within the retry interval. The
+        row-number ordering interleaves pairs so a large backlog in a few pairs
+        cannot permanently exclude smaller pairs from the bounded batch.
+        """
+        if not 1 <= limit <= 1000:
+            raise ValueError("Shadow-trade limit must be between 1 and 1000.")
+        if retry_interval_ms < 1:
+            raise ValueError("Shadow-trade retry interval must be positive.")
+
+        table = paper_shadow_trade_outcomes
+        generated_at = table.c.generated_at_ms
+        horizons = table.c.horizon_results_json
+
+        def horizon_is_due(name: str, offset_ms: int):
+            status = horizons[name]["status"].as_string()
+            last_checked = horizons[name]["last_checked_at_ms"].as_integer()
+            return and_(
+                or_(status.is_(None), status != "resolved"),
+                generated_at <= int(now_ms) - offset_ms,
+                or_(
+                    last_checked.is_(None),
+                    last_checked <= int(now_ms) - retry_interval_ms,
+                ),
+            )
+
+        due_filter = and_(
+            table.c.all_horizons_resolved.is_(False),
+            or_(
+                horizon_is_due("1h", 60 * 60 * 1000),
+                horizon_is_due("4h", 4 * 60 * 60 * 1000),
+                horizon_is_due("24h", 24 * 60 * 60 * 1000),
+            ),
+        )
+        ranked = select(
+            *table.c,
+            func.row_number().over(
+                partition_by=table.c.pair,
+                order_by=(
+                    table.c.generated_at_ms.asc(),
+                    table.c.shadow_id.asc(),
+                ),
+            ).label("_pair_rank"),
+        ).where(due_filter).subquery()
+
+        columns = [ranked.c[column.name] for column in table.c]
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(
+                select(*columns)
+                .order_by(
+                    ranked.c._pair_rank.asc(),
+                    ranked.c.generated_at_ms.asc(),
+                    ranked.c.shadow_id.asc(),
                 )
                 .limit(limit)
             )).mappings().all()
