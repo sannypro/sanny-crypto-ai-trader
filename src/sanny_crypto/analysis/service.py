@@ -59,7 +59,7 @@ class TechnicalAnalysisService:
                 limit=1000, pair=normalized_pair, event_type="candle",
             )
 
-        revisions: dict[int, tuple[int, AnalysisCandle]] = {}
+        revisions: dict[int, tuple[int, str, AnalysisCandle]] = {}
         for event in events:
             payload = event.payload
             if payload.get("interval") != interval:
@@ -80,10 +80,11 @@ class TechnicalAnalysisService:
             if candle.pair != normalized_pair:
                 continue
             current = revisions.get(candle.timestamp)
-            if current is None or event.received_at_ms > current[0]:
-                revisions[candle.timestamp] = (event.received_at_ms, candle)
+            revision_key = (event.received_at_ms, event.event_id)
+            if current is None or revision_key > (current[0], current[1]):
+                revisions[candle.timestamp] = (event.received_at_ms, event.event_id, candle)
 
-        candles = [item[1] for item in sorted(revisions.values(), key=lambda item: item[1].timestamp)]
+        candles = [item[1] for item in sorted(revisions.values(), key=lambda item: item[2].timestamp)]
         candles = candles[-limit:]
         if not candles:
             raise LookupError(f"No stored {interval} candles are available for {normalized_pair}.")
