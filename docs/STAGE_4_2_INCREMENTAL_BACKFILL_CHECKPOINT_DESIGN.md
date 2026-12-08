@@ -307,3 +307,26 @@ A read-only Render application-log review of the deployed service recorded five 
 At 22:50 the four flagged pairs were `arb_jpy`, `astr_jpy`, `atom_jpy`, and `avax_jpy`; the cycle skipped 108 scheduler tasks already marked completed. The immediately following 22:55 readiness batch found no pairs needing history. This short sample confirms the deployed argument and shows that readiness flags can coexist with completed-task skips, but it does **not** establish the missing timestamp sets, persistent backlog, starvation, or a need to change scheduler policy. It also does not validate the unmerged fingerprint implementation, which is not deployed.
 
 **Fairness conclusion remains open:** this five-cycle sample is too short and has no task-level oldest-pending-age evidence. Continue read-only observations across a longer window, correlating each cycle's readiness candidates with exact task identities, attempts, completions, retries, and oldest pending age. Do not modify production scheduler state or configuration to manufacture a test. No production data/schema/runtime changes occurred during this log review.
+
+
+## Extended deployed fairness observation — 2026-12-08 22:15–22:55 UTC
+
+A further read-only Render log pass expanded the contiguous observation to nine accepted five-minute Supabase-cron cycles. Every request returned HTTP 202 with `max_tasks=12`; every readiness scan examined four pairs from the 43-pair history universe, and no readiness-query failures or unfinished-task recoveries were logged.
+
+| Cycle UTC | Readiness batch | Pairs needing history | Tasks attempted | Completed | Failed/deferred | Skipped completed |
+|---|---|---:|---:|---:|---:|---:|
+| 22:15 | eth, flr, gala, grt | 0 | 0 | 0 | 0 | 0 |
+| 22:20 | imx, klay, link, lpt | 4 | 0 | 0 | 0 | 108 |
+| 22:25 | ltc, mana, mask, mona | 0 | 0 | 0 | 0 | 0 |
+| 22:30 | oas, omg, op, pol | 0 | 0 | 0 | 0 | 0 |
+| 22:35 | qtum, render, sand, sky | 0 | 0 | 0 | 0 | 0 |
+| 22:40 | sol, sui, trx, xlm | 0 | 0 | 0 | 0 | 0 |
+| 22:45 | xrp, xym, ada, ape | 0 | 0 | 0 | 0 | 0 |
+| 22:50 | arb, astr, atom, avax | 4 | 0 | 0 | 0 | 108 |
+| 22:55 | axs, bat, bcc, bnb | 0 | 0 | 0 | 0 | 0 |
+
+The two readiness-positive batches therefore coexisted with 108 completed-task skips each, while the other seven batches had no readiness candidates. This is consistent with the previously documented trailing-edge freshness classification issue; it is not evidence that the named pairs have missing old-day timestamps. The 22:20 pair set was `imx_jpy`, `klay_jpy`, `link_jpy`, and `lpt_jpy`; the 22:50 pair set was `arb_jpy`, `astr_jpy`, `atom_jpy`, and `avax_jpy`.
+
+This nine-cycle window extends (and overlaps) the previously documented 22:35–22:55 five-cycle sample; it is not an independent sample. It still does **not** establish persistent backlog, starvation, or timestamp-set completeness. The log format does not expose task-level oldest-pending age or exact task identity for the skipped rows. The fingerprint implementation is unmerged and undeployed, so these observations describe the pre-Stage-4.2 production behavior only.
+
+**Fairness conclusion remains open:** continue read-only observation until task-level age and exact task-identity evidence can be correlated across readiness candidates, scheduler claims, retries, and completions. Do not change scheduler budget, cadence, or production state to manufacture evidence. No production data, schema, scheduler state, or runtime configuration was changed during this review.
