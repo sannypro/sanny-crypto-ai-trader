@@ -221,6 +221,7 @@ paper_backfill_checkpoints = Table(
     Column("fingerprint_version", BigInteger, nullable=False),
     Column("expected_count", BigInteger, nullable=False),
     Column("timestamp_digest", String(64), nullable=False),
+    Column("expected_timestamps_ms", JSON, nullable=False),
     Column("updated_at_ms", BigInteger, nullable=False),
 )
 
@@ -2100,13 +2101,16 @@ class SQLAlchemyPaperLedgerRepository:
         fingerprint_version: int,
         expected_count: int,
         timestamp_digest: str,
+        expected_timestamps_ms: list[int],
         updated_at_ms: int,
     ) -> None:
         """Persist a verified source timestamp-set fingerprint after exact read-back."""
+        normalized_timestamps = sorted({int(value) for value in expected_timestamps_ms})
         if (
             not job_name or len(job_name) > 64
             or fingerprint_version != 1
             or expected_count < 1
+            or len(normalized_timestamps) != expected_count
             or len(timestamp_digest) != 64
             or any(char not in "0123456789abcdef" for char in timestamp_digest)
         ):
@@ -2116,6 +2120,7 @@ class SQLAlchemyPaperLedgerRepository:
             "fingerprint_version": fingerprint_version,
             "expected_count": expected_count,
             "timestamp_digest": timestamp_digest,
+            "expected_timestamps_ms": normalized_timestamps,
             "updated_at_ms": updated_at_ms,
         }
         async with self.engine.begin() as connection:
