@@ -988,3 +988,69 @@ async def test_checkpoint_schema_initialization_is_idempotent_and_preserves_save
         assert saved[task_name]["expected_timestamps_ms"] == sorted(timestamps)
     finally:
         await repository.close()
+
+
+
+@pytest.mark.asyncio
+async def test_deployed_budget_12_services_rolling_129_task_universe_without_retry_starvation():
+    """Model repeated five-minute invocations using the deployed max_tasks=12 budget."""
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    client = FlakyBitbankClient()
+    processor = FakeMarketDataProcessor()
+    task_date = date(2026, 12, 8)
+    pairs = [f"asset{index:02d}_jpy" for index in range(43)]
+    intervals = ("1min", "5min", "15min")
+    tasks = [
+        (pair, task_date, interval)
+        for pair in pairs
+        for interval in intervals
+    ]
+    first_task = tasks[0]
+    client.fail_once_for.add((
+        first_task[0], first_task[2], first_task[1].strftime("%Y%m%d")
+    ))
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+
+        cycle_results = []
+        retry_cycle = None
+        previous_call_count = 0
+        for cycle in range(1, 12):
+            result = await run_resumable_backfill_tasks(
+                repository,
+                client,
+                processor,
+                tasks,
+                now_ms=NOW + cycle * 15 * 60 * 1000,
+                max_tasks=12,
+            )
+            cycle_results.append(result)
+            cycle_calls = client.calls[previous_call_count:]
+            previous_call_count = len(client.calls)
+            if first_task in [
+                (pair, interval, date_text)
+                for pair, interval, date_text in cycle_calls
+            ]:
+                retry_cycle = cycle
+                break
+
+        assert len(tasks) == 129
+        assert cycle_results[0]["tasks_attempted"] == 12
+        assert cycle_results[0]["tasks_failed"] == 1
+        assert retry_cycle == 11
+        assert client.calls.count((
+            first_task[0], first_task[2], first_task[1].strftime("%Y%m%d")
+        )) == 2
+        assert all(
+            result["tasks_attempted"] <= 12 for result in cycle_results
+        )
+        assert sum(result["tasks_completed"] for result in cycle_results) == 129
+        assert cycle_results[-1]["tasks_failed"] == 0
+        assert cycle_results[-1]["tasks_completed"] == 9
+    finally:
+        await repository.close()
