@@ -59,7 +59,7 @@ The checkpoint write occurs only after the source response passes pair/timeframe
 7. **Crash before ingest / after claim:** stale-running recovery remains bounded and retryable.
 8. **Exchange maintenance / listing boundary / empty source response:** do not synthesize expected candles or treat an empty response as proof of complete coverage.
 9. **Malformed source response:** wrong pair, timeframe, UTC-day boundary, duplicate timestamps, invalid timestamps, or quality rejection cannot produce a verified checkpoint.
-10. **Retry fairness and pacing:** never-attempted work remains ahead of retries; retry cooldown, bounded tasks per cycle, and configured request spacing remain unchanged.\n\nThe first implementation slice now has explicit regression tests for an empty exchange response on a legacy completed task (it remains unverified, gets an `empty` state, and receives no checkpoint) and malformed responses with wrong timeframe, UTC-day overflow, duplicate timestamps, or invalid timestamps (none are ingested or checkpointed). These tests exercise fail-closed behavior; they do not establish Bitbank's historical retention or maintenance schedule.
+10. **Retry fairness and pacing:** never-attempted work remains ahead of retries; retry cooldown, bounded tasks per cycle, and configured request spacing remain unchanged.\n\nThe first implementation slice now has explicit regression tests for an empty exchange response on a legacy completed task (it remains unverified, gets an `empty` state, and receives no checkpoint) and malformed responses with wrong timeframe, UTC-day overflow, duplicate timestamps, or invalid timestamps (none are ingested or checkpointed). A crash-after-claim/before-fetch simulation also confirms the task stays deferred before the five-minute stale timeout, then is reclaimed and completed after the timeout with a verified checkpoint. Existing regression coverage confirms never-attempted tasks are not starved by retries and the Bitbank public client retains its shared request-start pacing and reserved priority capacity. These tests exercise fail-closed behavior; they do not establish Bitbank's historical retention or maintenance schedule.
 
 ## Acceptance gates
 
@@ -101,3 +101,16 @@ Head commit: `5582caa5660a74a64e44b243826f3f66e3aaf888`.
 - Stage 3.2 PostgreSQL Risk Snapshot, Performance Summary, and Activity Analytics: passed.
 
 This adds five parameterized regression cases covering legacy empty-response handling and malformed historical responses. It does not change production adoption status: the additive checkpoint table remains unmerged and undeployed.
+
+
+## Latest exact-head validation (2026-12-09 11:02 UTC)
+
+Head commit: `3d70309b1b2adac88686da4d5876a31ee504aa03`.
+
+- Ruff: passed.
+- Pytest: **522 passed, 5 skipped**.
+- Secret history audit: passed.
+- Dashboard Tailwind build: passed.
+- Stage 3.2 PostgreSQL Risk Snapshot, Performance Summary, and Activity Analytics: passed.
+
+The added crash-recovery test simulates process loss immediately after a persistent scheduler claim and before the exchange fetch or candle ingest. It confirms that the task is not reclaimed prematurely and is recovered only after the configured stale timeout. No exchange requests or data writes occur in the premature-retry branch.
