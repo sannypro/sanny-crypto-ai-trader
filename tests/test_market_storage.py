@@ -941,7 +941,7 @@ async def test_postgres_readiness_summary_excludes_unclosed_historical_rows_befo
         assert summary is not None
         for interval in required_counts:
             assert summary[interval]["candle_count"] == 2
-            assert summary[interval]["last_ts"] == now_ms - duration_ms
+            assert summary[interval]["last_ts"] == now_ms - interval_ms[interval]
             assert summary[interval]["invalid_or_unclosed_count"] == 0
             assert summary[interval]["invalid_ohlc_count"] == 0
             assert summary[interval]["gap_count"] == 0
