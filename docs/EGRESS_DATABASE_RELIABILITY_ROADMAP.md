@@ -905,8 +905,8 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 ### PostgreSQL integration and index evidence
 
 - The GitHub Actions workflow runs a disposable PostgreSQL 16 service. Its integration test inserts isolated fixture candles and exercises the actual PostgreSQL `DISTINCT ON` revision-selection query and timestamp keyset pagination, including closed/open revisions. The job passed in runs #1389 and #1390.
-- This is a real PostgreSQL execution test in an ephemeral CI database, **not** a connection to the user's Supabase project and **not** a production query-plan benchmark.
-- The checked-in interval-query migration creates a partial index for candle events with pair/timeframe/timestamp/revision keys. A separate standalone SQL file proposes a narrower closed-candle partial index. Deployed index presence and live `EXPLAIN (ANALYZE, BUFFERS)` performance remain unverified; do not infer either from repository files.
+- The disposable PostgreSQL CI test is separate from the linked Supabase production read-only plan audit recorded below; CI integration alone is not production evidence.
+- The checked-in interval-query migration and standalone closed-candle partial-index proposal are distinct artifacts. The linked primary Supabase database's deployed closed-candle index and bounded live `EXPLAIN (ANALYZE, BUFFERS)` plans were verified in the 2026-12-08 follow-up below; broader pair/timeframe workload performance remains unbenchmarked.
 
 ### Remaining Stage 4.2 exit work
 
@@ -916,7 +916,7 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 - Full production 1m/5m/15m coverage/freshness acceptance has not been established. Fixture parity and CI integration tests are not production acceptance evidence.
 - No production Supabase backfill writes, schema/index changes, archive provisioning, or Render deployment are authorized in this isolated phase.
 
-**Exit status: in progress.** Reader parity, checkpoint idempotency, and disposable PostgreSQL query execution are covered. Restart continuity, deployed index/query-plan verification, and full production coverage acceptance remain open. Stage 4.3 remains gated on measured retention needs and an approved cost comparison.
+**Exit status: in progress.** Reader parity, checkpoint idempotency, disposable PostgreSQL integration, and a bounded production index/query-plan sample are covered. Restart continuity and full production coverage acceptance remain open. Stage 4.3 remains gated on measured retention needs and an approved cost comparison.
 
 
 ### Stage 4.2 follow-up — trade replay source completeness audit (2026-12-08)
