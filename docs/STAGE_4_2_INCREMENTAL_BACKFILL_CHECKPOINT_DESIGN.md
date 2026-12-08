@@ -73,3 +73,18 @@ The checkpoint write occurs only after the source response passes pair/timeframe
 ## Current conclusion
 
 Stage 4.2 has started with a source-level checkpoint gap identified. No implementation change or production mutation has been made. The next implementation slice is the isolated checkpoint-fingerprint model and the regression tests above; production adoption remains a separate approval gate.
+
+
+## Exact-head validation (2026-12-08 11:23 UTC)
+
+Head commit: `5dbae2fac5353f65c236c4f7182eab5cec9cbf8a`.
+
+- Ruff: passed.
+- Pytest: **516 passed, 5 skipped**.
+- Secret history audit: passed.
+- Dashboard Tailwind build: passed.
+- Stage 3.2 PostgreSQL Risk Snapshot: passed.
+- Stage 3.2 PostgreSQL Performance Summary: passed.
+- Stage 3.2 PostgreSQL Activity Analytics: passed.
+
+The SQLite repository test exercises the actual bounded batched timestamp-membership SQL, including historical-source acceptance, closed stream-candle acceptance, open stream-candle exclusion, and pair/timeframe isolation. These checks validate the isolated implementation; they do not authorize deployment of the additive production table.
