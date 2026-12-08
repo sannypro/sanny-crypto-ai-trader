@@ -179,6 +179,18 @@ class PaperShadowTradeTracker:
                         results[horizon] = current
                         continue
 
+                    last_checked_at_ms = current.get("last_checked_at_ms")
+                    if last_checked_at_ms is not None:
+                        try:
+                            recently_checked = (
+                                now - int(last_checked_at_ms) < self.check_interval_ms
+                            )
+                        except (TypeError, ValueError):
+                            recently_checked = False
+                        if recently_checked:
+                            results[horizon] = current
+                            continue
+
                     mark = next(
                         (item for item in candles if item[0] >= target_at_ms),
                         None,
