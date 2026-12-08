@@ -1,4 +1,5 @@
 from decimal import Decimal
+import os
 
 from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
@@ -827,5 +828,121 @@ async def test_sqlite_repository_bulk_appends_events_and_returns_inserted_ids():
         assert await repository.append_events_with_ids([first, second]) == set()
         rows = await repository.list_events(limit=10)
         assert {row.event_id for row in rows} == {first.event_id, second.event_id}
+    finally:
+        await repository.close()
+
+
+
+@pytest.mark.asyncio
+async def test_sqlite_candle_history_revision_heavy_pages_have_stable_limits_and_no_gaps():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        start = 1_800_000_000_000
+        expected_latest_received = {}
+        for offset in range(17):
+            timestamp = start + offset * 60_000
+            base_received = timestamp + 10
+            base = _candle_event("btc_jpy", "1min", timestamp, base_received)
+            assert await repository.append_event(base)
+            expected_latest_received[timestamp] = base_received
+            if offset % 2 == 0:
+                revised_received = timestamp + 20
+                revised = _candle_event(
+                    "btc_jpy", "1min", timestamp, revised_received,
+                    source="aggregated_trade",
+                )
+                assert await repository.append_event(revised)
+                expected_latest_received[timestamp] = revised_received
+                # An open revision must not consume the page's distinct-candle budget.
+                open_revision = _candle_event(
+                    "btc_jpy", "1min", timestamp, timestamp + 30,
+                    source="aggregated_trade", is_closed=False,
+                )
+                assert await repository.append_event(open_revision)
+
+        collected = []
+        end_timestamp = None
+        while True:
+            page = await repository.list_candle_events_page(
+                pair="btc_jpy",
+                interval="1min",
+                limit=3,
+                start_timestamp_ms=start,
+                end_timestamp_ms=end_timestamp,
+            )
+            if not page:
+                break
+            assert len(page) <= 3
+            collected.extend(page)
+            end_timestamp = page[-1].event_timestamp_ms
+            if end_timestamp == start:
+                break
+
+        timestamps = [row.event_timestamp_ms for row in collected]
+        assert timestamps == sorted(expected_latest_received, reverse=True)
+        assert len(timestamps) == len(set(timestamps)) == 17
+        assert {
+            row.event_timestamp_ms: row.received_at_ms for row in collected
+        } == expected_latest_received
+    finally:
+        await repository.close()
+
+
+
+@pytest.mark.asyncio
+async def test_postgres_live_candle_history_revisions_and_keyset_pagination():
+    database_url = os.getenv("SANNY_TEST_POSTGRES_URL")
+    if not database_url:
+        pytest.skip("SANNY_TEST_POSTGRES_URL is not configured")
+    repository = SQLAlchemyMarketEventRepository(database_url)
+    await repository.initialize()
+    try:
+        start = 1_800_100_000_000
+        events = []
+        expected = {}
+        for offset in range(7):
+            timestamp = start + offset * 60_000
+            base = _candle_event("pg_test_btc_jpy", "1min", timestamp, timestamp + 10)
+            events.append(base)
+            expected[timestamp] = base.received_at_ms
+            if offset % 2 == 0:
+                revision = _candle_event(
+                    "pg_test_btc_jpy", "1min", timestamp, timestamp + 20,
+                    source="aggregated_trade",
+                )
+                events.append(revision)
+                expected[timestamp] = revision.received_at_ms
+                events.append(
+                    _candle_event(
+                        "pg_test_btc_jpy", "1min", timestamp, timestamp + 30,
+                        source="aggregated_trade", is_closed=False,
+                    )
+                )
+        await repository.append_events(events)
+
+        collected = []
+        end_timestamp = None
+        while True:
+            page = await repository.list_candle_events_page(
+                pair="pg_test_btc_jpy",
+                interval="1min",
+                limit=2,
+                start_timestamp_ms=start,
+                end_timestamp_ms=end_timestamp,
+            )
+            if not page:
+                break
+            collected.extend(page)
+            end_timestamp = page[-1].event_timestamp_ms
+            if end_timestamp == start:
+                break
+
+        timestamps = [row.event_timestamp_ms for row in collected]
+        assert timestamps == sorted(expected, reverse=True)
+        assert len(timestamps) == len(set(timestamps)) == 7
+        assert {
+            row.event_timestamp_ms: row.received_at_ms for row in collected
+        } == expected
     finally:
         await repository.close()

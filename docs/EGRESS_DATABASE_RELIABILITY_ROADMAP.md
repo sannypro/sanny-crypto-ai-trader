@@ -883,3 +883,100 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 ### Stage 4.1 exit decision
 
 **Audit complete; no production changes.** The ingestion, persistence, checkpoint, primary candle-reader, dependent consumer, and retention-policy surfaces have been mapped sufficiently to start Stage 4.2 as an isolated correctness-test phase. Stage 4.2 must first cover restart continuity, exact timestamp/checkpoint idempotency, reader parity (especially analysis/intelligence versus backtest), revision selection, closed-candle eligibility, and retry fairness. Use disposable SQLite/PostgreSQL or deterministic synthetic fixtures only. No production Supabase backfill writes, schema changes, or archive provisioning are authorized by this audit. Stage 4.3 remains gated on measured retention needs and an approved cost comparison.
+
+
+## Stage 4.2 — isolated candle-reader and checkpoint correctness (2026-12-08; in progress)
+
+**Latest verified code commit:** `fb23536d9d170044db625fd04d42fea80726b0ce` on `test/stage-4-2-candle-reader-parity`. GitHub Actions run [#1389](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48006340714) passed the full suite (**521 passed, 5 skipped**, Ruff **All checks passed**) and PostgreSQL 16 integration (**1 passed, 23 deselected**). Follow-up CI run [#1390](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48006346020) also completed successfully: both the full `test` job and the disposable PostgreSQL 16 integration job passed. PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
+
+### Implemented and verified in isolated tests
+
+- Technical-analysis and market-intelligence prefer the canonical `list_candle_events(pair, interval, limit=1000)` repository path. A compatibility fallback remains for legacy/lightweight integrations, but it calls `list_events(limit=1000)` with no offset/cursor pagination. That fallback is best-effort only: mixed intervals or revision-heavy histories can consume the 1,000-event window before enough target-interval candles are seen. Do not describe fallback results as complete or equivalent to the canonical reader.
+- Both consumers reject explicitly open candles. A legacy row with no `is_closed` value is admitted only when its source is `rest_historical`, the timeframe is supported, and the candle interval has elapsed.
+- Service-level revision tests use repositories that deliberately return uncollapsed revisions; Analysis and Intelligence each select the expected candle by `(received_at_ms, event_id)`. Intelligence's test captures the candles passed to its engine and verifies the selected latest close.
+- Legacy-only repository tests demonstrate that 1,000 newer events from another timeframe can fill the compatibility fallback window.
+- Regression fixtures verify that a later open aggregate revision cannot displace the latest eligible closed candle.
+- A six-scenario readiness parity matrix compares summary-based and full-frame results for missing 1m coverage, 5m gaps, invalid 15m OHLC, stale latest 1m, future 5m close, and timeframe overlap.
+- Boundary tests verify common timeframe overlap at 9,585 minutes passes while 9,584 fails, and 1m freshness at 300 seconds passes while 301 seconds is stale.
+- Revision-heavy SQLite pagination covers 17 timestamps, multiple closed revisions and open snapshots, page size 3, and verifies no gaps/overlap and latest eligible revision selection.
+- Backfill crash-recovery and partial-coverage tests verify that persisted timestamps are recognized after interruption and checkpoints complete only after exact requested coverage is present.
+- A processor-restart test verifies durable trade-event duplicate suppression, while explicitly demonstrating that a new process starts with an empty in-memory open-candle aggregator. This does **not** prove open-bucket restoration or uninterrupted trade-derived candle continuity.
+
+### PostgreSQL integration and index evidence
+
+- The GitHub Actions workflow runs a disposable PostgreSQL 16 service. Its integration test inserts isolated fixture candles and exercises the actual PostgreSQL `DISTINCT ON` revision-selection query and timestamp keyset pagination, including closed/open revisions. The job passed in runs #1389 and #1390.
+- The disposable PostgreSQL CI test is separate from the linked Supabase production read-only plan audit recorded below; CI integration alone is not production evidence.
+- The checked-in interval-query migration and standalone closed-candle partial-index proposal are distinct artifacts. The linked primary Supabase database's deployed closed-candle index and bounded live `EXPLAIN (ANALYZE, BUFFERS)` plans were verified in the 2026-12-08 follow-up below; broader pair/timeframe workload performance remains unbenchmarked.
+
+### Remaining Stage 4.2 exit work
+
+- Keep the compatibility fallback's no-pagination/1,000-event limitation documented. Do not add an unbounded scan, silently increase the limit, or break legacy integrations without a deliberate follow-up decision.
+- Open 1m/5m/15m aggregate buckets remain process-local. Raw trades are persisted before aggregation, but no bounded pair + event-time replay reader currently exists to rebuild open buckets after restart.
+- A safe recovery design must replay a complete bounded window per pair, prove the window is not truncated (and fail closed if the cap is reached), rebuild 1m/5m/15m buckets in timestamp order, and avoid duplicating already-persisted closed candles. Do not restore from an arbitrary `list_events(limit=1000)` slice or persist every open snapshot as a workaround.
+- Full production 1m/5m/15m coverage/freshness acceptance has not been established. Fixture parity and CI integration tests are not production acceptance evidence.
+- No production Supabase backfill writes, schema/index changes, archive provisioning, or Render deployment are authorized in this isolated phase.
+
+**Exit status: in progress.** Reader parity, checkpoint idempotency, disposable PostgreSQL integration, and a bounded production index/query-plan sample are covered. Restart continuity and full production coverage acceptance remain open. Stage 4.3 remains gated on measured retention needs and an approved cost comparison.
+
+
+### Stage 4.2 follow-up — trade replay source completeness audit (2026-12-08)
+
+A focused read-only review of `BitbankPublicClient.get_transactions`, `MarketDataProcessor`, and the event repository clarifies why open-bucket recovery must remain blocked until the source contract is proven:
+
+- `get_transactions(pair, date)` makes one date-addressed REST request and parses the returned `transactions` array. Bitbank's official Japanese public API documentation describes the date-specified endpoint as returning all executions for that date; the English documentation describes it as transaction history for the date. The API shape exposes no page token, offset, cursor, or expected-count field. This is a documented source contract, but the client currently has no independent way to detect a truncated response or verify a complete day against an exchange-provided count.
+- The processor persists each normalized trade with the exchange transaction ID incorporated into its deterministic event identity. The event table can therefore suppress duplicate replays, but it cannot by itself prove that a REST response contains every trade for a requested time window.
+- The existing generic `list_events` reader is limited to 1,000 rows, ordered by receive time, and has no event-time keyset cursor. It is not a safe replay source for rebuilding aggregator state.
+- Replaying only the current 15-minute wall-clock bucket would not restore an older still-open bucket after a long quiet period or delayed restart. Conversely, replaying a fixed recent window without proving completeness could silently omit trades and produce incorrect OHLCV.
+- Rebuilding an aggregator from persisted trades also needs a concurrency boundary: live stream trades arriving during replay must not be lost, double-counted, or applied out of timestamp order.
+
+**Decision:** no recovery implementation is enabled or merged in this follow-up. Bitbank's published Japanese API contract supports using a date-addressed daily response as the intended replay source, but before production use the client must impose a defensive maximum response size and fail closed if that cap is reached, validate every returned trade and the requested UTC date boundary, and document that truncation cannot be independently detected from a response count. A correct design also needs a bounded event-time keyset reader over persisted trades, a safe live-ingestion handoff, and tests for quiet-period restart, page-cap exhaustion, out-of-order arrival, and duplicate replay. If the exchange cannot provide or substantiate a complete replay window, the system must fail closed and use authoritative closed REST candles for history rather than fabricate trade-derived OHLCV continuity.
+
+This audit is code-level evidence only; it does not establish Bitbank's server-side response completeness, production trade retention, or the presence of all expected transactions in the database. No application behavior, schema, indexes, production rows, backfill tasks, Render deployment, or trading mode changed.
+
+### Stage 4.2 follow-up — aggregation concurrency boundary audit (2026-12-08)
+
+A second read-only processor audit identified a concrete ordering gap that must be addressed before any restart replay is implemented:
+
+- `ingest_transactions` and `ingest_transaction_events` acquire `_write_semaphore` while validating and persisting accepted trade events, and commit quality-gate state before releasing the lock.
+- Both methods then iterate the accepted trades and call `CandleAggregator.add_trade` **after** the semaphore has been released. The compatibility `_ingest_trade` path similarly persists through `ingest_event` and aggregates afterward.
+- Consequently, the semaphore serializes database writes and quality-gate mutation, but it does not serialize the corresponding aggregator mutations. Two concurrent ingestion batches can persist in one order and reach the in-memory aggregator in another order. The current FIFO grouping behavior preserves order inside one supplied batch, not across concurrent callers or a REST-replay/live-stream handoff.
+- The aggregator ignores a trade whose bucket is older than the currently open bucket. If asynchronous batch completion reorders trades across bucket boundaries, a late-applied earlier trade can be skipped rather than incorporated into its original bucket. This is especially material for replay, delayed arrivals, and concurrent stream ingestion.
+
+**Required design invariant before implementation:** for each pair, the accepted-trade persistence decision and the matching aggregator application must have a single explicit ordering boundary, and replay must establish a deterministic handoff point with live stream ingestion. The design must specify how it buffers or pauses live events during replay, how it orders by `(executed_at, transaction_id)`, how it handles trades arriving behind the replay watermark, and how it resumes without double-counting. A global lock may be considered only after measuring its effect on unrelated pairs and the shared database write path; do not assume the existing write semaphore already provides this guarantee.
+
+**Required isolated regression coverage:** (1) two concurrent ingestion batches deliberately paused between persistence and aggregation, proving aggregation order is deterministic; (2) a replay/live overlap with trades on both sides of a candle boundary; (3) a late trade older than the current bucket, with an explicit policy rather than silent omission; (4) duplicate trade delivery across replay and stream handoff; and (5) cancellation or repository failure during the handoff. Tests must use disposable repositories and synthetic trades only.
+
+**Decision:** no ingestion or aggregation code was changed in this audit. Do not add replay pagination or enable restart recovery until this ordering invariant and the source-completeness guard are designed together. No production database, schema, index, backfill, Render deployment, or live-trading state changed.
+
+
+### Stage 4.2 follow-up — production ingestion call-graph audit (2026-12-08)
+
+A read-only call-site review narrows the concurrency finding above and identifies the current production ordering boundary:
+
+- `main.py` creates one shared `MarketDataProcessor` and starts one `BitbankStreamIngestor.run()` background task. That task has one consumer loop: it dequeues one event/batch, awaits `_process_event_batch_safely`, and only then dequeues the next. `_process_event_batch_safely` shields the already-dequeued batch to completion during cancellation. The production stream worker therefore does not currently dispatch multiple transaction batches concurrently from its own consumer loop.
+- `BitbankPublicStream` stores transaction envelopes in a separate FIFO queue; `get_event_batch` drains only contiguous transaction envelopes, preserving their queue order and limiting a batch to the transaction burst budget. `ingest_transaction_events` preserves envelope order and sorts trades within each envelope by `(executed_at, transaction_id)`. This is the existing live-stream serialization mechanism; it is stronger than the global repository semaphore alone for this one consumer path.
+- The transaction queue is bounded. When full, `_handle_message` removes the oldest queued transaction envelope before adding the new one, increments explicit dropped-transaction metrics, and does not silently preserve every trade. Queue overflow is therefore a known data-loss boundary, not a recoverable guarantee. Any future replay/reconciliation design must treat a nonzero transaction-drop counter as a continuity alarm and reconcile from an authoritative complete source.
+- The recurring REST candle refresh fetches pairs concurrently but calls `processor.ingest_candles` for each completed pair batch from its single refresh worker. Historical backfill processes claimed tasks sequentially and calls `processor.ingest_candles`; these paths persist closed REST candles and do not call `CandleAggregator.add_trade`. They can contend for the processor's repository write semaphore, but they do not currently race the in-memory trade aggregator.
+- The post-semaphore aggregation gap remains a real processor-level API hazard for concurrent direct callers, compatibility `_ingest_trade`, or a future replay/live handoff. The call-site audit does not demonstrate that the current single stream worker is concurrently applying its own batches. It also does not establish that future recovery can safely overlap the stream.
+
+**Design decision refined:** do not add a per-pair lock or queue speculatively. The current live stream already has one FIFO consumer, while REST candle writers do not mutate the trade aggregator. A future replay feature should first define an explicit per-pair replay/live barrier (including queue overflow and reconnect/drop reconciliation) and then choose whether a per-pair actor/queue or lock is needed. Independently, either make the processor's aggregation ordering invariant safe for concurrent direct callers or constrain/document that API as single-consumer before exposing replay. Do not change current ingestion behavior in this documentation audit.
+
+No application code, production data, schema/index, backfill state, Render deployment, or trading mode changed.
+
+## Stage 4.2 follow-up — live PostgreSQL reader plan observation (2026-12-08)
+
+Read-only inspection of the linked `sanny-crypto-ai-trader` Supabase primary database (PostgreSQL 17.12, ap-northeast-1) confirmed the production index `ix_market_events_pair_interval_closed_ts_v2` exists. Its definition matches the pair + JSON interval + descending event timestamp/revision key and the closed-candle partial predicate used by the canonical reader. The table's planner estimate was approximately 1,013,297 rows.
+
+Ran bounded `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` for the canonical `DISTINCT ON (event_timestamp_ms)` reader shape, pair `btc_jpy`, each timeframe, and `LIMIT 1000`:
+
+| Interval | Actual rows returned | Index rows consumed | Execution time | Shared blocks hit/read |
+| --- | ---: | ---: | ---: | ---: |
+| 1min | 1,000 | 1,859 | 91.919 ms | 1,726 / 0 |
+| 5min | 1,000 | 1,016 | 394.905 ms | 404 / 132 |
+| 15min | 1,000 | 1,028 | 200.963 ms | 250 / 90 |
+
+All three plans used `ix_market_events_pair_interval_closed_ts_v2` with pair and interval as index conditions, then `Unique` for timestamp revision selection and `Limit`. No explicit sort node or temporary blocks appeared. The 5min and 15min observations included shared-buffer reads; timings are single-run observations and should not be treated as stable latency SLOs. The 1min query was cache-hot (zero shared reads). This is actual linked production PostgreSQL evidence, unlike the disposable PostgreSQL CI test, but it is only one pair/timeframe/limit sample and not a full workload benchmark.
+
+A separate bounded 100-row non-deduplicating query plan also used the same index and completed in 3.233 ms; it is diagnostic only and not a substitute for the canonical DISTINCT ON measurement.
+
+No SQL writes, DDL, index changes, migrations, data changes, backfills, or Supabase branches were performed. The EXPLAIN ANALYZE statements were SELECT-only. No Render deployment or trading-mode change.

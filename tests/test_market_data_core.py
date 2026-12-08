@@ -766,3 +766,29 @@ async def test_processor_transaction_batch_persists_closed_candles_after_trade_b
     assert candles[0].received_at_ms == second_received
     assert repo.single_append_calls == 1
     assert processor.metrics["aggregated_candle_updates"] == 1
+
+@pytest.mark.asyncio
+async def test_persisted_trade_is_not_reaggregated_after_processor_restart():
+    """The durable trade ID prevents replay, even though open bars are process-local."""
+    repository = MemoryRepository()
+    timestamp_ms = int(time.time() * 1000)
+    transaction = _trade(987654321, timestamp_ms, "100", "0.25")
+
+    first_process = MarketDataProcessor(repository)
+    first = await first_process.ingest_transactions(
+        "btc_jpy", [transaction], received_at_ms=timestamp_ms
+    )
+    assert first.accepted == 1
+    assert len(first_process.candle_aggregator.current("btc_jpy")) == 3
+
+    # Simulate a process restart: the durable event repository survives,
+    # while the new processor starts with an empty in-memory aggregator.
+    restarted_process = MarketDataProcessor(repository)
+    replay = await restarted_process.ingest_transactions(
+        "btc_jpy", [transaction], received_at_ms=timestamp_ms
+    )
+
+    assert replay.accepted == 0
+    assert replay.duplicates == 1
+    assert len(repository.events) == 1
+    assert restarted_process.candle_aggregator.current("btc_jpy") == []
