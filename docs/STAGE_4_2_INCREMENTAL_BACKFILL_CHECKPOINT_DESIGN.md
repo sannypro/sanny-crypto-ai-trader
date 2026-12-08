@@ -232,3 +232,16 @@ The workflow and runner configuration were checked to quantify the fairness ques
 - This is a deterministic capacity calculation, not an observed production backlog measurement. It assumes one hourly fresh-market-data/backfill invocation is actually completed, each eligible pair remains in the task universe, and each task consumes one budget slot. GitHub Actions scheduling is best-effort, so missed or delayed cycles reduce service capacity. The actual eligible/backfill pair count may be substantially below the 200-pair hard cap.
 
 Conclusion: under the documented 43-pair audit-universe scenario and the configured hourly cadence, the nominal budget is sufficient to service new daily arrivals and progressively drain a finite initial backlog. The hard-cap worst case of 200 continuously eligible pairs is not capacity-stable. Before raising the task budget or changing scheduling, observe actual eligible-pair counts, cycle completion frequency, unvisited-task counts, and oldest pending task age. No scheduler cadence, budget, strategy, or production configuration was changed.
+
+
+## Production scheduler-state snapshot (read-only, 2026-12-08 20:45 UTC)
+
+A read-only aggregate query against the production Supabase `paper_scheduler_jobs` table was used to check the existing backfill scheduler state. No rows were modified.
+
+- 1,488 historical `candle-bf-*` scheduler rows existed in total; all 1,488 had `last_state='completed'` at query time.
+- Within the current nine-day task horizon (UTC task dates 2026-11-29 through 2026-12-07), there were exactly 1,161 rows across 43 distinct pairs (43 × 9 × 3), all 1,161 in completed state.
+- The aggregate found zero retryable (error/partial/empty), running, interrupted, or never-run backfill rows in the current horizon.
+- Another 327 completed scheduler rows predated the current rolling horizon. These are existing scheduler-job records, not proof that the new fingerprint checkpoint table exists or that every old task would pass the new exact timestamp-set verification.
+- The most recent persisted `autonomous-paper-entry` scheduler row was `no_trade`, completed at 2026-12-08 20:46:41 UTC. That status is not a backfill failure; it only records the paper-entry cycle outcome.
+
+This snapshot supports that the current production scheduler had no recorded unfinished backfill jobs at that instant and that the observed rolling horizon matched the 43-pair census. It is a point-in-time scheduler-state observation, not a durable guarantee of future arrivals, a candle-level completeness audit, or validation of the not-yet-deployed Stage 4.2 fingerprint implementation. The new checkpoint table remains unmerged/uncreated in production. No production schema, candle data, paper ledger, or scheduler state was changed.
