@@ -80,7 +80,7 @@ class MarketIntelligenceService:
                 revisions[candle.timestamp] = (event.received_at_ms, event.event_id, candle)
 
         candles = [
-            item[1]
+            item[2]
             for item in sorted(revisions.values(), key=lambda item: item[2].timestamp)
         ][-limit:]
         if not candles:
