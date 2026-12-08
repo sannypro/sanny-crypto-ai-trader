@@ -21,46 +21,208 @@ def _encoded_size(payload: dict) -> int:
     )
 
 
-def _activity_page() -> dict:
-    decisions = [
-        {
-            "audit_id": f"{index:032x}",
-            "generated_at_ms": 1_800_000_000_000 - index * 1000,
-            "state": "no_trade" if index % 3 else "entry_blocked",
-            "selected_pair": "btc_jpy" if index % 2 else None,
-            "scanner_eligible_pairs": 43,
-            "pairs_evaluated": 8,
-            "decision_summary": {
-                "version": 1,
-                "ai_state": "reviewed",
-                "python_state": "blocked",
-                "reason_codes": ["risk_gate", "spread_limit"],
-            },
-        }
-        for index in range(20)
-    ]
+def _activity_page(limit: int = 20) -> dict:
+    """Representative page with bounded per-decision pair and reason projections."""
+    all_decisions = []
+    for index in range(20):
+        pair_summaries = []
+        for pair_index in range(8):
+            pair = f"pair{pair_index:02d}_jpy"
+            pair_summaries.append(
+                {
+                    "pair": pair,
+                    "ai": {
+                        "market_bias": "neutral",
+                        "trend_state": "mixed",
+                        "momentum_state": "moderate",
+                        "volatility_risk": "medium",
+                        "liquidity_risk": "low",
+                        "news_risk": "unknown",
+                        "abstain": False,
+                        "model_used": "gemini-2.5-flash",
+                        "fallback_used": False,
+                    },
+                    "python": {
+                        "state": "rejected",
+                        "news_guard_state": "clear",
+                        "error_type": None,
+                        "passing_strategies": [
+                            "trend_pullback",
+                            "breakout_20",
+                            "balanced_momentum",
+                        ],
+                        "rejection_reasons": [
+                            f"spread_limit:{pair}",
+                            f"risk_gate:{pair}",
+                        ],
+                    },
+                }
+            )
+        rejection_reasons = [
+            f"scanner_candidate_rejected:pair{reason_index:02d}_jpy:"
+            + "synthetic_detail_" * 5
+            for reason_index in range(40)
+        ]
+        all_decisions.append(
+            {
+                "audit_id": f"{index:032x}",
+                "generated_at_ms": 1_800_000_000_000 - index * 1000,
+                "state": "no_trade" if index % 3 else "entry_blocked",
+                "scanner_eligible_pairs": 43,
+                "pairs_evaluated": 8,
+                "selected_pair": "btc_jpy",
+                "selected_strategy": "balanced_momentum",
+                "selection_status": "reviewed",
+                "decision_summary_json": {
+                    "version": 1,
+                    "pairs": pair_summaries,
+                    "rejection_reasons": rejection_reasons,
+                    "execution": {
+                        "state": "not_attempted",
+                        "pair": None,
+                        "strategy": None,
+                    },
+                },
+                "gemini_assessments_json": [
+                    {"pair": pair["pair"], **pair["ai"]}
+                    for pair in pair_summaries
+                ],
+                "python_validations_json": [
+                    {"pair": pair["pair"], **pair["python"]}
+                    for pair in pair_summaries
+                ],
+                "rejection_reasons_json": rejection_reasons,
+                "execution_summary_json": None,
+            }
+        )
+
+    if not 1 <= limit <= len(all_decisions):
+        raise ValueError("Synthetic activity limit is outside the fixture range.")
+    decisions = all_decisions[:limit]
     return {
         "environment": "paper",
         "live_trading_enabled": False,
         "generated_at_ms": 1_800_000_000_000,
         "decisions": decisions,
-        "has_more": True,
-        "next_cursor": {
-            "generated_at_ms": decisions[-1]["generated_at_ms"],
-            "audit_id": decisions[-1]["audit_id"],
-        },
+        "has_more": len(all_decisions) > limit,
+        "next_cursor": (
+            {
+                "generated_at_ms": decisions[-1]["generated_at_ms"],
+                "audit_id": decisions[-1]["audit_id"],
+            }
+            if len(all_decisions) > limit
+            else None
+        ),
         "analytics": {
+            "generated_at_ms": 1_800_000_000_000,
+            "timezone": "Asia/Tokyo",
             "local_date": "2027-01-15",
-            "today": {
-                "total_decisions": 20,
-                "entries": 2,
-                "blocked": 8,
-                "no_trade": 10,
+            "today_start_ms": 1_799_977_200_000,
+            "all_time": {
+                "total_decisions": 1000,
+                "state_counts": {
+                    "no_trade": 700,
+                    "entry_blocked": 250,
+                    "filled": 50,
+                },
+                "no_trade_count": 700,
+                "no_trade_rate_pct": "70",
+                "filled_decisions_count": 50,
+                "order_linked_decisions_count": 50,
+                "fill_linked_decisions_count": 48,
+                "unlinked_filled_decisions_count": 0,
+                "selected_strategy_counts": {
+                    "balanced_momentum": 400,
+                    "trend_pullback": 350,
+                    "breakout_20": 250,
+                },
+                "scanner_eligible_pair_evaluations": 43000,
+                "evaluated_pair_total": 43000,
+                "rejection_reason_counts": [
+                    {
+                        "reason": f"synthetic_reason_{reason_index:02d}_"
+                        + "x" * 200,
+                        "count": reason_index + 1,
+                    }
+                    for reason_index in range(20)
+                ],
+                "rejection_reason_sample_limit": 100,
+                "rejection_reason_sampled_decisions": 100,
+                "rejection_reason_counts_complete": False,
+                "gemini_model_assessment_counts": {
+                    "gemini-2.5-flash": 95,
+                    "openrouter/free": 5,
+                },
+                "gemini_decisions_with_model_metadata": 100,
+                "gemini_primary_model_decisions_count": 95,
+                "gemini_fallback_used_decisions_count": 5,
+                "gemini_fallback_decision_rate_pct": "5",
+                "gemini_model_usage_sample_limit": 100,
+                "gemini_model_usage_sampled_decisions": 100,
+                "gemini_model_usage_counts_complete": False,
             },
-            "sample_limit": 100,
+            "today": {
+                "total_decisions": 100,
+                "state_counts": {
+                    "no_trade": 70,
+                    "entry_blocked": 25,
+                    "filled": 5,
+                },
+                "no_trade_count": 70,
+                "no_trade_rate_pct": "70",
+                "filled_decisions_count": 5,
+                "order_linked_decisions_count": 5,
+                "fill_linked_decisions_count": 4,
+                "unlinked_filled_decisions_count": 0,
+                "selected_strategy_counts": {
+                    "balanced_momentum": 40,
+                    "trend_pullback": 35,
+                    "breakout_20": 25,
+                },
+                "scanner_eligible_pair_evaluations": 4300,
+                "evaluated_pair_total": 4300,
+                "rejection_reason_counts": [
+                    {
+                        "reason": f"synthetic_reason_{reason_index:02d}_"
+                        + "x" * 200,
+                        "count": reason_index + 1,
+                    }
+                    for reason_index in range(20)
+                ],
+                "rejection_reason_sample_limit": 100,
+                "rejection_reason_sampled_decisions": 100,
+                "rejection_reason_counts_complete": True,
+                "gemini_model_assessment_counts": {
+                    "gemini-2.5-flash": 95,
+                    "openrouter/free": 5,
+                },
+                "gemini_decisions_with_model_metadata": 100,
+                "gemini_primary_model_decisions_count": 95,
+                "gemini_fallback_used_decisions_count": 5,
+                "gemini_fallback_decision_rate_pct": "5",
+                "gemini_model_usage_sample_limit": 100,
+                "gemini_model_usage_sampled_decisions": 100,
+                "gemini_model_usage_counts_complete": True,
+            },
+            "realized_ledger_outcomes": {
+                "attribution_scope": "account_level_only",
+                "individual_decision_attribution_available": False,
+                "realized_pnl_jpy": "12000",
+                "realized_exit_count": 160,
+                "winning_exits": 100,
+                "losing_exits": 50,
+                "breakeven_exits": 10,
+                "gross_profit_jpy": "90000",
+                "gross_loss_jpy": "-78000",
+                "profit_factor": "1.15",
+                "note": (
+                    "Realized exits are account-level only. The current realized-exit "
+                    "ledger does not retain the originating decision/order ID, so "
+                    "these values are not attributed to individual decisions or strategies."
+                ),
+            },
         },
     }
-
 
 def _decision_detail() -> dict:
     return {
@@ -219,12 +381,31 @@ def _shadow_trades() -> dict:
             "pair": "btc_jpy",
             "strategy": "trend_pullback",
             "blocked_stage": "python",
+            "rejection_reasons_json": [
+                "spread_limit:btc_jpy",
+                "risk_gate:btc_jpy",
+                "trend_confirmation_missing:btc_jpy",
+            ],
             "entry_price_jpy": "10000000",
-            "status": "tracking",
-            "horizon_results": {
-                "1h": {"state": "pending"},
-                "4h": {"state": "pending"},
-                "24h": {"state": "pending"},
+            "horizon_results_json": {
+                "1h": {
+                    "state": "pending",
+                    "evaluated_at_ms": None,
+                    "mark_price_jpy": None,
+                    "return_pct": None,
+                },
+                "4h": {
+                    "state": "pending",
+                    "evaluated_at_ms": None,
+                    "mark_price_jpy": None,
+                    "return_pct": None,
+                },
+                "24h": {
+                    "state": "pending",
+                    "evaluated_at_ms": None,
+                    "mark_price_jpy": None,
+                    "return_pct": None,
+                },
             },
         }
         for index in range(100)
@@ -258,7 +439,6 @@ def _shadow_trades() -> dict:
         "items": items,
         "note": "Synthetic hypothetical markout fixture; no orders or ledger writes.",
     }
-
 
 def _performance() -> dict:
     return {
@@ -318,11 +498,12 @@ def _performance() -> dict:
 
 
 PAYLOAD_BUDGETS = {
-    "activity_page": (_activity_page, 24_000),
+    "activity_page_limit_1": (lambda: _activity_page(1), 50_000),
+    "activity_page_limit_20": (_activity_page, 450_000),
     "decision_detail": (_decision_detail, 12_000),
     "scheduler_status": (_scheduler_status, 4_000),
     "portfolio": (_portfolio, 32_000),
-    "shadow_trades": (_shadow_trades, 48_000),
+    "shadow_trades": (_shadow_trades, 90_000),
     "performance": (_performance, 8_000),
 }
 
