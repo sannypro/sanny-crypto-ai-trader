@@ -926,6 +926,10 @@ async def test_postgres_readiness_summary_excludes_unclosed_historical_rows_befo
             events.append(_candle_event(
                 pair, interval, now_ms, now_ms + 10, is_closed=False,
             ))
+            # Even a contradictory true flag must not make a future candle eligible.
+            events.append(_candle_event(
+                pair, interval, now_ms + duration_ms, now_ms + 20, is_closed=True,
+            ))
 
         assert await repository.append_events(events) == len(events)
         summary = await repository.get_candle_readiness_summary(
@@ -936,6 +940,7 @@ async def test_postgres_readiness_summary_excludes_unclosed_historical_rows_befo
         assert summary is not None
         for interval in required_counts:
             assert summary[interval]["candle_count"] == 2
+            assert summary[interval]["last_ts"] == now_ms - duration_ms
             assert summary[interval]["invalid_or_unclosed_count"] == 0
             assert summary[interval]["invalid_ohlc_count"] == 0
             assert summary[interval]["gap_count"] == 0
