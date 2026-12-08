@@ -226,6 +226,7 @@ paper_entry_decision_audits = Table(
     Column("python_validations_json", JSON, nullable=False),
     Column("rejection_reasons_json", JSON, nullable=False),
     Column("execution_summary_json", JSON, nullable=True),
+    Column("decision_summary_json", JSON, nullable=True),
 )
 Index(
     "ix_paper_entry_decisions_generated",
@@ -319,6 +320,10 @@ class SQLAlchemyPaperLedgerRepository:
                     "ALTER TABLE public.paper_realized_exits "
                     "ADD COLUMN IF NOT EXISTS sell_order_id VARCHAR(64)"
                 ))
+                await connection.execute(text(
+                    "ALTER TABLE public.paper_entry_decision_audits "
+                    "ADD COLUMN IF NOT EXISTS decision_summary_json JSONB"
+                ))
                 # initialize_metadata() already enables RLS and conditionally revokes
                 # public/anon/authenticated grants for every table in this metadata.
                 # Repeating unconditional REVOKE statements here causes redundant
@@ -329,6 +334,7 @@ class SQLAlchemyPaperLedgerRepository:
                     ("paper_positions", "entry_order_id", "VARCHAR(64)"),
                     ("paper_realized_exits", "entry_order_id", "VARCHAR(64)"),
                     ("paper_realized_exits", "sell_order_id", "VARCHAR(64)"),
+                    ("paper_entry_decision_audits", "decision_summary_json", "JSON"),
                 )
                 for table_name, column_name, column_type in migrations:
                     existing_columns = await connection.run_sync(
@@ -1026,6 +1032,52 @@ class SQLAlchemyPaperLedgerRepository:
             ],
             "execution_summary_json": execution_summary,
         }
+        # Compact list projection: retain only fields needed for filtering and
+        # status badges. Full thesis, observations, and detailed execution/risk
+        # evidence remain exclusively in the canonical audit columns.
+        pair_summaries = {}
+        for item in gemini_items:
+            pair = str(item.get("pair", "")).strip().lower()
+            if pair:
+                pair_summaries.setdefault(pair, {})["ai"] = {
+                    key: item[key]
+                    for key in (
+                        "market_bias", "trend_state", "momentum_state",
+                        "volatility_risk", "liquidity_risk", "news_risk",
+                        "abstain", "model_used", "fallback_used",
+                    )
+                    if key in item
+                }
+        for item in python_items:
+            pair = str(item.get("pair", "")).strip().lower()
+            if pair:
+                pair_summaries.setdefault(pair, {})["python"] = {
+                    key: item[key]
+                    for key in (
+                        "state", "news_guard_state", "error_type",
+                        "passing_strategies", "rejection_reasons",
+                    )
+                    if key in item
+                }
+        for reason in values["rejection_reasons_json"]:
+            pair = self._pair_from_decision_reason(reason)
+            if pair:
+                pair_summaries.setdefault(pair, {}).setdefault(
+                    "rejection_reasons", []
+                ).append(reason)
+        values["decision_summary_json"] = {
+            "version": 1,
+            "pairs": [
+                {"pair": pair, **summary}
+                for pair, summary in sorted(pair_summaries.items())
+            ],
+            "rejection_reasons": values["rejection_reasons_json"][:40],
+            "execution": ({
+                "state": execution_summary.get("state"),
+                "pair": execution_summary.get("pair"),
+                "strategy": execution_summary.get("strategy"),
+            } if execution_summary else None),
+        }
         shadow_rows = []
         horizon_ms = {
             "1h": 60 * 60 * 1000,
@@ -1468,9 +1520,20 @@ class SQLAlchemyPaperLedgerRepository:
                 & (audit_table.c.audit_id < before_audit_id),
             ))
 
+        list_columns = [
+            audit_table.c.audit_id,
+            audit_table.c.generated_at_ms,
+            audit_table.c.state,
+            audit_table.c.scanner_eligible_pairs,
+            audit_table.c.pairs_evaluated,
+            audit_table.c.selected_pair,
+            audit_table.c.selected_strategy,
+            audit_table.c.selection_status,
+            audit_table.c.decision_summary_json,
+        ]
         async with self.engine.connect() as connection:
             rows = (await connection.execute(
-                select(audit_table)
+                select(*list_columns)
                 .where(*conditions)
                 .order_by(
                     audit_table.c.generated_at_ms.desc(),
@@ -1479,8 +1542,47 @@ class SQLAlchemyPaperLedgerRepository:
                 .limit(limit + 1)
             )).mappings().all()
 
+            # Legacy rows have no projection. Fetch verbose evidence only for
+            # those IDs on this page, then derive an in-memory compact view.
+            legacy_ids = [
+                str(row["audit_id"])
+                for row in rows
+                if row["decision_summary_json"] is None
+            ]
+            legacy_rows = {}
+            if legacy_ids:
+                legacy_result = (await connection.execute(
+                    select(audit_table).where(audit_table.c.audit_id.in_(legacy_ids))
+                )).mappings().all()
+                legacy_rows = {
+                    str(row["audit_id"]): dict(row) for row in legacy_result
+                }
+
         has_more = len(rows) > limit
-        decisions = [dict(row) for row in rows[:limit]]
+        decisions = []
+        for item in rows[:limit]:
+            row = dict(item)
+            summary = row.pop("decision_summary_json")
+            if summary is None:
+                summary = self._build_legacy_decision_summary(
+                    legacy_rows.get(str(row["audit_id"]), {})
+                )
+            row["decision_summary_json"] = summary
+            row["gemini_assessments_json"] = [
+                {"pair": pair["pair"], **pair.get("ai", {})}
+                for pair in summary.get("pairs", [])
+                if pair.get("ai") is not None
+            ]
+            row["python_validations_json"] = [
+                {"pair": pair["pair"], **pair.get("python", {})}
+                for pair in summary.get("pairs", [])
+                if pair.get("python") is not None
+            ]
+            row["rejection_reasons_json"] = summary.get("rejection_reasons", [])
+            execution = summary.get("execution")
+            row["execution_summary_json"] = dict(execution) if execution else None
+            decisions.append(row)
+
         next_cursor = None
         if has_more and decisions:
             last = decisions[-1]
@@ -1493,6 +1595,88 @@ class SQLAlchemyPaperLedgerRepository:
             "has_more": has_more,
             "next_cursor": next_cursor,
         }
+
+    @staticmethod
+    def _build_legacy_decision_summary(row: dict) -> dict:
+        """Derive the compact list projection for a pre-migration audit row."""
+        pairs = {}
+        for item in row.get("gemini_assessments_json") or []:
+            if not isinstance(item, dict):
+                continue
+            pair = str(item.get("pair", "")).strip().lower()
+            if not pair:
+                continue
+            pairs.setdefault(pair, {})["ai"] = {
+                key: item[key]
+                for key in (
+                    "market_bias", "trend_state", "momentum_state",
+                    "volatility_risk", "liquidity_risk", "news_risk",
+                    "abstain", "model_used", "fallback_used",
+                )
+                if key in item
+            }
+        for item in row.get("python_validations_json") or []:
+            if not isinstance(item, dict):
+                continue
+            pair = str(item.get("pair", "")).strip().lower()
+            if not pair:
+                continue
+            pairs.setdefault(pair, {})["python"] = {
+                key: item[key]
+                for key in (
+                    "state", "news_guard_state", "error_type",
+                    "passing_strategies", "rejection_reasons",
+                )
+                if key in item
+            }
+        reasons = list(row.get("rejection_reasons_json") or [])
+        for reason in reasons:
+            pair = SQLAlchemyPaperLedgerRepository._pair_from_decision_reason(reason)
+            if pair:
+                pairs.setdefault(pair, {}).setdefault("rejection_reasons", []).append(reason)
+        execution = row.get("execution_summary_json")
+        return {
+            "version": 1,
+            "pairs": [
+                {"pair": pair, **summary}
+                for pair, summary in sorted(pairs.items())
+            ],
+            "rejection_reasons": reasons[:40],
+            "execution": ({
+                "state": execution.get("state"),
+                "pair": execution.get("pair"),
+                "strategy": execution.get("strategy"),
+            } if isinstance(execution, dict) else None),
+        }
+
+    @staticmethod
+    def _pair_from_decision_reason(reason: str) -> str | None:
+        """Extract a normalized pair suffix from a bounded decision reason."""
+        for candidate in str(reason).strip().lower().split(":"):
+            candidate = candidate.strip()
+            parts = candidate.split("_")
+            if (
+                len(parts) == 2
+                and all(part.isalnum() for part in parts)
+                and candidate.replace("_", "").isalnum()
+            ):
+                return candidate
+        return None
+
+    async def get_auto_entry_decision_detail(self, audit_id: str) -> dict | None:
+        """Return the complete private evidence for one decision audit."""
+        if (
+            len(audit_id) != 32
+            or any(char not in "0123456789abcdef" for char in audit_id)
+        ):
+            raise ValueError("Decision audit ID must be a 32-character lowercase hex ID.")
+        async with self.engine.connect() as connection:
+            row = (await connection.execute(
+                select(paper_entry_decision_audits).where(
+                    paper_entry_decision_audits.c.audit_id == audit_id
+                ).limit(1)
+            )).mappings().first()
+        return dict(row) if row is not None else None
 
     async def list_recent_auto_entry_decisions(self, *, limit: int = 50) -> list[dict]:
         """Read the newest private paper-entry decision audits."""

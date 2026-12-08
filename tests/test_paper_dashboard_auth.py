@@ -14,6 +14,7 @@ class FakePaperRepository:
     def __init__(self):
         self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         self.page_calls = []
+        self.detail_calls = []
         self.analytics_calls = 0
 
     async def list_auto_entry_decision_page(
@@ -34,6 +35,12 @@ class FakePaperRepository:
 
     async def list_recent_auto_entry_decisions(self, *, limit):
         return []
+
+    async def get_auto_entry_decision_detail(self, audit_id):
+        self.detail_calls.append(audit_id)
+        if audit_id == "a" * 32:
+            return {"audit_id": audit_id, "gemini_assessments_json": [{"thesis": "private"}]}
+        return None
 
     async def get_auto_entry_decision_analytics(self, *, now_ms, timezone_name, sample_limit):
         self.analytics_calls += 1
@@ -283,6 +290,22 @@ def test_activity_endpoint_returns_keyset_cursor_and_omits_repeated_analytics_on
     assert older.json()["analytics"] is None
     assert repository.page_calls[-1] == (1, 200, "a" * 32)
     assert repository.analytics_calls == 1
+
+
+def test_activity_detail_endpoint_requires_auth_and_returns_only_requested_audit():
+    client = make_client()
+    audit_id = "a" * 32
+    assert client.get(f"/api/v1/paper/activity/{audit_id}").status_code == 401
+    assert create_password(client).status_code == 200
+
+    detail = client.get(f"/api/v1/paper/activity/{audit_id}")
+    assert detail.status_code == 200
+    assert detail.json()["decision"]["audit_id"] == audit_id
+    assert detail.json()["decision"]["gemini_assessments_json"][0]["thesis"] == "private"
+    assert client.app.state.paper_ledger_repository.detail_calls == [audit_id]
+
+    assert client.get(f"/api/v1/paper/activity/{'b' * 32}").status_code == 404
+    assert client.get("/api/v1/paper/activity/not-an-id").status_code == 422
 
 
 def test_activity_endpoint_rejects_incomplete_or_malformed_cursor():

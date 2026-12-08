@@ -68,8 +68,77 @@ async def test_decision_audit_persists_bounded_gemini_python_and_rejection_evide
         assert row["rejection_reasons_json"] == [
             "python_strategy_validation_failed:btc_jpy"
         ]
+        summary = row["decision_summary_json"]
+        assert summary["version"] == 1
+        assert summary["pairs"] == [{
+            "pair": "btc_jpy",
+            "ai": {
+                "market_bias": "bullish",
+                "trend_state": "uptrend",
+                "momentum_state": "positive",
+                "volatility_risk": "moderate",
+                "liquidity_risk": "low",
+                "news_risk": "low",
+                "abstain": False,
+            },
+            "python": {
+                "state": "rejected",
+                "news_guard_state": "clear",
+                "passing_strategies": [],
+                "rejection_reasons": ["1min_ema_alignment_not_bullish"],
+            },
+            "rejection_reasons": [
+                "python_strategy_validation_failed:btc_jpy"
+            ],
+        }]
+        assert "thesis" not in str(summary)
+        assert "observations" not in str(summary)
         serialized = str(row)
         assert "must_not_be_persisted" not in serialized
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_decision_detail_returns_original_complete_evidence_and_rejects_invalid_ids():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        response = PaperAutoEntryCycleResponse(
+            state="no_trade",
+            generated_at_ms=NOW,
+            scanner_eligible_pairs=1,
+            pairs_evaluated=1,
+            gemini_assessments=[{
+                "pair": "btc_jpy",
+                "market_bias": "bullish",
+                "thesis": "Full private thesis remains available on demand.",
+                "observations": ["observation one", "observation two"],
+            }],
+            python_validations=[{
+                "pair": "btc_jpy",
+                "state": "rejected",
+                "rejection_reasons": ["confirmation_missing"],
+            }],
+            rejection_reasons=["python_strategy_validation_failed:btc_jpy"],
+        )
+        audit_id = await repository.record_auto_entry_decision(response)
+
+        detail = await repository.get_auto_entry_decision_detail(audit_id)
+        assert detail["audit_id"] == audit_id
+        assert detail["gemini_assessments_json"][0]["thesis"] == (
+            "Full private thesis remains available on demand."
+        )
+        assert detail["python_validations_json"][0]["rejection_reasons"] == [
+            "confirmation_missing"
+        ]
+        assert await repository.get_auto_entry_decision_detail("f" * 32) is None
+        with pytest.raises(ValueError, match="32-character lowercase hex"):
+            await repository.get_auto_entry_decision_detail("not-an-id")
     finally:
         await repository.close()
 
@@ -419,5 +488,106 @@ async def test_execution_audit_persists_numeric_risk_gate_explanation():
         assert Decimal(summary["daily_loss_remaining_jpy"]) == Decimal("2000")
         assert Decimal(summary["estimated_round_trip_cost_bps"]) == Decimal("44")
         assert Decimal(summary["estimated_risk_pct_of_equity"]) == Decimal("0.5")
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_paginated_decision_page_uses_compact_projection_and_legacy_fallback():
+    from sqlalchemy import update
+    from sanny_crypto.paper.storage import paper_entry_decision_audits
+
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        response = PaperAutoEntryCycleResponse(
+            state="no_trade",
+            generated_at_ms=NOW,
+            scanner_eligible_pairs=2,
+            pairs_evaluated=1,
+            gemini_assessments=[{
+                "pair": "btc_jpy",
+                "market_bias": "bullish",
+                "thesis": "Long private thesis that must not be in the list payload.",
+                "observations": ["private observation"],
+                "risk_flags": ["private detailed risk flag"],
+            }],
+            python_validations=[{
+                "pair": "btc_jpy",
+                "state": "rejected",
+                "rejection_reasons": ["confirmation_missing"],
+            }],
+            rejection_reasons=["python_strategy_validation_failed:btc_jpy"],
+        )
+        audit_id = await repository.record_auto_entry_decision(response)
+
+        page = await repository.list_auto_entry_decision_page(limit=20)
+        listed = page["decisions"][0]
+        assert listed["audit_id"] == audit_id
+        assert listed["gemini_assessments_json"][0]["market_bias"] == "bullish"
+        assert "thesis" not in listed["gemini_assessments_json"][0]
+        assert "observations" not in listed["gemini_assessments_json"][0]
+        assert listed["python_validations_json"][0]["state"] == "rejected"
+        assert "Long private thesis" not in str(listed)
+        assert "private observation" not in str(listed)
+        assert listed["decision_summary_json"]["version"] == 1
+        import json
+
+        full_detail = await repository.get_auto_entry_decision_detail(audit_id)
+        compact_bytes = len(json.dumps(listed, default=str, separators=(",", ":")).encode())
+        detail_bytes = len(json.dumps(full_detail, default=str, separators=(",", ":")).encode())
+        assert compact_bytes < detail_bytes
+
+        # Simulate a historical row created before the nullable summary column.
+        async with repository.engine.begin() as connection:
+            await connection.execute(
+                update(paper_entry_decision_audits)
+                .where(paper_entry_decision_audits.c.audit_id == audit_id)
+                .values(decision_summary_json=None)
+            )
+        legacy_page = await repository.list_auto_entry_decision_page(limit=20)
+        legacy = legacy_page["decisions"][0]
+        assert legacy["audit_id"] == audit_id
+        assert legacy["gemini_assessments_json"][0]["market_bias"] == "bullish"
+        assert "thesis" not in legacy["gemini_assessments_json"][0]
+        assert "Long private thesis" not in str(legacy)
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_decision_summary_column_migration_is_idempotent_on_sqlite():
+    assert SQLAlchemyPaperLedgerRepository._pair_from_decision_reason(
+        "market_snapshot_unavailable:eth_jpy:missing_closed_candle_history"
+    ) == "eth_jpy"
+
+    from sqlalchemy import inspect
+
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW + 1,
+        )
+        async with repository.engine.connect() as connection:
+            columns = await connection.run_sync(
+                lambda sync_connection: {
+                    item["name"]
+                    for item in inspect(sync_connection).get_columns(
+                        "paper_entry_decision_audits"
+                    )
+                }
+            )
+        assert "decision_summary_json" in columns
     finally:
         await repository.close()
