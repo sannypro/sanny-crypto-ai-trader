@@ -887,12 +887,14 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 
 ## Stage 4.2 — isolated candle-reader and checkpoint correctness (2026-12-08; in progress)
 
-**Latest verified code commit:** `7d4b1acdfa678608d77a1239e465d1728a091247` on `test/stage-4-2-candle-reader-parity`; GitHub Actions run [#1367](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48003925341) completed successfully (Ruff and pytest steps passed). PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
+**Latest verified code commit:** `8d86b1304aae64ffc7ac753aeb0a0fd477fc00a8` on `test/stage-4-2-candle-reader-parity`; GitHub Actions run [#1374](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48004767811) completed successfully: **518 passed, 4 skipped**, Ruff **All checks passed**. PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
 
 ### Implemented and verified in isolated tests
 
 - Technical-analysis and market-intelligence now prefer the canonical `list_candle_events(pair, interval, limit=1000)` repository path. A compatibility fallback remains for legacy/lightweight integrations, but it calls `list_events(limit=1000)` with no offset/cursor pagination. That fallback is therefore best-effort only: mixed intervals or revision-heavy histories can consume the 1,000-event window before enough target-interval candles are seen. Do not describe fallback results as complete or equivalent to the canonical reader; do not add an unbounded scan or silently break legacy integrations.
 - Both consumers reject explicitly open candles. A legacy row with no `is_closed` value is admitted only when its source is `rest_historical`, the timeframe is supported, and the candle interval has elapsed.
+- Service-level revision tests now use repositories that deliberately return uncollapsed revisions; Analysis and Intelligence each select the expected candle by `(received_at_ms, event_id)`. Intelligence's test captures the candles passed to its engine and verifies the selected latest close, not merely the output row count.
+- Legacy-only repository tests demonstrate the fallback's best-effort limitation: 1,000 newer events from another timeframe can fill the `list_events` window and cause target-timeframe history to be unavailable.
 - Regression fixtures verify that a later open aggregate revision cannot displace the latest eligible closed candle.
 - A six-scenario readiness parity matrix compares summary-based and full-frame results for missing 1m coverage, 5m gaps, invalid 15m OHLC, stale latest 1m, future 5m close, and timeframe overlap; status, readiness code, blockers, and walk-forward eligibility must match.
 - A processor-restart test verifies durable trade-event duplicate suppression after restart, while explicitly demonstrating that the new process starts with an empty in-memory open-candle aggregator. This test does **not** prove open-bucket restoration or uninterrupted trade-derived candle continuity.
@@ -902,7 +904,7 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 
 ### CI evidence
 
-For exact head commit `9c3bdf767f35f2fc7af6342fa58894df37799fc8`, GitHub Actions completed successfully: **514 passed, 4 skipped**; Ruff reported **All checks passed**. Two workflow runs for the same commit both completed successfully. These are CI fixture/test results, not production-database observations.
+For exact code head `8d86b1304aae64ffc7ac753aeb0a0fd477fc00a8`, GitHub Actions run [#1374](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48004767811) completed successfully: **518 passed, 4 skipped**; Ruff reported **All checks passed**. These are CI fixture/test results, not production-database observations.
 
 ### Remaining Stage 4.2 exit work
 
