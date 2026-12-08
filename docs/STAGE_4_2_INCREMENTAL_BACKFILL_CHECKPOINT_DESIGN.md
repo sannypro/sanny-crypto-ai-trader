@@ -220,3 +220,15 @@ The repository search and inspected pair/ticker/candle models did not reveal a p
 The retry ordering prevents a failing early task from consuming the budget ahead of never-attempted work within a given task list. However, the fixed nine-day rolling task horizon and 18-task cycle budget mean sustained backlog behavior should be measured against the actual active pair universe and run cadence before claiming every retry is eventually serviced. No scheduler policy change is made without a deterministic fairness test and separate review.
 
 No production database was queried or changed as part of this audit. No exchange requests, production backfill, deletion, archive migration, deployment, or live-trading action was performed.
+
+
+## Backfill throughput / rolling-horizon capacity check (2026-12-09)
+
+The workflow and runner configuration were checked to quantify the fairness question against the actual configured cadence:
+
+- GitHub Actions is scheduled every five minutes (best-effort), but the persisted autonomous paper-entry job—and the `fresh_market_data()` path that builds this backfill task list—is rate-limited to once per hour.
+- Each eligible pair contributes at most three newly aged daily tasks per UTC day (1m, 5m, 15m). With an 18-task hourly budget, the theoretical service capacity is 432 tasks/day.
+- Break-even sustained eligible-pair count is therefore 144 pairs: `432 / 3 = 144`. At the audited 43-pair universe, the upper-bound arrival rate is 129 tasks/day, leaving theoretical headroom of 303 tasks/day for draining the initial nine-day backlog. At 200 continuously eligible pairs, arrivals could reach 600 tasks/day and exceed the 432-task/day budget by 168 tasks/day.
+- This is a deterministic capacity calculation, not an observed production backlog measurement. It assumes one hourly fresh-market-data/backfill invocation is actually completed, each eligible pair remains in the task universe, and each task consumes one budget slot. GitHub Actions scheduling is best-effort, so missed or delayed cycles reduce service capacity. The actual eligible/backfill pair count may be substantially below the 200-pair hard cap.
+
+Conclusion: under the documented 43-pair audit-universe scenario and the configured hourly cadence, the nominal budget is sufficient to service new daily arrivals and progressively drain a finite initial backlog. The hard-cap worst case of 200 continuously eligible pairs is not capacity-stable. Before raising the task budget or changing scheduling, observe actual eligible-pair counts, cycle completion frequency, unvisited-task counts, and oldest pending task age. No scheduler cadence, budget, strategy, or production configuration was changed.
