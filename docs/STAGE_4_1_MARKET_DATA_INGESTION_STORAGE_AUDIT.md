@@ -28,7 +28,9 @@ This audit made no production writes, backfills, schema/index changes, deletes, 
 ### Historical readers and archive boundary
 
 - The primary frame-loading path is `BacktestService` in `src/sanny_crypto/backtest/service.py`, which reads pair/timeframe candle history through the market-event repository and applies closed-candle validation before constructing research frames.
-- Selection/walk-forward services use that backtest history service and existing readiness checks. The inspected API surfaces include backtest and selection endpoints; paper auto-entry also reuses the backtest frame loader.
+- Selection/walk-forward services use that backtest history service and existing readiness checks. The backtest API delegates to `BacktestService`; selection and paper auto-entry also reuse the same frame loader. The historical backfill worker calls the database-side `get_candle_readiness_summary` first and falls back to `load_frames` only when that optimized summary adapter is unavailable.
+- `GET /market-data/events` is a separate bounded event reader (maximum 1,000 recent rows) through `MarketDataProcessor.list_events()` and `market_events`; it is not the full historical candle API. `GET /market/candlesticks/{pair}` fetches from Bitbank and ingests the response rather than reading a cold archive. The authenticated/admin historical backfill route also fetches from Bitbank and writes through the processor; it is not a read path for archived history.
+- The concrete SQLAlchemy market-event repository implements `list_candle_events()` and `list_events()`. `BacktestService` also supports an optional `list_candle_events_page()` adapter interface, but that method is not implemented by the inspected concrete repository; the current SQLAlchemy path uses bounded timestamp-window reads through `list_candle_events()`.
 - The repository tree and inspected source contain no Parquet writer/reader, R2/S3 object-storage client, archive manifest, archive restore routine, or unified hot/archive history abstraction. Current historical reads are therefore Supabase-hot-store reads; no cold-history fallback was identified.
 - The existing 8-second in-process frame cache is transient runtime reuse, not durable archive storage.
 
@@ -63,7 +65,7 @@ Index counters are cumulative PostgreSQL statistics; their reset time was not es
 ## Stage 4.1 gaps still to close
 
 1. Build a per-pair 1m/5m/15m coverage and continuity matrix using the application's existing readiness semantics, including latest closed-bar freshness and gap checks. Use bounded read-only observations; do not run an unbounded full-table diagnostic scan.
-2. Trace every production call site and repository adapter for historical candle reads, including any alternate pagination adapter, before designing an archive boundary.
+2. Preserve the mapped read boundaries in any future archive design: `BacktestService` candle-history reads, database-side readiness summaries, and the bounded `/market-data/events` reader must each have an explicit compatibility/retention decision. The optional page-reader protocol is not implemented by the current concrete SQLAlchemy repository.
 3. Clarify whether source-independent event IDs are intentional and how provenance should be preserved when identical payloads arrive through multiple ingestion paths.
 4. Decide and test the expected handling of completed checkpoints with partial nonzero persisted coverage; preserve exchange listing history and maintenance gaps.
 5. Record retention requirements for market events versus paper ledger, risk, decision/audit evidence, and scheduler state. Do not delete or rewrite source rows.
