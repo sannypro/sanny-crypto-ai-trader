@@ -962,3 +962,21 @@ A read-only call-site review narrows the concurrency finding above and identifie
 **Design decision refined:** do not add a per-pair lock or queue speculatively. The current live stream already has one FIFO consumer, while REST candle writers do not mutate the trade aggregator. A future replay feature should first define an explicit per-pair replay/live barrier (including queue overflow and reconnect/drop reconciliation) and then choose whether a per-pair actor/queue or lock is needed. Independently, either make the processor's aggregation ordering invariant safe for concurrent direct callers or constrain/document that API as single-consumer before exposing replay. Do not change current ingestion behavior in this documentation audit.
 
 No application code, production data, schema/index, backfill state, Render deployment, or trading mode changed.
+
+## Stage 4.2 follow-up — live PostgreSQL reader plan observation (2026-12-08)
+
+Read-only inspection of the linked `sanny-crypto-ai-trader` Supabase primary database (PostgreSQL 17.12, ap-northeast-1) confirmed the production index `ix_market_events_pair_interval_closed_ts_v2` exists. Its definition matches the pair + JSON interval + descending event timestamp/revision key and the closed-candle partial predicate used by the canonical reader. The table's planner estimate was approximately 1,013,297 rows.
+
+Ran bounded `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` for the canonical `DISTINCT ON (event_timestamp_ms)` reader shape, pair `btc_jpy`, each timeframe, and `LIMIT 1000`:
+
+| Interval | Actual rows returned | Index rows consumed | Execution time | Shared blocks hit/read |
+| --- | ---: | ---: | ---: | ---: |
+| 1min | 1,000 | 1,859 | 91.919 ms | 1,726 / 0 |
+| 5min | 1,000 | 1,016 | 394.905 ms | 404 / 132 |
+| 15min | 1,000 | 1,028 | 200.963 ms | 250 / 90 |
+
+All three plans used `ix_market_events_pair_interval_closed_ts_v2` with pair and interval as index conditions, then `Unique` for timestamp revision selection and `Limit`. No explicit sort node or temporary blocks appeared. The 5min and 15min observations included shared-buffer reads; timings are single-run observations and should not be treated as stable latency SLOs. The 1min query was cache-hot (zero shared reads). This is actual linked production PostgreSQL evidence, unlike the disposable PostgreSQL CI test, but it is only one pair/timeframe/limit sample and not a full workload benchmark.
+
+A separate bounded 100-row non-deduplicating query plan also used the same index and completed in 3.233 ms; it is diagnostic only and not a substitute for the canonical DISTINCT ON measurement.
+
+No SQL writes, DDL, index changes, migrations, data changes, backfills, or Supabase branches were performed. The EXPLAIN ANALYZE statements were SELECT-only. No Render deployment or trading-mode change.
