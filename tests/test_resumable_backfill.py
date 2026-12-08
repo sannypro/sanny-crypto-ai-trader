@@ -7,9 +7,9 @@ import pytest
 from sanny_crypto.exchange.bitbank.models import Candle
 from sanny_crypto.paper.runner import (
     backfill_task_job_name,
+    backfill_timestamp_fingerprint,
     build_backfill_tasks,
     parse_backfill_task_job_name,
-    backfill_timestamp_fingerprint,
     run_resumable_backfill_tasks,
 )
 from sanny_crypto.paper.storage import SQLAlchemyPaperLedgerRepository
@@ -613,7 +613,7 @@ async def test_backfill_does_not_run_daily_coverage_aggregate_for_never_attempte
 
 
 @pytest.mark.asyncio
-async def test_backfill_coverage_batch_timeout_falls_back_to_exact_timestamp_verification():
+async def test_legacy_completed_task_retries_and_exact_timestamp_verification_succeeds():
     from sqlalchemy.exc import OperationalError
 
     repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
