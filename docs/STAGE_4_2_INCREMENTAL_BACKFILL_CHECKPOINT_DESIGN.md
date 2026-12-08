@@ -30,16 +30,17 @@ The inspected tests do not establish correct handling of a completed task with p
 
 Do not replace the count threshold with a guessed nominal daily candle count. Exchange listing start/end, maintenance, and unavailable historical dates can make a full nominal count incorrect.
 
-A robust checkpoint should retain a compact expected-set fingerprint created from the validated exchange response, for example:
+The implementation now stores a versioned expected-set fingerprint in an additive `paper_backfill_checkpoints` table:
 - expected candle count;
-- SHA-256 digest of the sorted, unique UTC candle timestamps;
-- fingerprint format/version and the pair/date/timeframe task identity.
+- SHA-256 digest of sorted, unique UTC millisecond timestamps;
+- the exact expected timestamp list, allowing a bounded membership query without treating unrelated additional persisted candles as a mismatch;
+- fingerprint version and task identity (the stable scheduler job key).
 
-The persisted store should be checked against that expected fingerprint using closed candles only. A matching count and timestamp digest can justify skipping the task without another exchange fetch. A mismatch must trigger a bounded revalidation path: fetch the available source timestamp set, compare exact timestamps, ingest only missing candles, then verify the complete expected set before marking completion. Never delete or rewrite existing source rows.
+A completed task is skipped only when every stored expected timestamp is found in the persisted closed-candle/historical set and its count/digest recompute exactly. A mismatch triggers bounded source revalidation; ingestion remains idempotent and existing source rows are never deleted or rewritten. The expected timestamp list is stored as JSON so the verifier can check membership directly; this is intentionally more robust than comparing a digest of all persisted day rows, which could contain additional legitimate timestamps.
 
 Legacy completed checkpoints without an expected-set fingerprint are unverified. They must not be silently upgraded to verified merely because their persisted row count is positive. Their one-time recovery behavior must account for Bitbank historical availability: an empty or unavailable response is not proof that the expected set was empty. Preserve existing rows and record a deferred/unverifiable state for explicit follow-up rather than falsely claiming full coverage.
 
-The metadata persistence mechanism (additive checkpoint table/columns versus another safe representation) remains to be selected after inspecting the existing migration and RLS conventions. No production schema change is authorized by this audit.
+The code adds `paper_backfill_checkpoints` to the paper repository metadata. Existing `initialize_metadata()` creates new metadata tables, enables RLS, and revokes public/anon/authenticated grants; SQLite tests create the same table in a disposable database. This is an additive production schema change on application startup if merged and deployed. It is not deployed or authorized for production yet; merge/deployment remains a separate explicit approval gate.
 
 ## Required isolated regression matrix
 
