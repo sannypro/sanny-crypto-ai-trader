@@ -3,7 +3,7 @@
 **Audit date:** 2026-12-08 (UTC)  
 **Repository:** `sannypro/sanny-crypto-ai-trader`  
 **Scope:** source-level ingestion, deduplication, backfill/checkpoint, and historical-reader trace; read-only production metadata snapshot.  
-**Status:** preliminary audit recorded; a bounded 16-pair readiness sample is captured below; full-universe coverage/continuity and complete reader inventory remain open.
+**Status:** source/read-boundary audit and 43-pair checkpoint readiness census complete; exchange-catalog reconciliation, provenance policy, and partial-checkpoint behavior are Stage 4.2 follow-ups.
 
 ## Safety and scope
 
@@ -64,7 +64,7 @@ Index counters are cumulative PostgreSQL statistics; their reset time was not es
 
 ## Stage 4.1 gaps still to close
 
-1. Build a per-pair 1m/5m/15m coverage and continuity matrix using the application's existing readiness semantics, including latest closed-bar freshness and gap checks. Use bounded read-only observations; do not run an unbounded full-table diagnostic scan.
+1. Reconcile the 43 checkpoint pairs against the live Bitbank catalogue and explain any active pairs without checkpoint history or checkpoint pairs no longer listed. The 43-pair readiness census is complete for the checkpoint universe only.
 2. Preserve the mapped read boundaries in any future archive design: `BacktestService` candle-history reads, database-side readiness summaries, and the bounded `/market-data/events` reader must each have an explicit compatibility/retention decision. The optional page-reader protocol is not implemented by the current concrete SQLAlchemy repository.
 3. Clarify whether source-independent event IDs are intentional and how provenance should be preserved when identical payloads arrive through multiple ingestion paths.
 4. Decide and test the expected handling of completed checkpoints with partial nonzero persisted coverage; preserve exchange listing history and maintenance gaps.
