@@ -261,6 +261,6 @@ def test_recent_overlap_freshness_does_not_hide_start_of_history_shortfall():
         "btc_jpy", summary, now_ms=NOW,
     )
 
-    assert "latest_common_timeframe_close_is_stale" in result.blocking_reasons
+    assert "latest_common_timeframe_close_is_stale" not in result.blocking_reasons
     assert result.common_coverage_minutes == 9561
     assert requires_historical_backfill(result) is True
