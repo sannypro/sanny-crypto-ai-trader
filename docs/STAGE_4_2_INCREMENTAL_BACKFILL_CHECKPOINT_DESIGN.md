@@ -256,3 +256,16 @@ PostgreSQL selected `Index Scan using ix_market_events_pair_type_timestamp_recei
 This confirms the existing composite index is recognized by the production planner for the main membership predicates. It does not measure actual execution time, buffer reads, 50,000-value worst-case batches, or production-scale row counts because `ANALYZE` was intentionally not used. Do not infer a measured latency or prove no future index benefit from this planner-only check. A controlled staging/representative-volume `EXPLAIN (ANALYZE, BUFFERS)` remains the proper next performance test before any index change.
 
 No production data was modified; no index or schema change was made.
+
+
+## Production readiness false-positive correction — 2026-12-09
+
+A read-only review of Render logs showed four rotating readiness candidates at 20:50 UTC reporting `pairs_needing_history=4`, followed by 108 completed-task skips. The 20:55 cycle reported three candidates needing history and 81 completed-task skips. These logs initially appeared to indicate incomplete history, but a point-in-time replay against production `market_events` identified a readiness-query ordering bug instead.
+
+The PostgreSQL readiness summary's LATERAL query previously selected rows using `source = 'rest_historical' OR is_closed = true`, applied `LIMIT required_count`, and only afterwards evaluated `closed_valid`. At the 20:50:01.404 UTC snapshot, the newest REST historical rows at the current 1-minute and 5-minute bucket (20:50) and 15-minute bucket (20:45) had no `is_closed` flag and had not yet reached their interval close. They consumed one of the limited slots and were then discarded by `closed_valid`. This made the summary undercount by one candle even though older closed candles were available.
+
+The replay constrained event timestamps to the historical snapshot time so records ingested after 20:50 were not mistaken for data that existed at the time. The original selection produced 9,599/9,600 1-minute candles and 1,919/1,920 5-minute candles for each of the four pairs; three pairs showed 639/640 15-minute candles (SUI already had 640). Gap and OHLC error counts were zero. Reapplying the exact closed-candle CASE predicate inside the LATERAL WHERE clause, before ORDER BY/LIMIT, returned the full 9,600 / 1,920 / 640 counts for all four pairs, with zero large gaps.
+
+The fix is included in PR #224: closed-candle eligibility is now evaluated before the bounded selection limit, while the later validation remains as defense in depth. A disposable PostgreSQL integration regression test inserts two closed historical candles plus one newer unclosed historical candle per timeframe and verifies that the summary still returns both closed candles. The Stage 4.2 PostgreSQL workflow now runs this test.
+
+This finding means the observed 20:50/20:55 readiness flags for these four pairs were false positives caused by query ordering, not evidence that Bitbank historical data was missing. No production data, schema, scheduler state, or runtime configuration was changed. The code fix remains unmerged and undeployed pending review and explicit approval.
