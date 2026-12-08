@@ -829,3 +829,58 @@ async def test_sqlite_repository_bulk_appends_events_and_returns_inserted_ids():
         assert {row.event_id for row in rows} == {first.event_id, second.event_id}
     finally:
         await repository.close()
+
+
+
+@pytest.mark.asyncio
+async def test_sqlite_candle_history_revision_heavy_pages_have_stable_limits_and_no_gaps():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        start = 1_800_000_000_000
+        expected_latest_received = {}
+        for offset in range(17):
+            timestamp = start + offset * 60_000
+            base_received = timestamp + 10
+            base = _candle_event("btc_jpy", "1min", timestamp, base_received)
+            assert await repository.append_event(base)
+            expected_latest_received[timestamp] = base_received
+            if offset % 2 == 0:
+                revised_received = timestamp + 20
+                revised = _candle_event(
+                    "btc_jpy", "1min", timestamp, revised_received,
+                    source="aggregated_trade",
+                )
+                assert await repository.append_event(revised)
+                expected_latest_received[timestamp] = revised_received
+                # An open revision must not consume the page's distinct-candle budget.
+                open_revision = _candle_event(
+                    "btc_jpy", "1min", timestamp, timestamp + 30,
+                    source="aggregated_trade", is_closed=False,
+                )
+                assert await repository.append_event(open_revision)
+
+        collected = []
+        end_timestamp = None
+        while True:
+            page = await repository.list_candle_events_page(
+                pair="btc_jpy",
+                interval="1min",
+                limit=3,
+                start_timestamp_ms=start,
+                end_timestamp_ms=end_timestamp,
+            )
+            if not page:
+                break
+            assert len(page) <= 3
+            collected.extend(page)
+            end_timestamp = page[-1].event_timestamp_ms
+
+        timestamps = [row.event_timestamp_ms for row in collected]
+        assert timestamps == sorted(expected_latest_received, reverse=True)
+        assert len(timestamps) == len(set(timestamps)) == 17
+        assert {
+            row.event_timestamp_ms: row.received_at_ms for row in collected
+        } == expected_latest_received
+    finally:
+        await repository.close()
