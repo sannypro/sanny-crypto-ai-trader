@@ -38,6 +38,17 @@ class EventRepository:
         return sorted(selected, key=lambda item: item.received_at_ms, reverse=True)[:limit]
 
 
+class UncollapsedEventRepository(EventRepository):
+    async def list_candle_events(self, *, pair, interval=None, limit=12_000, **kwargs):
+        return [
+            item for item in self.events
+            if item.pair == pair
+            and item.event_type == "candle"
+            and (interval is None or item.payload.get("interval") == interval)
+            and (item.source == "rest_historical" or item.payload.get("is_closed") is True)
+        ][:limit]
+
+
 def _event(index: int, *, interval: str = "1min", revision: int = 0):
     close = Decimal("100") + Decimal(index) + Decimal(revision) / Decimal("10")
     candle = AnalysisCandle(
@@ -112,6 +123,6 @@ async def test_intelligence_service_breaks_received_at_ties_by_event_id():
     older = _event(60, revision=1).model_copy(update={"event_id": "a"})
     newer = _event(60, revision=2).model_copy(update={"event_id": "z", "received_at_ms": older.received_at_ms})
     events = [_event(index) for index in range(1, 60)] + [older, newer]
-    service = MarketIntelligenceService(EventRepository(events))
+    service = MarketIntelligenceService(UncollapsedEventRepository(events))
     result = await service.analyze("btc_jpy", "1min", limit=50)
     assert result.candle_count == 50
