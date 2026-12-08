@@ -121,6 +121,65 @@ async def test_sqlite_repository_tracks_read_path_rows_and_drains_metrics():
 
 
 @pytest.mark.asyncio
+async def test_sqlite_repository_batches_exact_backfill_timestamp_membership():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        timestamps = {
+            ("btc_jpy", "1min", 1_800_000_000_000): _candle_event(
+                "btc_jpy", "1min", 1_800_000_000_000, 1_800_000_000_100,
+                source="rest_historical", is_closed=False,
+            ),
+            ("btc_jpy", "1min", 1_800_000_060_000): _candle_event(
+                "btc_jpy", "1min", 1_800_000_060_000, 1_800_000_000_101,
+                source="aggregated_trade", is_closed=True,
+            ),
+            ("btc_jpy", "1min", 1_800_000_120_000): _candle_event(
+                "btc_jpy", "1min", 1_800_000_120_000, 1_800_000_000_102,
+                source="aggregated_trade", is_closed=False,
+            ),
+            ("btc_jpy", "5min", 1_800_000_000_000): _candle_event(
+                "btc_jpy", "5min", 1_800_000_000_000, 1_800_000_000_103,
+            ),
+            ("eth_jpy", "1min", 1_800_000_000_000): _candle_event(
+                "eth_jpy", "1min", 1_800_000_000_000, 1_800_000_000_104,
+            ),
+        }
+        for item in timestamps.values():
+            assert await repository.append_event(item) is True
+
+        result = await repository.get_persisted_candle_timestamp_sets(
+            checkpoints=[
+                {
+                    "pair": "btc_jpy", "interval": "1min",
+                    "expected_timestamps_ms": [
+                        1_800_000_000_000, 1_800_000_060_000,
+                    ],
+                },
+                {
+                    "pair": "btc_jpy", "interval": "5min",
+                    "expected_timestamps_ms": [1_800_000_000_000],
+                },
+                {
+                    "pair": "eth_jpy", "interval": "1min",
+                    "expected_timestamps_ms": [1_800_000_000_000],
+                },
+            ],
+        )
+
+        assert result[("btc_jpy", "1min")] == {
+            1_800_000_000_000, 1_800_000_060_000,
+        }
+        assert result[("btc_jpy", "5min")] == {1_800_000_000_000}
+        assert result[("eth_jpy", "1min")] == {1_800_000_000_000}
+        metrics = repository.drain_read_timing_window()
+        assert metrics["repository_read_get_persisted_candle_timestamp_sets_count"] == 1
+        assert metrics["repository_read_get_persisted_candle_timestamp_sets_errors"] == 0
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
 async def test_sqlite_repository_counts_read_errors_and_timeouts_without_query_text():
     repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
     await repository.initialize()
