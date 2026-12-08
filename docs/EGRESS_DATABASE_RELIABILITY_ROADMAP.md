@@ -917,3 +917,18 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 - No production Supabase backfill writes, schema/index changes, archive provisioning, or Render deployment are authorized in this isolated phase.
 
 **Exit status: in progress.** Reader parity, checkpoint idempotency, and disposable PostgreSQL query execution are covered. Restart continuity, deployed index/query-plan verification, and full production coverage acceptance remain open. Stage 4.3 remains gated on measured retention needs and an approved cost comparison.
+
+
+### Stage 4.2 follow-up — trade replay source completeness audit (2026-12-08)
+
+A focused read-only review of `BitbankPublicClient.get_transactions`, `MarketDataProcessor`, and the event repository clarifies why open-bucket recovery must remain blocked until the source contract is proven:
+
+- `get_transactions(pair, date)` makes one date-addressed REST request and parses the returned `transactions` array. The client implementation exposes no page token, offset, cursor, expected-count field, or explicit completeness indicator.
+- The processor persists each normalized trade with the exchange transaction ID incorporated into its deterministic event identity. The event table can therefore suppress duplicate replays, but it cannot by itself prove that a REST response contains every trade for a requested time window.
+- The existing generic `list_events` reader is limited to 1,000 rows, ordered by receive time, and has no event-time keyset cursor. It is not a safe replay source for rebuilding aggregator state.
+- Replaying only the current 15-minute wall-clock bucket would not restore an older still-open bucket after a long quiet period or delayed restart. Conversely, replaying a fixed recent window without proving completeness could silently omit trades and produce incorrect OHLCV.
+- Rebuilding an aggregator from persisted trades also needs a concurrency boundary: live stream trades arriving during replay must not be lost, double-counted, or applied out of timestamp order.
+
+**Decision:** no recovery implementation is enabled or merged in this follow-up. A correct next design needs an explicit completeness contract for the Bitbank daily transaction response (or another independently verifiable source), a bounded event-time keyset reader over persisted trades, a safe live-ingestion handoff, and tests for quiet-period restart, page-cap exhaustion, out-of-order arrival, and duplicate replay. If the exchange cannot provide or substantiate a complete replay window, the system must fail closed and use authoritative closed REST candles for history rather than fabricate trade-derived OHLCV continuity.
+
+This audit is code-level evidence only; it does not establish Bitbank's server-side response completeness, production trade retention, or the presence of all expected transactions in the database. No application behavior, schema, indexes, production rows, backfill tasks, Render deployment, or trading mode changed.
