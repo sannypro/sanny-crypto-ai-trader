@@ -506,3 +506,81 @@ async def test_backfill_coverage_batch_timeout_falls_back_to_exact_timestamp_ver
         assert status["last_state"] == "completed"
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_backfill_recovers_after_persistence_before_checkpoint_completion():
+    """A retry must recognize candles committed before a worker interruption."""
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    client = FlakyBitbankClient()
+
+    class PersistThenInterruptProcessor:
+        def __init__(self):
+            self.persisted = set()
+            self.calls = 0
+
+        async def ingest_candles(self, candles, *, source):
+            assert source == "rest_historical"
+            self.calls += 1
+            timestamps = {candle.timestamp for candle in candles}
+            already_present = timestamps.issubset(self.persisted)
+            self.persisted.update(timestamps)
+            if self.calls == 1:
+                # The storage write committed, but the worker stopped before
+                # it could record the scheduler checkpoint as completed.
+                raise RuntimeError("simulated interruption after persistence")
+            return SimpleNamespace(
+                accepted=0 if already_present else len(candles),
+                duplicates=len(candles) if already_present else 0,
+                stale=0,
+                out_of_order=0,
+                future_timestamp=0,
+            )
+
+    processor = PersistThenInterruptProcessor()
+    task_date = date(2026, 12, 3)
+    task = ("btc_jpy", task_date, "1min")
+    name = backfill_task_job_name(*task)
+
+    async def exact_timestamps(*, pair, interval, timestamps_ms):
+        assert (pair, interval) == ("btc_jpy", "1min")
+        return set(timestamps_ms).intersection(processor.persisted)
+
+    processor.repository = SimpleNamespace(
+        get_persisted_candle_timestamps=exact_timestamps,
+    )
+    expected_timestamp = int(
+        datetime.strptime(task_date.strftime("%Y%m%d"), "%Y%m%d")
+        .replace(hour=12, tzinfo=timezone.utc).timestamp() * 1000
+    )
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        first = await run_resumable_backfill_tasks(
+            repository, client, processor, [task], now_ms=NOW + 1, max_tasks=1,
+        )
+        assert first["tasks_failed"] == 1
+        status = await repository.get_scheduler_job_status(job_name=name)
+        assert status["last_state"] == "error"
+
+        second = await run_resumable_backfill_tasks(
+            repository,
+            client,
+            processor,
+            [task],
+            now_ms=NOW + 15 * 60 * 1000 + 2,
+            max_tasks=1,
+        )
+
+        assert second["tasks_completed"] == 1
+        assert second["tasks_failed"] == 0
+        assert processor.calls == 2
+        assert processor.persisted == {expected_timestamp}
+        status = await repository.get_scheduler_job_status(job_name=name)
+        assert status["last_state"] == "completed"
+    finally:
+        await repository.close()
