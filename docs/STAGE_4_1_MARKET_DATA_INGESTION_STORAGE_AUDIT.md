@@ -77,19 +77,22 @@ The audit confirms a single append-oriented Supabase event store with determinis
 
 ## Bounded production candle-readiness sample (2026-12-08 10:28 UTC)
 
-A read-only SQL sample reproduced the application's current `get_candle_readiness_summary` selection rules for 16 pairs recovered from persisted backfill task keys. The sample used the same required counts as `SelectionDataReadiness`: 9,600 1m, 1,920 5m, and 640 15m closed candles per pair, with the same two-times lookback window, newest revision per timestamp, payload/model validation, and large-gap threshold (>3 timeframe intervals). It was run in four-pair batches to bound database work; it is not a full-universe census.
+A read-only SQL sample reproduced the application's current `get_candle_readiness_summary` selection rules for 28 pairs recovered from persisted backfill task keys. The sample used the same required counts as `SelectionDataReadiness`: 9,600 1m, 1,920 5m, and 640 15m closed candles per pair, with the same two-times lookback window, newest revision per timestamp, payload/model validation, and large-gap threshold (>3 timeframe intervals). It was run in seven four-pair batches to bound database work; it is not a full-universe census.
 
-| Pair group | Pairs | 1m count | 5m count | 15m count | Invalid OHLC | Large gaps | Result from count gate |
+| Pair group | Pairs | 1m count | 5m count | 15m count | Invalid OHLC | Large gaps | Count-gate result |
 |---|---:|---:|---:|---:|---:|---:|---|
-| ada, ape, arb, astr | 4 | 9,600 each | 1,920 each | 640 each | 0 | 0 | Count gate passed |
-| atom, avax, axs, bat | 4 | 9,600 each | 1,920 each | 640 each | 0 | 0 | Count gate passed |
-| bcc, bnb, boba, btc | 4 | 9,600 each | 1,920 each | 640 each | 0 | 0 | Count gate passed |
-| chz, cyber, dai, doge | 4 | 9,599 each | 1,920 each | 640 each | 0 | 0 | 1m count gate short by one |
+| ada, ape, arb, astr | 4 | 9,600 each | 1,920 each | 640 each | 0 | 0 | 4 pass |
+| atom, avax, axs, bat | 4 | 9,600 each | 1,920 each | 640 each | 0 | 0 | 4 pass |
+| bcc, bnb, boba, btc | 4 | 9,600 each | 1,920 each | 640 each | 0 | 0 | 4 pass |
+| chz, cyber, dai, doge | 4 | 9,599 each | 1,920 each | 640 each | 0 | 0 | 4 short by 1 |
+| dot, flr, gala, grt | 4 | 9,599 each | 1,920 each | 640 each | 0 | 0 | 4 short by 1 |
+| imx, klay, link, lpt | 4 | 9,598 each | 1,920 each | 640 each | 0 | 0 | 4 short by 2 |
+| ltc, mana, mask, mona | 4 | 9,598 each | 1,920 each | 640 each | 0 | 0 | 4 short by 2 |
 
-Across all 16 sampled pairs (48 pair/timeframe combinations), 12 pairs met all three count thresholds; four pairs were each one 1m candle below the configured threshold. Every sampled row had zero invalid OHLC values, zero non-monotonic timestamps, and zero *large* gaps under the application's >3-interval gap rule. The four one-candle shortfalls are therefore a real readiness blocker even though the large-gap counter is zero.
+Across 28 sampled pairs (84 pair/timeframe combinations), 12 pairs met all three configured count thresholds. Sixteen pairs were below the 1m minimum (eight by one candle and eight by two); every sampled pair met the 5m and 15m count thresholds. All sampled combinations had zero invalid OHLC values, zero non-monotonic timestamps, and zero *large* gaps under the application's >3-interval gap rule.
 
-The latest sampled 1m candle closed at the query-time boundary (10:28 UTC) for most pairs; this supports freshness for this snapshot only. The full `SelectionDataReadiness.evaluate_summary` logic also checks common timeframe overlap and latest interval close timestamps; these results should not be generalized beyond this bounded sample or the recorded timestamp.
+The latest sampled 1m close timestamps were at the query-time boundary for most pairs, supporting freshness for this snapshot only. The full `SelectionDataReadiness.evaluate_summary` logic also checks common timeframe overlap and latest interval close timestamps; results should not be generalized beyond this bounded sample or timestamp.
 
-**Important interpretation:** `gap_count = 0` is not proof that every adjacent expected bar exists. The production readiness SQL intentionally counts only gaps larger than three intervals; the minimum-count gate separately catches the one-candle shortfalls above. Stage 4.2 should decide whether a stricter exact-continuity signal is needed without assuming every exchange pair has identical listing/maintenance history.
+**Important interpretation:** `gap_count = 0` is not proof that every adjacent expected bar exists. The production readiness SQL intentionally counts only gaps larger than three intervals; the minimum-count gate separately catches the 1m shortfalls above. Stage 4.2 should distinguish isolated missing bars from true large gaps and should not assume every exchange pair has identical listing/maintenance history.
 
 No source data was read out as a bulk export, modified, or backfilled. The query returned aggregate counts/timestamps only. It does not measure egress.
