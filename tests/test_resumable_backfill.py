@@ -167,6 +167,60 @@ async def test_completed_checkpoint_detects_partial_or_same_count_wrong_timestam
         await repository.close()
 
 
+def test_backfill_timestamp_fingerprint_is_order_independent_and_deduplicates():
+    assert backfill_timestamp_fingerprint([3000, 1000, 2000, 1000]) == (
+        backfill_timestamp_fingerprint([1000, 2000, 3000])
+    )
+
+
+@pytest.mark.asyncio
+async def test_retry_after_ingest_before_checkpoint_write_is_idempotent():
+    class FailCheckpointOnceRepository(SQLAlchemyPaperLedgerRepository):
+        def __init__(self, database_url):
+            super().__init__(database_url)
+            self.fail_checkpoint_once = True
+
+        async def save_backfill_checkpoint(self, **kwargs):
+            if self.fail_checkpoint_once:
+                self.fail_checkpoint_once = False
+                raise RuntimeError("simulated checkpoint write interruption")
+            await super().save_backfill_checkpoint(**kwargs)
+
+    repository = FailCheckpointOnceRepository("sqlite+aiosqlite:///:memory:")
+    processor = FakeMarketDataProcessor()
+    client = TwoCandleBitbankClient()
+    task_date = date(2026, 12, 3)
+    task = ("sol_jpy", task_date, "1min")
+    name = backfill_task_job_name(*task)
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        first = await run_resumable_backfill_tasks(
+            repository, client, processor, [task], now_ms=NOW + 1, max_tasks=1,
+        )
+        assert first["tasks_failed"] == 1
+        assert processor.persisted[(task[0], task[2])]
+        failed = await repository.get_scheduler_job_status(job_name=name)
+        assert failed["last_state"] == "error"
+        assert await repository.get_backfill_checkpoints(job_names=[name]) == {}
+
+        second = await run_resumable_backfill_tasks(
+            repository, client, processor, [task],
+            now_ms=NOW + 15 * 60 * 1000 + 2, max_tasks=1,
+        )
+        assert second["tasks_completed"] == 1
+        assert second["tasks_failed"] == 0
+        assert len(processor.persisted[(task[0], task[2])]) == 2
+        checkpoint = (await repository.get_backfill_checkpoints(job_names=[name]))[name]
+        assert checkpoint["expected_count"] == 2
+    finally:
+        await repository.close()
+
+
 @pytest.mark.asyncio
 async def test_legacy_completed_checkpoint_with_positive_rows_is_reconciled_not_skipped():
     repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
