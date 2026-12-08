@@ -40,6 +40,7 @@ def backfill_timestamp_fingerprint(timestamps_ms) -> dict[str, int | str]:
         "fingerprint_version": 1,
         "expected_count": len(normalized),
         "timestamp_digest": hashlib.sha256(canonical).hexdigest(),
+        "expected_timestamps_ms": normalized,
     }
 
 
@@ -145,9 +146,6 @@ async def run_resumable_backfill_tasks(
     exact_timestamp_reader = getattr(
         data_repository, "get_persisted_candle_timestamps", None
     )
-    range_timestamp_reader = getattr(
-        data_repository, "list_persisted_candle_timestamps_for_range", None
-    )
     checkpoint_reader = getattr(repository, "get_backfill_checkpoints", None)
     checkpoint_writer = getattr(repository, "save_backfill_checkpoint", None)
     existing_by_name = await repository.get_scheduler_job_statuses(
@@ -164,7 +162,7 @@ async def run_resumable_backfill_tasks(
         )
 
     verified_completed_names = set()
-    if callable(range_timestamp_reader):
+    if callable(exact_timestamp_reader):
         for _, pair, task_date, interval, job_name in completed_specs:
             checkpoint = checkpoint_by_name.get(job_name)
             if (
@@ -173,17 +171,14 @@ async def run_resumable_backfill_tasks(
             ):
                 # Legacy completed rows are unverified; reconcile them from source.
                 continue
-            day_start = datetime.combine(
-                task_date, datetime.min.time(), tzinfo=timezone.utc
-            )
-            start_ms = int(day_start.timestamp() * 1000)
-            end_ms = start_ms + 24 * 60 * 60 * 1000
+            expected_timestamps = checkpoint.get("expected_timestamps_ms")
+            if not isinstance(expected_timestamps, list) or not expected_timestamps:
+                continue
             try:
-                persisted_timestamps = await range_timestamp_reader(
+                persisted_timestamps = await exact_timestamp_reader(
                     pair=pair,
                     interval=interval,
-                    start_timestamp_ms=start_ms,
-                    end_timestamp_ms=end_ms,
+                    timestamps_ms=expected_timestamps,
                 )
             except SQLAlchemyError as exc:
                 LOGGER.warning(
@@ -362,6 +357,7 @@ async def run_resumable_backfill_tasks(
                         fingerprint_version=int(fingerprint["fingerprint_version"]),
                         expected_count=int(fingerprint["expected_count"]),
                         timestamp_digest=str(fingerprint["timestamp_digest"]),
+                        expected_timestamps_ms=list(fingerprint["expected_timestamps_ms"]),
                         updated_at_ms=claimed_at_ms + 1,
                     )
                 await repository.complete_scheduler_job(
