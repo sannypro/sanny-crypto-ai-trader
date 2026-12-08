@@ -623,10 +623,17 @@ class SQLAlchemyMarketEventRepository:
                       AND payload->>'interval' = c.interval_name
                       AND event_timestamp_ms >=
                           p.now_ms - c.interval_ms * c.required_count * 2
-                      AND (
-                          source = 'rest_historical'
-                          OR (payload->>'is_closed')::boolean IS TRUE
-                      )
+                      -- Filter closed-candle eligibility before LIMIT. A current
+                      -- rest_historical candle can be present before its interval closes;
+                      -- if it consumes a slot here, the post-selection closed_valid filter
+                      -- drops it without backfilling the slot from an older closed candle.
+                      AND CASE
+                          WHEN payload->>'is_closed' = 'false' THEN false
+                          WHEN payload->>'is_closed' = 'true' THEN true
+                          WHEN source = 'rest_historical'
+                              THEN event_timestamp_ms + c.interval_ms <= p.now_ms
+                          ELSE false
+                      END
                     ORDER BY event_timestamp_ms DESC, received_at_ms DESC, event_id DESC
                     LIMIT c.required_count
                 ) m
