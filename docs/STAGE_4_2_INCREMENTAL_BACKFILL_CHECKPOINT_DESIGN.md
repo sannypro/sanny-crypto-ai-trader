@@ -291,3 +291,19 @@ The disposable PostgreSQL regression now inserts a future-dated historical candl
 The deployed backfill endpoint's observed `max_tasks=12` argument supersedes the helper default of 18 for production-capacity analysis. The five-minute cron schedule yields at most 288 invocation opportunities/day, but schedule opportunities are not successful task executions. The observed sample included cycles with zero tasks attempted even when readiness reported pairs needing history, because scheduler rows were skipped as completed. Those logs do not prove the exact missing timestamp sets; they motivate the fingerprint-based verification and continued read-only fairness observation.
 
 Do not mark retry fairness complete from static ordering tests or theoretical slot arithmetic alone. The remaining evidence must correlate, over a representative rolling-horizon window, each accepted endpoint invocation with task-level attempted/completed/failed/deferred/skipped counts and oldest pending age. Any scheduler-budget or cadence change remains out of scope until that evidence and a separately reviewed deterministic fairness test justify it.
+
+## Additional deployed fairness observation — 2026-12-08 22:35–22:55 UTC
+
+A read-only Render application-log review of the deployed service recorded five accepted Supabase-cron cycles at 22:35, 22:40, 22:45, 22:50, and 22:55 UTC. Every accepted request used `max_tasks=12` and returned HTTP 202. Each readiness scan covered a four-pair batch from the 43-pair history universe; no readiness-query failures were logged.
+
+| Cycle UTC | Pairs needing history | Tasks attempted | Completed | Failed/deferred | Skipped completed |
+|---|---:|---:|---:|---:|---:|
+| 22:35 | 0 | 0 | 0 | 0 | 0 |
+| 22:40 | 0 | 0 | 0 | 0 | 0 |
+| 22:45 | 0 | 0 | 0 | 0 | 0 |
+| 22:50 | 4 | 0 | 0 | 0 | 108 |
+| 22:55 | 0 | 0 | 0 | 0 | 0 |
+
+At 22:50 the four flagged pairs were `arb_jpy`, `astr_jpy`, `atom_jpy`, and `avax_jpy`; the cycle skipped 108 scheduler tasks already marked completed. The immediately following 22:55 readiness batch found no pairs needing history. This short sample confirms the deployed argument and shows that readiness flags can coexist with completed-task skips, but it does **not** establish the missing timestamp sets, persistent backlog, starvation, or a need to change scheduler policy. It also does not validate the unmerged fingerprint implementation, which is not deployed.
+
+**Fairness conclusion remains open:** this five-cycle sample is too short and has no task-level oldest-pending-age evidence. Continue read-only observations across a longer window, correlating each cycle's readiness candidates with exact task identities, attempts, completions, retries, and oldest pending age. Do not modify production scheduler state or configuration to manufacture a test. No production data/schema/runtime changes occurred during this log review.
