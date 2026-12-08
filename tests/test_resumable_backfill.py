@@ -952,3 +952,39 @@ async def test_ambiguous_historical_unavailable_error_remains_retryable_not_chec
         assert name in await repository.get_backfill_checkpoints(job_names=[name])
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_schema_initialization_is_idempotent_and_preserves_saved_rows():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    task_name = backfill_task_job_name("btc_jpy", date(2026, 12, 3), "1min")
+    timestamps = [NOW + 60_000, NOW + 120_000]
+    fingerprint = backfill_timestamp_fingerprint(timestamps)
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        await repository.save_backfill_checkpoint(
+            job_name=task_name,
+            fingerprint_version=1,
+            expected_count=fingerprint["expected_count"],
+            timestamp_digest=fingerprint["timestamp_digest"],
+            expected_timestamps_ms=timestamps,
+            updated_at_ms=NOW + 1,
+        )
+
+        # Simulate an application restart: metadata initialization runs again.
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW + 2,
+        )
+        saved = await repository.get_backfill_checkpoints(job_names=[task_name])
+        assert saved[task_name]["expected_count"] == 2
+        assert saved[task_name]["timestamp_digest"] == fingerprint["timestamp_digest"]
+        assert saved[task_name]["expected_timestamps_ms"] == sorted(timestamps)
+    finally:
+        await repository.close()
