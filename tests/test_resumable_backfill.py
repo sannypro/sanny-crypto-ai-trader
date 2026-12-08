@@ -1031,9 +1031,9 @@ async def test_deployed_budget_12_services_rolling_129_task_universe_without_ret
             cycle_results.append(result)
             cycle_calls = client.calls[previous_call_count:]
             previous_call_count = len(client.calls)
-            if (
+            if client.calls.count((
                 first_task[0], first_task[2], first_task[1].strftime("%Y%m%d")
-            ) in cycle_calls:
+            )) > 1:
                 retry_cycle = cycle
                 break
 
