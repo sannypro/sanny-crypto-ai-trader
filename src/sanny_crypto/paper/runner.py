@@ -126,7 +126,7 @@ async def run_resumable_backfill_tasks(
         "never_attempted_tasks": 0,
         "retry_eligible_tasks": 0,
         "retry_cooldown_deferred_tasks": 0,
-        "oldest_pending_task_age_ms": 0,
+        "oldest_pending_task_historical_age_ms": 0,
         "oldest_pending_task_key": None,
         "pending_task_key_sample": [],
         "per_pair": {},
@@ -318,7 +318,7 @@ async def run_resumable_backfill_tasks(
         oldest_task_start_ms = int(datetime.combine(
             oldest_task[4], datetime.min.time(), tzinfo=timezone.utc
         ).timestamp() * 1000)
-        aggregate["oldest_pending_task_age_ms"] = max(
+        aggregate["oldest_pending_task_historical_age_ms"] = max(
             0, now_ms - oldest_task_start_ms
         )
         aggregate["oldest_pending_task_key"] = oldest_task[6]
