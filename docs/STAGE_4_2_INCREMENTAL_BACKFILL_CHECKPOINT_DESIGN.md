@@ -184,3 +184,19 @@ The rehearsal now uses the actual `paper_backfill_checkpoints` SQLAlchemy table 
 
 
 Latest exact code/test validation: `2f14b77c299ac0dd34c7bd0742d7e266a18d2fe4` — CI **525 passed, 6 skipped**; the actual-table PostgreSQL 16 checkpoint schema rehearsal passed; secret audit, Tailwind build, and all three Stage 3.2 PostgreSQL workflows passed.
+
+
+## Checkpoint storage growth and query-index review (2026-12-09)
+
+A disposable PostgreSQL 16 benchmark inserted one representative day of completed checkpoints for the audited 43-pair universe and all three supported timeframes:
+- 129 rows/day (43 pairs × 3 intervals);
+- 78,432 expected timestamps/day (43 × (1,440 + 288 + 96));
+- measured JSON timestamp payload: 312,524 bytes/day;
+- measured total checkpoint-table relation growth, including index/TOAST effects: 442,368 bytes/day;
+- linear projection: approximately 108.79 MiB/year of JSON values and 153.98 MiB/year of total relation growth.
+
+These are controlled-fixture projections, not a production storage forecast. Actual values depend on the number of pairs/tasks completed, timestamp distribution, PostgreSQL version/compression, and table/index maintenance. At the same measured rate, a 30-day retention window would hold roughly 12.66 MiB of relation growth; 90 days roughly 37.98 MiB. Without retention, the table grows continuously (about 770 MiB over five years at this rate).
+
+The current membership query filters by pair, event type, and event timestamp. The existing `ix_market_events_pair_type_timestamp_received` B-tree index begins with exactly those columns, so the main predicates have an existing index path; timeframe/source/closed-candle checks are residual filters against payload/source. No new production index is proposed from this code-only review. A representative PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` with production-scale market-event volume is still required before any index decision.
+
+Retention proposal (not implemented): retain at least 30 days of checkpoint fingerprints, which exceeds the current fixed nine-day task lookback with a safety margin. The worker currently only constructs tasks inside that nine-day window; older checkpoint rows are not consulted by the normal worker. A cleanup job would delete old checkpoint rows, however, and therefore is intentionally not added without explicit approval of a retention/deletion policy. Until then, the implementation keeps all records and the measured growth estimate is documented for capacity planning.
