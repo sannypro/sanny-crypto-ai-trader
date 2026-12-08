@@ -36,6 +36,30 @@ class FakeShadowLedger:
         assert limit == 250
         return self.rows[:limit]
 
+    async def list_due_pending_shadow_trades(
+        self, *, now_ms, retry_interval_ms, limit
+    ):
+        assert limit == 250
+        offsets = {"1h": 3_600_000, "4h": 14_400_000, "24h": 86_400_000}
+        eligible = []
+        for row in self.rows:
+            generated = int(row["generated_at_ms"])
+            horizons = row.get("horizon_results_json") or {}
+            for name, offset in offsets.items():
+                horizon = horizons.get(name) or {}
+                last_checked = horizon.get("last_checked_at_ms")
+                if (
+                    horizon.get("status") != "resolved"
+                    and generated <= now_ms - offset
+                    and (
+                        last_checked is None
+                        or int(last_checked) <= now_ms - retry_interval_ms
+                    )
+                ):
+                    eligible.append(row)
+                    break
+        return eligible[:limit]
+
     async def update_shadow_trade_horizons(
         self, *, shadow_id, horizon_results_json, updated_at_ms
     ):
@@ -409,7 +433,7 @@ async def test_shadow_tracker_processes_pending_pairs_in_fair_bounded_batches():
     rows = [
         {
             "shadow_id": f"shadow-{pair}",
-            "generated_at_ms": NOW,
+            "generated_at_ms": NOW - HORIZONS_MS["24h"] - 1,
             "pair": pair,
             "entry_price_jpy": "100",
             "fee_bps_per_side": "12",
