@@ -859,7 +859,7 @@ After the user confirmed keeping the authenticated dashboard open in iPhone Safa
 - Subsequent complete group: scheduler 00:53:46, portfolio 00:53:49, shadow trades 00:53:50, performance 00:53:52, activity (limit=20) 00:53:54 UTC.
 - The scheduler request-group start times were approximately 41.7 seconds apart. Record the observed interval as-is; this is not evidence of an exact 30-second wall-clock cadence.
 - First group middleware response-body sizes: scheduler 883 B, portfolio 776 B, shadow trades 71,656 B, performance 1,263 B, activity 372,811 B; aggregate 447,389 B.
-- Second group: scheduler 925 B, portfolio 776 B, shadow trades 71,656 B, performance 1,263 B, activity 372,811 B; aggregate 447,431 B.
+- Second group: scheduler 883 B, portfolio 776 B, shadow trades 71,656 B, performance 1,263 B, activity 372,811 B; aggregate 447,389 B.
 - Two additional `/paper/activity` requests with the smaller activity projection were observed at 00:52:56 and 00:53:02 UTC (41,712 B each); they are not counted in the two complete five-resource groups above.
 
 These are application middleware response-body sizes, not compressed browser transfer bytes or direct Supabase egress. The logs establish successful API responses and a subsequent full refresh group. They do not independently establish viewport layout, touch usability, or login/logout session-boundary behavior. User confirmation of those mobile/authentication checks remains outstanding. Stage 3.9 therefore remains open; Stage 4.1 must wait until those remaining acceptance checks are confirmed or explicitly dispositioned. No schema change, production data write/backfill, Supabase development branch, or live-trading change occurred.
