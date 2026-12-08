@@ -289,7 +289,6 @@ async def test_shadow_tracker_preserves_per_horizon_retry_cooldown_when_another_
     assert await tracker.process_pending(now_ms=NOW) == 1
     saved = ledger.updates[0]["horizon_results_json"]
     assert saved["1h"]["last_checked_at_ms"] == recent_check
-    assert "last_checked_at_ms" not in saved["4h"]
     assert saved["4h"]["data_status"] == "awaiting_closed_future_candle"
     assert saved["4h"]["last_checked_at_ms"] == NOW
 
