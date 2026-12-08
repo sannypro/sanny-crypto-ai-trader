@@ -1,3 +1,4 @@
+import os
 from decimal import Decimal
 
 from sqlalchemy import event
@@ -871,6 +872,10 @@ async def test_postgres_readiness_summary_uses_narrow_single_pass_aggregation():
     assert "payload->>'timestamp' AS payload_timestamp" in readiness_sql
     assert "payload_timestamp = event_timestamp_ms::text" in readiness_sql
     assert "payload->>'timestamp' ~" not in readiness_sql
+    assert "THEN event_timestamp_ms + c.interval_ms <= p.now_ms" in readiness_sql
+    closed_filter_position = readiness_sql.index("WHEN payload->>'is_closed' = 'false'")
+    limit_position = readiness_sql.index("LIMIT c.required_count")
+    assert closed_filter_position < limit_position
     assert "SELECT *" not in readiness_sql
     assert "gap_stats AS" not in readiness_sql
     assert readiness_sql.count("FROM payload_deduped") == 1
@@ -889,5 +894,50 @@ async def test_sqlite_repository_bulk_appends_events_and_returns_inserted_ids():
         assert await repository.append_events_with_ids([first, second]) == set()
         rows = await repository.list_events(limit=10)
         assert {row.event_id for row in rows} == {first.event_id, second.event_id}
+    finally:
+        await repository.close()
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    not os.getenv("TEST_POSTGRES_URL"),
+    reason="requires the disposable PostgreSQL integration database",
+)
+async def test_postgres_readiness_summary_excludes_unclosed_historical_rows_before_limit():
+    """An open REST candle must not consume a slot needed by an older closed candle."""
+    repository = SQLAlchemyMarketEventRepository(os.environ["TEST_POSTGRES_URL"])
+    await repository.initialize()
+    try:
+        pair = "readiness_limit_regression_jpy"
+        now_ms = 1_800_000_000_000
+        interval_ms = {"1min": 60_000, "5min": 300_000, "15min": 900_000}
+        required_counts = {"1min": 2, "5min": 2, "15min": 2}
+        events = []
+        for interval, duration_ms in interval_ms.items():
+            for offset in (2, 1):
+                timestamp = now_ms - offset * duration_ms
+                events.append(_candle_event(
+                    pair, interval, timestamp, timestamp + 10, is_closed=True,
+                ))
+            # This latest historical response is not closed yet. Before the fix it
+            # entered the LATERAL LIMIT, then was discarded in classified, leaving
+            # only one valid candle instead of the two older closed candles.
+            events.append(_candle_event(
+                pair, interval, now_ms, now_ms + 10, is_closed=False,
+            ))
+
+        assert await repository.append_events(events) == len(events)
+        summary = await repository.get_candle_readiness_summary(
+            pair=pair,
+            now_ms=now_ms,
+            required_counts=required_counts,
+        )
+        assert summary is not None
+        for interval in required_counts:
+            assert summary[interval]["candle_count"] == 2
+            assert summary[interval]["invalid_or_unclosed_count"] == 0
+            assert summary[interval]["invalid_ohlc_count"] == 0
+            assert summary[interval]["gap_count"] == 0
     finally:
         await repository.close()
