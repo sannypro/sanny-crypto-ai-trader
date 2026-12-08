@@ -276,25 +276,29 @@ async def run_resumable_backfill_tasks(
     aggregate["never_attempted_tasks"] = sum(
         1 for item in pending_tasks if not item[0]
     )
-    aggregate["retry_eligible_tasks"] = sum(
-        1 for item in pending_tasks
-        if item[0] and (
-            item[5] is not None
+    def retry_is_claimable(item) -> bool:
+        last_started_at_ms = item[1]
+        if not item[0] or now_ms < last_started_at_ms:
+            return False
+        existing = existing_by_name.get(item[6]) or {}
+        state = existing.get("last_state")
+        last_completed_at_ms = existing.get("last_completed_at_ms")
+        running_unfinished = (
+            state == "running"
             and (
-                (
-                    (existing_by_name.get(item[6]) or {}).get("last_state") == "interrupted"
-                )
-                or (
-                    (existing_by_name.get(item[6]) or {}).get("last_state") == "running"
-                    and now_ms >= item[1]
-                    and now_ms - item[1] >= BACKFILL_TASK_STALE_TIMEOUT_MS
-                )
-                or (
-                    now_ms >= item[1]
-                    and now_ms - item[1] >= BACKFILL_TASK_RETRY_INTERVAL_MS
-                )
+                last_completed_at_ms is None
+                or int(last_completed_at_ms) < last_started_at_ms
             )
         )
+        age_ms = now_ms - last_started_at_ms
+        return (
+            state == "interrupted"
+            or (running_unfinished and age_ms >= BACKFILL_TASK_STALE_TIMEOUT_MS)
+            or age_ms >= BACKFILL_TASK_RETRY_INTERVAL_MS
+        )
+
+    aggregate["retry_eligible_tasks"] = sum(
+        1 for item in pending_tasks if retry_is_claimable(item)
     )
     aggregate["retry_cooldown_deferred_tasks"] = (
         aggregate["pending_tasks_before_cycle"]
