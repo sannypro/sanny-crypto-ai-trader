@@ -910,7 +910,7 @@ For exact code head `8fc83c46f0d9e06d18f2b14e0f15d8772b1555f`, GitHub Actions ru
 
 ### Remaining Stage 4.2 exit work
 
-- Verify the newly added disposable PostgreSQL 16 CI integration job. It tests the actual PostgreSQL `DISTINCT ON` execution and timestamp keyset pagination; this is not a live Supabase connection or production query-plan benchmark.
+- PostgreSQL 16 integration is now verified in disposable CI: actual `DISTINCT ON` revision selection and timestamp keyset pagination passed. This is not a live Supabase connection or production query-plan benchmark.
 - Canonical reader SQLite pagination and revision-heavy limit boundaries are covered by isolated tests. The compatibility fallback's current no-pagination/1,000-event limitation is documented; keep it best-effort until a deliberate deprecation or separately approved interface change. Do not silently increase the limit or scan without bounds.
 - Keep process-local open-bucket loss after restart visible as a separate continuity limitation; do not claim it is repaired by duplicate suppression.
 - A dedicated GitHub Actions PostgreSQL 16 service job and live integration test have now been added. The test writes isolated fixture candles to the disposable CI database, then exercises the actual PostgreSQL `DISTINCT ON` reader and keyset pagination with multiple revisions and open snapshots. CI is pending; do not mark PostgreSQL integration verified until the job passes.
