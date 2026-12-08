@@ -174,7 +174,10 @@ async def test_sqlite_repository_batches_exact_backfill_timestamp_membership():
         assert result[("eth_jpy", "1min")] == {1_800_000_000_000}
         metrics = repository.drain_read_timing_window()
         assert metrics["repository_read_get_persisted_candle_timestamp_sets_count"] == 1
-        assert metrics["repository_read_get_persisted_candle_timestamp_sets_errors"] == 0
+        assert not any(
+            value for key, value in metrics.items()
+            if key.endswith("_errors") or key.endswith("_timeouts")
+        )
     finally:
         await repository.close()
 
