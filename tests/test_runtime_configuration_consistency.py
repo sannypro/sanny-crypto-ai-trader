@@ -35,12 +35,13 @@ def test_scheduler_status_running_means_loop_or_management_pass_is_active():
     assert "running=self._running or self._pass_active" in scheduler
 
 
-def test_paper_scheduler_cron_avoids_the_top_of_the_hour():
+def test_paper_scheduler_periodic_trigger_remains_paused_until_approved():
     workflow = (ROOT / ".github" / "workflows" / "crypto-paper-scheduler.yml").read_text(
         encoding="utf-8"
     )
-    assert 'cron: "2/5 * * * *"' in workflow
-    assert 'cron: "*/5 * * * *"' not in workflow
+    assert "schedule:" not in workflow
+    assert "workflow_dispatch:" in workflow
+    assert "The periodic schedule is intentionally paused" in workflow
 
 
 
