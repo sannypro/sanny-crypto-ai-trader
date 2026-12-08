@@ -252,3 +252,15 @@ def test_recent_overlap_freshness_does_not_hide_independent_history_shortfall():
     assert "latest_common_timeframe_close_is_stale" in result.blocking_reasons
     assert any(reason.startswith("insufficient_1min_candles") for reason in result.blocking_reasons)
     assert requires_historical_backfill(result) is True
+
+def test_recent_overlap_freshness_does_not_hide_start_of_history_shortfall():
+    summary = complete_summary()
+    summary["15min"]["last_ts"] -= 5 * 60_000
+    summary["1min"]["first_ts"] += 20 * 60_000
+    result = SelectionDataReadiness().evaluate_summary(
+        "btc_jpy", summary, now_ms=NOW,
+    )
+
+    assert "latest_common_timeframe_close_is_stale" in result.blocking_reasons
+    assert result.common_coverage_minutes == 9561
+    assert requires_historical_backfill(result) is True
