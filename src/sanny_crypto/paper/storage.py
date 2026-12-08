@@ -212,6 +212,18 @@ paper_scheduler_jobs = Table(
     Column("last_error", String(240), nullable=True),
 )
 
+# Stores a source-derived timestamp-set fingerprint independently of scheduler
+# status. Legacy completed scheduler rows intentionally have no verified record.
+paper_backfill_checkpoints = Table(
+    "paper_backfill_checkpoints",
+    metadata,
+    Column("job_name", String(64), primary_key=True),
+    Column("fingerprint_version", BigInteger, nullable=False),
+    Column("expected_count", BigInteger, nullable=False),
+    Column("timestamp_digest", String(64), nullable=False),
+    Column("updated_at_ms", BigInteger, nullable=False),
+)
+
 paper_entry_decision_audits = Table(
     "paper_entry_decision_audits",
     metadata,
@@ -2063,6 +2075,59 @@ class SQLAlchemyPaperLedgerRepository:
                 )
             )).mappings().first()
         return dict(row) if row is not None else None
+
+    async def get_backfill_checkpoints(
+        self,
+        *,
+        job_names: list[str],
+    ) -> dict[str, dict]:
+        """Fetch verified timestamp fingerprints for a bounded set of task keys."""
+        normalized_names = list(dict.fromkeys(name for name in job_names if name))
+        if not normalized_names:
+            return {}
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(
+                select(paper_backfill_checkpoints).where(
+                    paper_backfill_checkpoints.c.job_name.in_(normalized_names),
+                )
+            )).mappings().all()
+        return {str(row["job_name"]): dict(row) for row in rows}
+
+    async def save_backfill_checkpoint(
+        self,
+        *,
+        job_name: str,
+        fingerprint_version: int,
+        expected_count: int,
+        timestamp_digest: str,
+        updated_at_ms: int,
+    ) -> None:
+        """Persist a verified source timestamp-set fingerprint after exact read-back."""
+        if (
+            not job_name or len(job_name) > 64
+            or fingerprint_version != 1
+            or expected_count < 1
+            or len(timestamp_digest) != 64
+            or any(char not in "0123456789abcdef" for char in timestamp_digest)
+        ):
+            raise ValueError("Backfill checkpoint fingerprint is invalid.")
+        values = {
+            "job_name": job_name,
+            "fingerprint_version": fingerprint_version,
+            "expected_count": expected_count,
+            "timestamp_digest": timestamp_digest,
+            "updated_at_ms": updated_at_ms,
+        }
+        async with self.engine.begin() as connection:
+            inserted = await self._insert_if_absent(
+                connection, paper_backfill_checkpoints, values, ["job_name"]
+            )
+            if not inserted:
+                await connection.execute(
+                    update(paper_backfill_checkpoints)
+                    .where(paper_backfill_checkpoints.c.job_name == job_name)
+                    .values(**{key: value for key, value in values.items() if key != "job_name"})
+                )
 
     async def list_unfinished_backfill_tasks(self) -> list[dict]:
         """Return persisted unfinished candle-backfill checkpoints for recovery."""
