@@ -887,7 +887,7 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 
 ## Stage 4.2 — isolated candle-reader and checkpoint correctness (2026-12-08; in progress)
 
-**Latest verified code commit:** `8d86b1304aae64ffc7ac753aeb0a0fd477fc00a8` on `test/stage-4-2-candle-reader-parity`; GitHub Actions run [#1374](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48004767811) completed successfully: **518 passed, 4 skipped**, Ruff **All checks passed**. PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
+**Latest verified code commit:** `8fc83c46f0d9e06d18d3a94a89431b5972b1555f` on `test/stage-4-2-candle-reader-parity`; GitHub Actions runs [#1380](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48005744429) and [#1381](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48005749866) both completed successfully: **521 passed, 4 skipped**, Ruff **All checks passed**. PR [#219](https://github.com/sannypro/sanny-crypto-ai-trader/pull/219) remains open and unmerged.
 
 ### Implemented and verified in isolated tests
 
@@ -897,6 +897,8 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 - Legacy-only repository tests demonstrate the fallback's best-effort limitation: 1,000 newer events from another timeframe can fill the `list_events` window and cause target-timeframe history to be unavailable.
 - Regression fixtures verify that a later open aggregate revision cannot displace the latest eligible closed candle.
 - A six-scenario readiness parity matrix compares summary-based and full-frame results for missing 1m coverage, 5m gaps, invalid 15m OHLC, stale latest 1m, future 5m close, and timeframe overlap; status, readiness code, blockers, and walk-forward eligibility must match.
+- Boundary tests verify common timeframe overlap exactly at 9,585 minutes passes while 9,584 minutes fails, and 1m freshness exactly at 300 seconds passes while 301 seconds is stale.
+- Revision-heavy SQLite pagination test covers 17 candle timestamps, multiple closed revisions and open snapshots, page size 3, and verifies all distinct timestamps are returned exactly once with the latest eligible revision. Pagination stops at the inclusive lower bound.
 - A processor-restart test verifies durable trade-event duplicate suppression after restart, while explicitly demonstrating that the new process starts with an empty in-memory open-candle aggregator. This test does **not** prove open-bucket restoration or uninterrupted trade-derived candle continuity.
 - Backfill crash-recovery test simulates persistence succeeding before the worker is interrupted ahead of checkpoint completion; a retry recognizes exact persisted timestamps and completes the task.
 - Partial-coverage retry test simulates only part of a requested timestamp set being persisted; the checkpoint remains `partial` and completes only after the missing timestamp is persisted.
@@ -904,14 +906,14 @@ Stage 3.9 remains open for a second observed 30-second refresh cycle and user-si
 
 ### CI evidence
 
-For exact code head `8d86b1304aae64ffc7ac753aeb0a0fd477fc00a8`, GitHub Actions run [#1374](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48004767811) completed successfully: **518 passed, 4 skipped**; Ruff reported **All checks passed**. These are CI fixture/test results, not production-database observations.
+For exact code head `8fc83c46f0d9e06d18f2b14e0f15d8772b1555f`, GitHub Actions runs [#1380](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48005744429) and [#1381](https://github.com/sannypro/sanny-crypto-ai-trader/actions/runs/48005749866) both completed successfully: **521 passed, 4 skipped**; Ruff reported **All checks passed**. These are CI fixture/test results, not production-database observations.
 
 ### Remaining Stage 4.2 exit work
 
-- Extend the explicit acceptance matrix beyond the six summary/full-frame parity scenarios to cover required 1m/5m/15m coverage counts, threshold boundaries, and revision-heavy reader pagination.
-- Add explicit tests for canonical-reader revision-heavy pagination/limit boundaries. The compatibility fallback's current no-pagination/1,000-event limitation is now documented; keep it best-effort until a deliberate deprecation or a separately approved interface change. Do not silently increase the limit or scan without bounds.
+- Complete the remaining PostgreSQL-specific validation: current test compiles/inspects the PostgreSQL `DISTINCT ON` statement (filter bounds, revision ordering, limit, no per-row rejoin), but does not connect to a live PostgreSQL service.
+- Canonical reader SQLite pagination and revision-heavy limit boundaries are covered by isolated tests. The compatibility fallback's current no-pagination/1,000-event limitation is documented; keep it best-effort until a deliberate deprecation or separately approved interface change. Do not silently increase the limit or scan without bounds.
 - Keep process-local open-bucket loss after restart visible as a separate continuity limitation; do not claim it is repaired by duplicate suppression.
-- Review the production SQL path and its tests for PostgreSQL-specific behavior independently of SQLite fixture results.
+- Review the production SQL path and its tests for PostgreSQL-specific behavior independently of SQLite fixture results; no live PostgreSQL integration has been run.
 - Do not perform production Supabase backfill writes, schema/index changes, archive provisioning, or Render deployment as part of this isolated phase.
 
 **Exit status: in progress.** The current PR closes important reader-parity and checkpoint-idempotency gaps, but does not yet establish full 1m/5m/15m production acceptance or restart continuity. Stage 4.3 remains gated on measured retention needs and an approved cost comparison.
