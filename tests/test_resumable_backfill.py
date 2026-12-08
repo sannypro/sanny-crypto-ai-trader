@@ -1032,10 +1032,9 @@ async def test_deployed_budget_12_services_rolling_129_task_universe_without_ret
             cycle_results.append(result)
             cycle_calls = client.calls[previous_call_count:]
             previous_call_count = len(client.calls)
-            if first_task in [
-                (pair, interval, date_text)
-                for pair, interval, date_text in cycle_calls
-            ]:
+            if (
+                first_task[0], first_task[2], first_task[1].strftime("%Y%m%d")
+            ) in cycle_calls:
                 retry_cycle = cycle
                 break
 
@@ -1051,6 +1050,6 @@ async def test_deployed_budget_12_services_rolling_129_task_universe_without_ret
         )
         assert sum(result["tasks_completed"] for result in cycle_results) == 129
         assert cycle_results[-1]["tasks_failed"] == 0
-        assert cycle_results[-1]["tasks_completed"] == 9
+        assert cycle_results[-1]["tasks_completed"] == 10
     finally:
         await repository.close()
