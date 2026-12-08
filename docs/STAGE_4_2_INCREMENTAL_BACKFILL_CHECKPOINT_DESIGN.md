@@ -42,6 +42,12 @@ Legacy completed checkpoints without an expected-set fingerprint are unverified.
 
 The code adds `paper_backfill_checkpoints` to the paper repository metadata. Existing `initialize_metadata()` creates new metadata tables, enables RLS, and revokes public/anon/authenticated grants; SQLite tests create the same table in a disposable database. This is an additive production schema change on application startup if merged and deployed. It is not deployed or authorized for production yet; merge/deployment remains a separate explicit approval gate.
 
+## Implemented verification design
+
+The worker reads expected timestamp membership in bounded batches of at most three pairs. At the current nine-day, three-timeframe task horizon, this keeps the timestamp query below the 50,000-value guardrail while avoiding a per-completed-task round-trip. Extra persisted timestamps outside a task's expected list do not invalidate the checkpoint; every expected timestamp must be present.
+
+The checkpoint write occurs only after the source response passes pair/timeframe/UTC-day/duplicate validation, ingestion runs, and exact persisted timestamp read-back confirms every expected timestamp. If the process fails after ingestion but before the checkpoint write, the task remains retryable; the next fetch is idempotent and can establish the fingerprint. A legacy task with no fingerprint is never skipped based on a positive row count.
+
 ## Required isolated regression matrix
 
 1. **Verified complete checkpoint:** stored count and timestamp digest match the persisted closed-candle set; skip without exchange fetch or ingestion.
