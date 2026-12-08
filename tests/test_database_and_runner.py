@@ -337,3 +337,76 @@ async def test_paper_backfill_checkpoint_metadata_is_backend_only_under_postgres
         statement for kind, statement, _ in connection.calls
         if kind == "execute" and statement
     ]
+
+
+@pytest.mark.asyncio
+async def test_postgres_checkpoint_metadata_rls_grants_and_restart():
+    import os
+
+    from sqlalchemy import BigInteger, Column, MetaData, String, Table, text
+
+    from sanny_crypto.database import initialize_metadata
+
+    database_url = os.getenv("TEST_POSTGRES_URL")
+    if not database_url:
+        pytest.skip("TEST_POSTGRES_URL is not configured for disposable PostgreSQL integration")
+
+    table_name = "stage42_checkpoint_schema_probe"
+    metadata = MetaData()
+    probe = Table(
+        table_name,
+        metadata,
+        Column("job_name", String(64), primary_key=True),
+        Column("updated_at_ms", BigInteger, nullable=False),
+        schema="public",
+    )
+    engine = create_database_engine(database_url)
+    try:
+        async with engine.begin() as connection:
+            await initialize_metadata(connection, metadata)
+            await connection.execute(
+                probe.insert().values(job_name="probe-day", updated_at_ms=123)
+            )
+            rls_enabled = await connection.scalar(text(
+                "SELECT relrowsecurity FROM pg_class "
+                "WHERE oid = to_regclass('public.stage42_checkpoint_schema_probe')"
+            ))
+            assert rls_enabled is True
+            for role in ("anon", "authenticated", "PUBLIC"):
+                if role == "PUBLIC":
+                    has_select = await connection.scalar(text(
+                        "SELECT has_table_privilege(current_user, "
+                        "'public.stage42_checkpoint_schema_probe', 'SELECT')"
+                    ))
+                    # The owner retains its implicit owner privileges; PUBLIC is
+                    # checked through the ACL catalog below.
+                    public_acl = await connection.scalar(text(
+                        "SELECT EXISTS (SELECT 1 FROM pg_class c "
+                        "CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, "
+                        "acldefault('r', c.relowner))) a "
+                        "WHERE c.oid = to_regclass('public.stage42_checkpoint_schema_probe') "
+                        "AND a.grantee = 0 AND a.privilege_type = 'SELECT')"
+                    ))
+                    assert has_select is True
+                    assert public_acl is False
+                else:
+                    has_select = await connection.scalar(text(
+                        "SELECT has_table_privilege(:role_name, "
+                        "'public.stage42_checkpoint_schema_probe', 'SELECT')"
+                    ), {"role_name": role})
+                    assert has_select is False
+
+        # A second independent startup transaction must preserve the row.
+        async with engine.begin() as connection:
+            await initialize_metadata(connection, metadata)
+            saved = await connection.scalar(
+                text("SELECT updated_at_ms FROM public.stage42_checkpoint_schema_probe "
+                     "WHERE job_name = 'probe-day'")
+            )
+            assert saved == 123
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(text(
+                "DROP TABLE IF EXISTS public.stage42_checkpoint_schema_probe"
+            ))
+        await engine.dispose()
