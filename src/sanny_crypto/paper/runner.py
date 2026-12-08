@@ -327,15 +327,10 @@ async def run_resumable_backfill_tasks(
                             persisted_timestamps
                         )
                     else:
-                        # Without an exact timestamp reader, count-only compatibility
-                        # cannot create a verified checkpoint or prove set equality.
-                        persisted_count = await persisted_count_for_task(
-                            pair, task_date, interval
-                        )
-                        persistence_matches = (
-                            persisted_count is not None
-                            and persisted_count >= len(unique_timestamps)
-                        )
+                        # A daily count cannot prove timestamp-set equality. Fail closed
+                        # rather than marking an unverifiable task complete.
+                        persisted_count = None
+                        persistence_matches = False
                 else:
                     # Reject the complete response instead of ingesting any out-of-scope
                     # or duplicate timestamps from a malformed exchange response.
