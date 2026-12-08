@@ -107,3 +107,13 @@ async def test_analysis_service_rejects_invalid_lookback():
     service = TechnicalAnalysisService(EventRepository([]))
     with pytest.raises(ValueError, match="between 50 and 1000"):
         await service.analyze("btc_jpy", "1min", limit=20)
+
+
+@pytest.mark.asyncio
+async def test_analysis_service_breaks_received_at_ties_by_event_id():
+    older = _event(60, revision=1).model_copy(update={"event_id": "a"})
+    newer = _event(60, revision=2).model_copy(update={"event_id": "z", "received_at_ms": older.received_at_ms})
+    events = [_event(index) for index in range(1, 60)] + [older, newer]
+    service = TechnicalAnalysisService(EventRepository(events))
+    result = await service.analyze("btc_jpy", "1min", limit=50)
+    assert result.latest.close == Decimal("160.2")
