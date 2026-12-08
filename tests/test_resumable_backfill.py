@@ -1049,3 +1049,75 @@ async def test_deployed_budget_12_services_rolling_129_task_universe_without_ret
         assert cycle_results[-1]["tasks_completed"] == 10
     finally:
         await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_backfill_fairness_telemetry_is_bounded_and_does_not_change_priority():
+    repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
+    client = FlakyBitbankClient()
+    processor = FakeMarketDataProcessor()
+    task_date = date(2026, 12, 3)
+    cooldown_task = ("btc_jpy", task_date, "1min")
+    eligible_retry_task = ("eth_jpy", task_date, "5min")
+    never_attempted_task = ("xrp_jpy", task_date, "15min")
+    tasks = [cooldown_task, eligible_retry_task, never_attempted_task]
+
+    try:
+        await repository.initialize(
+            initial_cash_jpy=Decimal("100000"),
+            quote_currency="JPY",
+            now_ms=NOW,
+        )
+        for task, age_ms in (
+            (cooldown_task, 3 * 60 * 1000),
+            (eligible_retry_task, 20 * 60 * 1000),
+        ):
+            name = backfill_task_job_name(*task)
+            started_at = NOW - age_ms
+            assert await repository.claim_scheduler_job(
+                job_name=name,
+                now_ms=started_at,
+                interval_ms=15 * 60 * 1000,
+                stale_timeout_ms=5 * 60 * 1000,
+            )
+            await repository.complete_scheduler_job(
+                job_name=name,
+                now_ms=started_at + 1,
+                success=False,
+                state="error",
+                error="synthetic retry fixture",
+            )
+
+        result = await run_resumable_backfill_tasks(
+            repository,
+            client,
+            processor,
+            tasks,
+            now_ms=NOW,
+            max_tasks=1,
+        )
+
+        assert result["pending_tasks_before_cycle"] == 3
+        assert result["never_attempted_tasks"] == 1
+        assert result["retry_eligible_tasks"] == 1
+        assert result["retry_cooldown_deferred_tasks"] == 1
+        assert result["oldest_pending_task_age_ms"] > 0
+        assert result["oldest_pending_task_key"] == backfill_task_job_name(
+            *cooldown_task
+        )
+        assert result["pending_task_key_sample"] == [
+            backfill_task_job_name(*never_attempted_task),
+            backfill_task_job_name(*cooldown_task),
+            backfill_task_job_name(*eligible_retry_task),
+        ]
+        assert result["tasks_attempted"] == 1
+        assert result["budget_exhausted"] is True
+        assert result["unvisited_tasks"] == 2
+        # The original never-attempted-first ordering is unchanged.
+        assert client.calls == [(
+            never_attempted_task[0],
+            never_attempted_task[2],
+            task_date.strftime("%Y%m%d"),
+        )]
+    finally:
+        await repository.close()
