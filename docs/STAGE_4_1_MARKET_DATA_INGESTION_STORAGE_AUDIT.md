@@ -3,7 +3,7 @@
 **Audit date:** 2026-12-08 (UTC)  
 **Repository:** `sannypro/sanny-crypto-ai-trader`  
 **Scope:** source-level ingestion, deduplication, backfill/checkpoint, and historical-reader trace; read-only production metadata snapshot.  
-**Status:** preliminary audit recorded; coverage/continuity matrix and full reader inventory remain open.
+**Status:** preliminary audit recorded; a bounded 16-pair readiness sample is captured below; full-universe coverage/continuity and complete reader inventory remain open.
 
 ## Safety and scope
 
@@ -73,3 +73,23 @@ Index counters are cumulative PostgreSQL statistics; their reset time was not es
 The audit confirms a single append-oriented Supabase event store with deterministic content-based event IDs, bounded closed-candle history reads, and persistent per-day/timeframe backfill task status. The main archive prerequisite is not yet satisfied: the complete historical reader inventory and a verified per-pair continuity matrix are still outstanding. No archive provider should be selected or provisioned until those gaps are closed and Stage 4.3 cost/retrieval tradeoffs are evaluated.
 
 **No egress reduction is claimed.** The production observations above describe database storage and scheduler metadata only; they do not measure Supabase cached or uncached egress.
+
+
+## Bounded production candle-readiness sample (2026-12-08 10:28 UTC)
+
+A read-only SQL sample reproduced the application's current `get_candle_readiness_summary` selection rules for 16 pairs recovered from persisted backfill task keys. The sample used the same required counts as `SelectionDataReadiness`: 9,600 1m, 1,920 5m, and 640 15m closed candles per pair, with the same two-times lookback window, newest revision per timestamp, payload/model validation, and large-gap threshold (>3 timeframe intervals). It was run in four-pair batches to bound database work; it is not a full-universe census.
+
+| Pair group | Pairs | 1m count | 5m count | 15m count | Invalid OHLC | Large gaps | Result from count gate |
+|---|---:|---:|---:|---:|---:|---:|---|
+| ada, ape, arb, astr | 4 | 9,600 each | 1,920 each | 640 each | 0 | 0 | Count gate passed |
+| atom, avax, axs, bat | 4 | 9,600 each | 1,920 each | 640 each | 0 | 0 | Count gate passed |
+| bcc, bnb, boba, btc | 4 | 9,600 each | 1,920 each | 640 each | 0 | 0 | Count gate passed |
+| chz, cyber, dai, doge | 4 | 9,599 each | 1,920 each | 640 each | 0 | 0 | 1m count gate short by one |
+
+Across all 16 sampled pairs (48 pair/timeframe combinations), 12 pairs met all three count thresholds; four pairs were each one 1m candle below the configured threshold. Every sampled row had zero invalid OHLC values, zero non-monotonic timestamps, and zero *large* gaps under the application's >3-interval gap rule. The four one-candle shortfalls are therefore a real readiness blocker even though the large-gap counter is zero.
+
+The latest sampled 1m candle closed at the query-time boundary (10:28 UTC) for most pairs; this supports freshness for this snapshot only. The full `SelectionDataReadiness.evaluate_summary` logic also checks common timeframe overlap and latest interval close timestamps; these results should not be generalized beyond this bounded sample or the recorded timestamp.
+
+**Important interpretation:** `gap_count = 0` is not proof that every adjacent expected bar exists. The production readiness SQL intentionally counts only gaps larger than three intervals; the minimum-count gate separately catches the one-candle shortfalls above. Stage 4.2 should decide whether a stricter exact-continuity signal is needed without assuming every exchange pair has identical listing/maintenance history.
+
+No source data was read out as a bulk export, modified, or backfilled. The query returned aggregate counts/timestamps only. It does not measure egress.
