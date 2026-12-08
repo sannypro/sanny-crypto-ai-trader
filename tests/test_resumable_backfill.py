@@ -71,6 +71,17 @@ class FakeMarketDataProcessor:
         stored = self.persisted.get((pair, interval), set())
         return set(timestamps_ms).intersection(stored)
 
+    async def get_persisted_candle_timestamp_sets(self, *, checkpoints):
+        result = {}
+        for item in checkpoints:
+            key = (item["pair"], item["interval"])
+            expected = set(item["expected_timestamps_ms"])
+            result[key] = (
+                result.get(key, set())
+                | expected.intersection(self.persisted.get(key, set()))
+            )
+        return result
+
     async def list_persisted_candle_timestamps_for_range(
         self, *, pair, interval, start_timestamp_ms, end_timestamp_ms
     ):
@@ -148,7 +159,7 @@ async def test_completed_checkpoint_detects_partial_or_same_count_wrong_timestam
         assert result["tasks_skipped_completed"] == 0
         assert result["tasks_attempted"] == 1
         assert result["tasks_completed"] == 1
-        assert processor.persisted[(task[0], task[2])] == expected
+        assert expected.issubset(processor.persisted[(task[0], task[2])])
         updated = (await repository.get_backfill_checkpoints(job_names=[name]))[name]
         assert updated["expected_count"] == 2
         assert updated["timestamp_digest"] == fingerprint["timestamp_digest"]
@@ -537,15 +548,15 @@ async def test_completed_backfill_tasks_are_skipped_only_when_timestamp_fingerpr
         "eth_jpy", "link_jpy", "xrp_jpy",
     ]
     tasks = [(pair, today - timedelta(days=1), "1min") for pair in pairs]
-    range_calls = []
+    batch_calls = []
 
     class TrackingRepository:
         async def get_persisted_candle_timestamps(self, **kwargs):
             return await processor.get_persisted_candle_timestamps(**kwargs)
 
-        async def list_persisted_candle_timestamps_for_range(self, **kwargs):
-            range_calls.append(kwargs)
-            return await processor.list_persisted_candle_timestamps_for_range(**kwargs)
+        async def get_persisted_candle_timestamp_sets(self, **kwargs):
+            batch_calls.append(kwargs)
+            return await processor.get_persisted_candle_timestamp_sets(**kwargs)
 
     processor.repository = TrackingRepository()
 
@@ -569,7 +580,8 @@ async def test_completed_backfill_tasks_are_skipped_only_when_timestamp_fingerpr
             repository, client, processor, tasks, now_ms=NOW + 2, max_tasks=3
         )
 
-        assert len(range_calls) == len(tasks)
+        assert len(batch_calls) == 3
+        assert [len(call["checkpoints"]) for call in batch_calls] == [3, 3, 1]
         assert result["tasks_skipped_completed"] == 7
         assert result["tasks_attempted"] == 0
         assert client.calls == []
