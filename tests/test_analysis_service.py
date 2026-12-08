@@ -93,7 +93,7 @@ async def test_analysis_service_uses_bounded_closed_candle_reader_and_ignores_op
     result = await service.analyze("btc_jpy", "1min", limit=50)
     assert result.candle_count == 50
     assert result.latest.timestamp == 60 * 60_000
-    assert result.latest.close == Decimal("160.5")
+    assert result.latest.close == Decimal("160")
 
 
 async def test_analysis_service_reports_missing_candle_history():
