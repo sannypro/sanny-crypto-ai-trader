@@ -276,3 +276,53 @@ def test_summary_and_full_frame_readiness_match_across_acceptance_scenarios():
         assert summary_result.readiness_code == frame_result.readiness_code, name
         assert summary_result.blocking_reasons == frame_result.blocking_reasons, name
         assert summary_result.eligible_for_walk_forward == frame_result.eligible_for_walk_forward, name
+
+
+
+def test_readiness_common_overlap_exact_threshold_and_one_minute_below():
+    engine = SelectionDataReadiness()
+
+    exact = complete_frames()
+    exact["15min"] = [
+        item.model_copy(update={"timestamp": item.timestamp - 60_000})
+        for item in exact["15min"]
+    ]
+    result = engine.evaluate("btc_jpy", exact, now_ms=NOW)
+    assert result.common_coverage_minutes == 9585
+    assert result.status == "ready"
+
+    below = complete_frames()
+    below["15min"] = [
+        item.model_copy(update={"timestamp": item.timestamp - 120_000})
+        for item in below["15min"]
+    ]
+    result = engine.evaluate("btc_jpy", below, now_ms=NOW)
+    assert result.common_coverage_minutes == 9584
+    assert result.status == "insufficient_data"
+    assert any(
+        reason.startswith("insufficient_common_timeframe_overlap")
+        for reason in result.blocking_reasons
+    )
+
+
+def test_readiness_one_minute_freshness_exact_threshold_and_one_second_over():
+    engine = SelectionDataReadiness()
+
+    exact = complete_frames()
+    exact["1min"] = [
+        item.model_copy(update={"timestamp": item.timestamp - 240_000})
+        for item in exact["1min"]
+    ]
+    result = engine.evaluate("btc_jpy", exact, now_ms=NOW)
+    assert result.latest_1m_age_seconds == Decimal("300")
+    assert result.status == "ready"
+
+    stale = complete_frames()
+    stale["1min"] = [
+        item.model_copy(update={"timestamp": item.timestamp - 241_000})
+        for item in stale["1min"]
+    ]
+    result = engine.evaluate("btc_jpy", stale, now_ms=NOW)
+    assert result.latest_1m_age_seconds == Decimal("301")
+    assert result.status == "stale_data"
+    assert "latest_1min_candle_is_stale" in result.blocking_reasons
