@@ -84,7 +84,7 @@ class TechnicalAnalysisService:
             if current is None or revision_key > (current[0], current[1]):
                 revisions[candle.timestamp] = (event.received_at_ms, event.event_id, candle)
 
-        candles = [item[1] for item in sorted(revisions.values(), key=lambda item: item[2].timestamp)]
+        candles = [item[2] for item in sorted(revisions.values(), key=lambda item: item[2].timestamp)]
         candles = candles[-limit:]
         if not candles:
             raise LookupError(f"No stored {interval} candles are available for {normalized_pair}.")
