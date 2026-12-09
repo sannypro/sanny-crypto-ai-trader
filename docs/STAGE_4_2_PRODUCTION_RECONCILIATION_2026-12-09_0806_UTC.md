@@ -180,3 +180,20 @@ Supabase pg_cron job 1, `sanny-crypto-historical-backfill`, remains active on `*
 The `autonomous-paper-entry` scheduler row that was observed running at 09:03 UTC has since completed: `last_state=no_trade`, started 09:03:00.172 UTC, completed 09:07:00.742 UTC, with no recorded error. Since that start timestamp, read-only counts show zero new paper orders, zero fills, and zero ledger entries; one paper-entry decision-audit row was generated. This is consistent with a completed no-trade evaluation, not evidence of an executed order. No scheduler/configuration change was made.
 
 No production data, schema, scheduler settings, deployment, or trading configuration was changed. The audit was read-only. Maintain paper-only operation and keep `LIVE_TRADING_ENABLED=false`. Cloudflare R2 remains the existing planned Stage 4.3 archive target; no additional archive service is needed.
+
+
+## Exact UTC timestamp-set audit — 2026-12-09 09:22 UTC
+
+A read-only production comparison generated every expected UTC candle timestamp for all 43 pairs × 9 dates (2026-11-30 through 2026-12-08) × 3 intervals, then compared distinct persisted `rest_historical` timestamps against that expected set.
+
+- **1,161 / 1,161 cells have the complete expected distinct timestamp set.**
+- **0 missing expected timestamps** across the nine-day horizon.
+- 705,889 persisted rows versus 705,888 expected timestamp slots: one additional row is a second revision of the same timestamp.
+- The extra revision is `bnb_jpy`, 2026-12-08 23:58 UTC, `1min`. Two append-only event records share the timestamp but have different OHLC payloads and received times. This is consistent with the repository's candle revision model: `_build_postgresql_candle_history_statement` uses PostgreSQL `DISTINCT ON (event_timestamp_ms)` ordered by `received_at_ms DESC, event_id DESC`, selecting the latest revision for candle-history reads. It is not a missing-timestamp or duplicate-identity failure. No row was deleted or modified.
+- Independently rechecked the last previously empty task: `mona_jpy`, 2026-12-07, `15min` has 96 rows and 96 distinct timestamps, from 00:00 through 23:45 UTC.
+
+This establishes exact distinct timestamp-set coverage for the observed nine-day grid at this snapshot. It does not prove future scheduler fairness or substitute for the versioned checkpoint verifier in PR #224. The production checkpoint table remains absent; PR #224 remains open and unmerged. The five-minute Supabase backfill cron remains active.
+
+The validated code-bearing commit `0e10b2e4c54391b3bd5d253c98ebae43bcd9c361` has seven associated pull-request workflow runs, all completed successfully, including CI run 1499 and Stage 4.2 PostgreSQL Checkpoint Schema Rehearsal run 32. This does not authorize merge or deployment.
+
+No production writes, schema changes, data deletion, scheduler/configuration changes, merges, or deployments were performed.
