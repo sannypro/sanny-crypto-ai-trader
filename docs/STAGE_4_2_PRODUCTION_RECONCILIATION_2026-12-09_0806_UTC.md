@@ -55,7 +55,6 @@ No production schema, candle rows, scheduler settings, or trading configuration 
 2. Keep ambiguous empty/404/code-10000 outcomes unverified and retryable; do not create successful empty fingerprints.
 3. Keep PR #224 unmerged until explicit approval. After separately approved merge/deploy, validate table creation/RLS, exact timestamp membership, legacy-task repair, retry fairness, and five-minute scheduler health before accepting Stage 4.2.
 
-
 ## Exact scheduler-to-candle reconciliation — 2026-12-09 08:09 UTC
 
 A second read-only query joined all 38 empty coverage cells to their exact scheduler keys using the runner's canonical key format (`candle-bf-<pair-with-hyphens>-<YYYYMMDD>-<interval>`). **All 38 missing cells have a corresponding scheduler row marked `completed`, with a non-null start/completion timestamp and no recorded error.** None is absent from the scheduler table or visibly pending in the legacy scheduler state.
@@ -65,3 +64,39 @@ This is the concrete production example of the Stage 4.2 correctness gap: schedu
 The join is based on the runner's canonical hyphen-normalized pair key. An initial exploratory join using underscore-form pair names returned no matches; that join was discarded and not used for conclusions. The corrected canonical-key join returned a completed scheduler record for every one of the 38 empty cells.
 
 No production data, schema, scheduler state, or configuration was modified. This read-only finding does not authorize PR merge or deployment.
+
+## Follow-up read-only production snapshot — 2026-12-09 08:30 UTC
+
+A fresh coverage query at 08:30 UTC re-counted distinct persisted timestamps across the same 43-pair × 3-interval × 9-day grid (1,161 cells):
+
+| Status | Cells |
+|---|---:|
+| Full nominal daily timestamp count | 1,151 |
+| Partial | 0 |
+| Empty | 10 |
+| Total | 1,161 |
+
+Coverage is now **99.1%** by the nominal-count metric. Relative to the 08:06 snapshot, 28 formerly empty cells are now full; this is a net snapshot change and is not attributed to any single scheduler invocation. No partial cells were found.
+
+The 10 remaining empty cells are:
+
+| Pair | UTC date | Interval | Persisted / expected |
+|---|---|---|---:|
+| cyber_jpy | 2026-12-07 | 1min | 0 / 1,440 |
+| cyber_jpy | 2026-12-07 | 5min | 0 / 288 |
+| cyber_jpy | 2026-12-07 | 15min | 0 / 96 |
+| dai_jpy | 2026-12-07 | 1min | 0 / 1,440 |
+| dai_jpy | 2026-12-07 | 5min | 0 / 288 |
+| dai_jpy | 2026-12-07 | 15min | 0 / 96 |
+| mona_jpy | 2026-12-07 | 15min | 0 / 96 |
+| xym_jpy | 2026-12-07 | 1min | 0 / 1,440 |
+| xym_jpy | 2026-12-07 | 5min | 0 / 288 |
+| xym_jpy | 2026-12-07 | 15min | 0 / 96 |
+
+All 10 remaining empty cells still join to canonical scheduler rows whose `last_state` is `completed` and whose `last_error` is null. This confirms the completion-vs-persisted-timestamp mismatch remains for these cells in the deployed legacy worker. Empty remains unverified, not proof of permanent source unavailability.
+
+Supabase cron job 1 remains active at `*/5 * * * *`. Its eight most recent recorded invocations from 07:55 through 08:30 UTC all report `succeeded`; the 08:00, 08:05, 08:10, 08:15, 08:20, 08:25, and 08:30 runs are individually visible as successful. The most recent backfill scheduler task recorded at 08:30 UTC completed with no error. The latest Render deployment is still commit `563465595a132f02c92abf9eaeafb29dd9e4ea18` (message: “Pause scheduled paper cycles during data-minimal development”); the historical backfill cron is demonstrably still running. This does not assert that the separate scheduled paper-trading cycle is active.
+
+The latest PR #224 head remains documentation-only relative to the validated code change. All seven workflows fetched for the validated code commit `0e10b2e4c54391b3bd5d253c98ebae43bcd9c361` completed successfully; the latest head `e36c5aa9977cf07881e91995c6e6be609915ae40` also has seven successful workflow runs. The checkpoint table is still absent in production, so exact fingerprint verification remains undeployed.
+
+No production writes, schema changes, scheduler edits, merges, or deployments were performed in this follow-up. Paper mode remains the only permitted trading mode and live trading stays disabled. Cloudflare R2 remains the existing planned archive target; no new archive service is required.
