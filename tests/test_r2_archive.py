@@ -15,6 +15,7 @@ from sanny_crypto.archive.r2 import (
     R2ObjectStore,
     R2VerificationError,
     create_r2_archive_store,
+    export_historical_candle_partition_page,
     build_archive_batch,
 )
 from sanny_crypto.config import Settings
@@ -223,6 +224,74 @@ def test_r2_probe_endpoint_requires_operator_auth_and_returns_no_credentials(mon
         "has_objects": False,
     }
     assert "secret_access_key" not in response.text.lower()
+
+
+
+@pytest.mark.asyncio
+async def test_export_helper_requires_enable_gate_and_passes_a_single_utc_partition_page():
+    settings = Settings(
+        _env_file=None,
+        r2_archive_enabled=True,
+        r2_account_id="account123",
+        r2_access_key_id=SecretStr("access-key"),
+        r2_secret_access_key=SecretStr("secret-key"),
+        r2_bucket_name="archive-bucket",
+        r2_endpoint_url="https://account123.r2.cloudflarestorage.com",
+        r2_export_page_size=1,
+    )
+    event = _candle()
+    class FakeRepository:
+        def __init__(self):
+            self.kwargs = None
+
+        async def list_historical_candle_archive_page(self, **kwargs):
+            self.kwargs = kwargs
+            return [event]
+
+    class FakeStore:
+        def __init__(self):
+            self.batch = None
+
+        def upload_batch(self, batch):
+            self.batch = batch
+            return {"status": "verified", "object_key": batch.object_key}
+
+    repository = FakeRepository()
+    store = FakeStore()
+    result = await export_historical_candle_partition_page(
+        settings,
+        repository,
+        event_date_utc="2027-01-15",
+        pair="BTC_JPY",
+        interval="1min",
+        store=store,
+    )
+
+    assert repository.kwargs["pair"] == "btc_jpy"
+    assert repository.kwargs["interval"] == "1min"
+    assert repository.kwargs["start_timestamp_ms"] == 1_800_000_000_000 - 8 * 60 * 60 * 1000
+    assert repository.kwargs["end_timestamp_ms"] - repository.kwargs["start_timestamp_ms"] == 86_400_000
+    assert repository.kwargs["limit"] == 1
+    assert store.batch is not None
+    assert result["status"] == "verified"
+    assert result["next_cursor"]["event_timestamp_ms"] == event.event_timestamp_ms
+
+
+@pytest.mark.asyncio
+async def test_export_helper_returns_empty_without_creating_or_calling_an_object_store():
+    settings = Settings(_env_file=None)
+    class EmptyRepository:
+        async def list_historical_candle_archive_page(self, **kwargs):
+            return []
+
+    result = await export_historical_candle_partition_page(
+        settings,
+        EmptyRepository(),
+        event_date_utc="2027-01-15",
+        pair="btc_jpy",
+        interval="1min",
+    )
+    assert result == {"status": "empty", "row_count": 0, "next_cursor": None}
 
 
 def test_r2_config_prefix_rejects_parent_path_segments():
