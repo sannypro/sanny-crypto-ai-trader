@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from collections import Counter
 from typing import Any
 
-from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, event as sqlalchemy_event, func, or_, select, text
+from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, event as sqlalchemy_event, func, or_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import distinct_on, insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -1073,6 +1073,95 @@ class SQLAlchemyMarketEventRepository:
             persisted.add(int(row["event_timestamp_ms"]))
         self._record_read_timing(method, read_started, rows=len(rows))
         return persisted
+
+
+    async def list_historical_candle_archive_page(
+        self,
+        *,
+        pair: str,
+        interval: str,
+        start_timestamp_ms: int,
+        end_timestamp_ms: int,
+        limit: int = 500,
+        cursor: tuple[int, int, str] | None = None,
+        statement_timeout_ms: int = CANDLE_COVERAGE_QUERY_TIMEOUT_MS,
+    ) -> list[NormalizedMarketEvent]:
+        """Return a bounded keyset page of every historical REST candle revision.
+
+        Unlike the strategy history readers, this archive query deliberately does
+        not collapse revisions: every source event is preserved in the archive.
+        Ordering is stable and cursor-safe across timestamp/received_at/event_id.
+        """
+        normalized_pair = pair.strip().lower()
+        if not normalized_pair or len(normalized_pair) > 40:
+            raise ValueError("Archive pair is invalid.")
+        if interval not in {"1min", "5min", "15min"}:
+            raise ValueError("Unsupported archive candle interval.")
+        if start_timestamp_ms < 0 or end_timestamp_ms <= start_timestamp_ms:
+            raise ValueError("Archive UTC timestamp range is invalid.")
+        if not 1 <= limit <= 1000:
+            raise ValueError("Archive page limit must be between 1 and 1000.")
+        if not 1 <= statement_timeout_ms <= 120000:
+            raise ValueError("Archive statement timeout must be between 1 and 120000 ms.")
+        if cursor is not None:
+            if (
+                len(cursor) != 3
+                or int(cursor[0]) < start_timestamp_ms
+                or int(cursor[0]) >= end_timestamp_ms
+                or int(cursor[1]) < 0
+                or not str(cursor[2])
+            ):
+                raise ValueError("Archive cursor is invalid.")
+
+        filters = [
+            market_events.c.exchange == "bitbank",
+            market_events.c.pair == normalized_pair,
+            market_events.c.event_type == "candle",
+            market_events.c.source == "rest_historical",
+            market_events.c.payload["interval"].as_string() == interval,
+            market_events.c.event_timestamp_ms >= start_timestamp_ms,
+            market_events.c.event_timestamp_ms < end_timestamp_ms,
+        ]
+        statement = select(market_events).where(*filters)
+        if cursor is not None:
+            statement = statement.where(
+                tuple_(
+                    market_events.c.event_timestamp_ms,
+                    market_events.c.received_at_ms,
+                    market_events.c.event_id,
+                ) > tuple_(int(cursor[0]), int(cursor[1]), str(cursor[2]))
+            )
+        statement = statement.order_by(
+            market_events.c.event_timestamp_ms.asc(),
+            market_events.c.received_at_ms.asc(),
+            market_events.c.event_id.asc(),
+        ).limit(limit)
+
+        method = "list_historical_candle_archive_page"
+        read_started = time.perf_counter()
+        try:
+            async with self._timed_read_connection(
+                method, transactional=True
+            ) as connection:
+                if self.engine.dialect.name == "postgresql":
+                    # One page is a read-only, bounded snapshot. SET TRANSACTION must
+                    # precede the statement-timeout query so the transaction stays read-only.
+                    await self._execute_read_statement(
+                        method, connection, text("SET TRANSACTION READ ONLY")
+                    )
+                    await self._set_read_statement_timeout(
+                        method, connection, statement_timeout_ms
+                    )
+                rows = await self._execute_read_rows(method, connection, statement)
+                events = [
+                    NormalizedMarketEvent.model_validate(dict(row))
+                    for row in rows
+                ]
+        except Exception as exc:
+            self._record_read_timing(method, read_started, error=exc)
+            raise
+        self._record_read_timing(method, read_started, rows=len(rows))
+        return events
 
     async def close(self) -> None:
         if self._pool_event_target is not None:
