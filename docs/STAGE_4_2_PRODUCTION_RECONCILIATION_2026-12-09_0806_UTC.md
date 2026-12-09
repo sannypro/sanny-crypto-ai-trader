@@ -132,3 +132,17 @@ The earlier xym_jpy 2026-12-07 three-interval gap is now full by nominal row cou
 Supabase cron job 1 remains active at `*/5 * * * *`; the 08:35:00 UTC invocation (run 866) succeeded. PR #224 remains open and unmerged, and `public.paper_backfill_checkpoints` remains absent from production. Therefore the deployed worker still lacks the exact timestamp-fingerprint verification needed for Stage 4.2 acceptance.
 
 No production data, schema, scheduler, deployment, or trading configuration was changed. Keep paper-only operation; `LIVE_TRADING_ENABLED=false`. Cloudflare R2 remains the planned existing archive target for Stage 4.3.
+
+
+## Follow-up read-only production snapshot — 2026-12-09 08:43 UTC
+
+A fresh recount of the nine-day coverage grid found **1,154 full / 7 empty / 0 partial** cells out of 1,161 (99.4% nominal row-count coverage), unchanged from the 08:35 UTC snapshot. The seven remaining empty cells are still the three 2026-12-07 intervals for `cyber_jpy`, the three for `dai_jpy`, and `mona_jpy` 15min. All seven continue to join to canonical scheduler rows marked `completed` with no error and non-null start/completion timestamps.
+
+Render application logs clarify the recent worker behavior:
+- The 08:35 UTC backfill cycle used `max_tasks=12`, scanned four readiness pairs, and found one pair needing history. It retried all three `xym_jpy` tasks for 2026-12-07; each returned and persisted the exact nominal count (1,440 / 288 / 96), with zero duplicates or rejections. The subsequent coverage query confirms those three cells are now full.
+- The 08:40 UTC cycle scanned a different four-pair readiness batch, reported `pairs_needing_history=0`, and attempted zero tasks. This does not prove the remaining seven cells are unavailable; the readiness scan is a bounded four-pair sample of the 43-pair history universe.
+- The 08:35 and 08:40 Supabase cron invocations both succeeded. The five-minute cron remains active.
+
+This evidence shows the legacy worker can recover some completed-but-empty tasks when the bounded readiness scan rediscovers them, but the remaining seven are not yet reconciled and scan sampling has not produced a retry for them in the observed 08:40 cycle. It is not a retry-fairness acceptance pass. PR #224 remains open/unmerged and the production checkpoint table remains absent; exact timestamp-fingerprint verification is still not deployed.
+
+No production data/schema/config/scheduler edits, merge, or deployment were made. Paper-only mode remains; `LIVE_TRADING_ENABLED=false`. Existing Cloudflare R2 remains the planned Stage 4.3 archive target.
