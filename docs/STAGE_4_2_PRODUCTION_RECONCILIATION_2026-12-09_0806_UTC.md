@@ -219,3 +219,33 @@ Reviewed the current PR #224 patch for checkpoint verification, retry fairness, 
 - The readiness scanner uses a deterministic rotating batch of four pairs from the sorted history universe per five-minute cycle. For 43 candidates, the batch start advances by four positions each cycle; the sequence spans the full universe rather than repeatedly selecting only the first four. A live backlog stress test is still needed to validate end-to-end fairness under failures and source delays.
 - The PostgreSQL schema rehearsal uses a disposable PostgreSQL 16 service and checks RLS, grants, restart/idempotency, and storage growth. It is not a staging/production rehearsal.
 - The PR patch review found no reason to change production state during this audit. No merge, deployment, scheduler/configuration change, data write, or deletion was performed. PR #224 remains open/unmerged; explicit merge/deployment approval is still required.
+
+
+## Post-merge production verification — 2026-12-09 09:36 UTC
+
+This addendum supersedes earlier statements above that PR #224 remained unmerged, that the production checkpoint table was absent, and that production adoption was still pending.
+
+### Deployment and checkpoint schema
+- PR #224 was merged to `main` as commit `16dee256cd1cc26487a49277e96cc7896cb45c15`.
+- Render deployment `dep-dcchuek9v7es73ao9080` reached **Live** at 09:29:44 UTC for that exact commit. The new instance completed application startup, connected to the Bitbank public stream, and the health endpoint returned HTTP 200.
+- Startup preflight explicitly reported `trading_mode=paper` and `live_trading_enabled=False`.
+- Production `public.paper_backfill_checkpoints` now exists. PostgreSQL reports RLS enabled, no policies, no SELECT/INSERT/UPDATE/DELETE privileges for `anon` or `authenticated`, and backend `service_role` has the required CRUD privileges. The checkpoint table had zero rows at the 09:36 UTC snapshot. This is consistent with the current horizon having no eligible missing historical tasks; it is not evidence of a failed table initialization.
+- No manual DDL or migration was run.
+
+### Exact production candle coverage
+- The nine-day grid (2026-11-30 through 2026-12-08; 43 pairs × 3 intervals × 9 dates) has **1,161 / 1,161 complete cells**, zero incomplete cells, and zero overfull cells.
+- The grid contains exactly **705,888 / 705,888 expected distinct UTC candle timestamps** (1m 1,440/day; 5m 288/day; 15m 96/day).
+- All **43 / 43 pairs** meet the full-history selector thresholds (9,600 × 1m, 1,920 × 5m, 640 × 15m); all 43 have a fresh 1m candle within the five-minute gate at the query snapshot.
+- The latest bounded readiness cycles after deployment (09:30 and 09:35 UTC) each scanned four pairs, found zero pairs needing history, zero readiness-query failures, and completed with zero pending/unvisited historical tasks. These are production observations at the stated times, not a guarantee of future availability.
+
+### Scheduler and trading safety
+- Supabase pg_cron historical backfill job 1 remains active at `*/5 * * * *`; its 09:30 UTC invocation succeeded, and the 09:35 UTC cycle was accepted and completed successfully in Render logs.
+- At the 09:36 UTC snapshot, all 1,617 retained `candle-bf-*` scheduler rows were completed; zero were pending, running, or error.
+- The latest persisted autonomous paper-entry decision remained `no_trade` (09:03 UTC); there were zero paper orders, zero fills, and zero open positions. No new paper order/fill/ledger/decision activity was observed after deployment.
+- Render startup reports the position-management scheduler and autonomous paper entry enabled, with 15-second position cadence and one-hour entry cadence. This matches the repository's paper scheduler configuration; it is not a live-execution path. `LIVE_TRADING_ENABLED=false` remains enforced.
+- Deterministic fairness tests for the deployed 12-task budget passed in the PR's exact-head CI. A production backlog stress observation is unavailable because the current historical horizon has no pending tasks. Do not claim live fairness under a sustained production retry backlog.
+
+### Stage 4.2 disposition
+The exact-timestamp checkpoint verifier is merged and deployed, production schema/RLS/grants are verified, the full current nine-day candle grid is exact, the 43-pair history/freshness gates pass, and the bounded production cron cycles are healthy. The only outstanding evidence limitation is sustained fairness under a non-empty production backlog; the equivalent deterministic CI stress tests pass. Historical pair-specific listing/retention boundaries remain undocumented by the reviewed Bitbank public documentation, but no current coverage cell is missing and no permanent-unavailability classification is introduced.
+
+No production source rows were deleted, no archive export was performed, no cron cadence/budget was changed, and no live-trading setting was enabled.
