@@ -1057,10 +1057,17 @@ async def test_backfill_fairness_telemetry_is_bounded_and_does_not_change_priori
     client = FlakyBitbankClient()
     processor = FakeMarketDataProcessor()
     task_date = date(2026, 12, 3)
-    cooldown_task = ("btc_jpy", task_date, "1min")
+    cooldown_task = ("btc_jpy", date(2026, 12, 2), "1min")
     eligible_retry_task = ("eth_jpy", task_date, "5min")
-    never_attempted_task = ("xrp_jpy", task_date, "15min")
-    tasks = [cooldown_task, eligible_retry_task, never_attempted_task]
+    never_attempted_tasks = [
+        ("xrp_jpy", task_date, "15min"),
+        ("ada_jpy", task_date, "1min"),
+        ("doge_jpy", task_date, "5min"),
+        ("link_jpy", task_date, "15min"),
+        ("ltc_jpy", task_date, "1min"),
+        ("sol_jpy", task_date, "5min"),
+    ]
+    tasks = [cooldown_task, eligible_retry_task, *never_attempted_tasks]
 
     try:
         await repository.initialize(
@@ -1097,26 +1104,29 @@ async def test_backfill_fairness_telemetry_is_bounded_and_does_not_change_priori
             max_tasks=1,
         )
 
-        assert result["pending_tasks_before_cycle"] == 3
-        assert result["never_attempted_tasks"] == 1
+        assert result["pending_tasks_before_cycle"] == 8
+        assert result["never_attempted_tasks"] == 6
         assert result["retry_eligible_tasks"] == 1
         assert result["retry_not_yet_claimable_tasks"] == 1
         assert result["oldest_pending_task_historical_age_ms"] > 0
         assert result["oldest_pending_task_key"] == backfill_task_job_name(
             *cooldown_task
         )
-        assert result["pending_task_key_sample"] == [
-            backfill_task_job_name(*never_attempted_task),
-            backfill_task_job_name(*eligible_retry_task),
-            backfill_task_job_name(*cooldown_task),
+        expected_sample = [
+            backfill_task_job_name(*task) for task in never_attempted_tasks[:5]
         ]
+        assert result["pending_task_key_sample"] == expected_sample
+        assert len(result["pending_task_key_sample"]) == 5
+        assert backfill_task_job_name(*never_attempted_tasks[5]) not in (
+            result["pending_task_key_sample"]
+        )
         assert result["tasks_attempted"] == 1
         assert result["budget_exhausted"] is True
-        assert result["unvisited_tasks"] == 2
+        assert result["unvisited_tasks"] == 7
         # The original never-attempted-first ordering is unchanged.
         assert client.calls == [(
-            never_attempted_task[0],
-            never_attempted_task[2],
+            never_attempted_tasks[0][0],
+            never_attempted_tasks[0][2],
             task_date.strftime("%Y%m%d"),
         )]
     finally:
