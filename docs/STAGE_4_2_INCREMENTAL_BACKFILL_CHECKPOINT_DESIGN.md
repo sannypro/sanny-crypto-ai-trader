@@ -455,3 +455,29 @@ Latest persisted timestamps in this snapshot were 02:26–02:27 UTC for 1min, 02
 The seven required GitHub Actions workflows were rechecked on PR head `37fdc9411f8f903152904e83a04b9418994ff933`; all seven completed successfully (CI, Stage 4.2 PostgreSQL rehearsal, three Stage 3.2 PostgreSQL checks, secret-history audit, and dashboard Tailwind build). The paper-scheduler workflow file on the PR branch is byte-for-byte identical to the current `main` file; its periodic schedule remains paused on both refs, with manual dispatch retained. This PR therefore introduces no additional scheduler cadence change relative to current main.
 
 No production data/schema/scheduler/runtime configuration was changed by these checks. PR #224 remains open and unmerged; the additive checkpoint table is not deployed. Paper mode remains enabled and live trading remains disabled.
+
+
+### Production scheduler-to-candle reconciliation — 2026-12-09 03:06 UTC
+
+A read-only reconciliation compared the nine-day task horizon (2026-11-30 through 2026-12-08 UTC), the 43-pair universe observed in `market_events`, and the persisted `paper_scheduler_jobs` keys. The expected grid contains 43 × 9 × 3 = **1,161 pair/day/timeframe tasks**.
+
+**Scheduler state snapshot:**
+- 1,161 / 1,161 expected task keys exist and currently report `last_state='completed'`.
+- 0 running, 0 failed, 0 never-seen, and 0 other-state tasks in this expected grid.
+- No completed task in the grid has a null `last_success_at_ms`.
+- This is scheduler metadata only; it does not establish candle coverage or identify why an individual historical fetch completed.
+
+**Candle coverage snapshot:** a separate read-only daily aggregation counted distinct UTC candle timestamps for each pair/day/timeframe, accepting `rest_historical` rows and closed stream candles only. A day was classified as fully present only when its distinct count matched 1,440 / 288 / 96 for 1m / 5m / 15m, its first and last timestamps matched the UTC-day boundaries, and no adjacent timestamps were separated by more than one interval.
+
+| Interval | Expected cells | Full daily cells | Empty daily cells | Partial/gapped cells |
+|---|---:|---:|---:|---:|
+| 1min | 387 | 148 | 239 | 0 |
+| 5min | 387 | 144 | 243 | 0 |
+| 15min | 387 | 140 | 247 | 0 |
+| **Total** | **1,161** | **432** | **729** | **0** |
+
+The 729 empty cells are pair/date/timeframe combinations with no qualifying persisted candle rows in that UTC day; they are not partial days. The 432 full cells passed the bounded count/boundary/adjacent-gap test. This does not establish that Bitbank actually offered every missing pair/date, and it is not a substitute for the PR's expected-timestamp fingerprint verifier or the selector's full OHLC/readiness checks.
+
+**Interpretation:** the current scheduler table reports every expected task as completed even though 729 corresponding daily cells have no qualifying candle rows. This is exactly why scheduler completion cannot be treated as historical-data proof. The current source code retries a completed task when its persisted daily count is zero, while a positive count remains insufficient to certify exact completeness for legacy tasks. PR #224 adds the missing exact timestamp-set checkpoint logic, but remains unmerged and undeployed. The read-only snapshot cannot determine whether each empty cell reflects a legacy completion outcome, a Bitbank empty/unavailable response, pair listing boundaries, or another historical source condition.
+
+**Next acceptance work:** correlate task-level `last_error` / claim and completion times with the 729 empty cells; keep ambiguous source outcomes retryable and do not introduce a permanent-unavailable classification without pair-specific evidence. Reconcile the 432 full cells through exact timestamp membership and the existing selector OHLC/readiness path before claiming full Stage 4.2 coverage. No production rows, schema, scheduler state, cadence, or runtime configuration were changed by these queries. Paper mode remains enabled and live trading remains disabled.
