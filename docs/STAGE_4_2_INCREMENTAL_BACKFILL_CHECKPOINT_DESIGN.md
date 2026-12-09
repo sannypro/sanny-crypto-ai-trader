@@ -391,3 +391,6 @@ This is an isolated code/test change on PR #224. It is not yet accepted until ex
 
 
 The bounded metrics are also included in the existing authenticated-trigger cycle status response's safe summary allowlist. An API regression test verifies the counters, oldest historical-task identifier, and bounded key sample are exposed without returning the full task list. The status endpoint continues to return only an explicit allowlist of safe summary fields.
+
+
+The background-cycle completion log now emits the same bounded fairness counters and a JSON-encoded sample capped at five task keys. This makes the metrics available in Render logs as well as the cycle status endpoint. The historical-age field is deliberately named to avoid implying queue-wait age; true enqueue time is not stored in the existing scheduler schema.
