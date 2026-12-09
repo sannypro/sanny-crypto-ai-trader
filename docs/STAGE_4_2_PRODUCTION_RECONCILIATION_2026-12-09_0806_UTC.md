@@ -197,3 +197,12 @@ This establishes exact distinct timestamp-set coverage for the observed nine-day
 The validated code-bearing commit `0e10b2e4c54391b3bd5d253c98ebae43bcd9c361` has seven associated pull-request workflow runs, all completed successfully, including CI run 1499 and Stage 4.2 PostgreSQL Checkpoint Schema Rehearsal run 32. This does not authorize merge or deployment.
 
 No production writes, schema changes, data deletion, scheduler/configuration changes, merges, or deployments were performed.
+
+
+## Scheduler horizon and cron continuity — 2026-12-09 09:25 UTC
+
+A read-only query of the exact nine-day scheduler-key horizon (43 pairs × 9 dates × 3 intervals) found **1,161 / 1,161 canonical backfill task rows completed**, zero rows with errors, and zero never-started rows. The latest task completion was the `mona_jpy` 2026-12-07 `15min` retry at 09:10:00.687 UTC.
+
+Supabase pg_cron job 1 remains active at `*/5 * * * *`. Its latest 12 recorded invocations (08:30 through 09:25 UTC) all report `succeeded`. This confirms current horizon backlog is zero and the five-minute trigger is continuing. It does **not** constitute a sustained fairness stress test under a non-empty retry backlog; the live horizon currently has no pending tasks to exercise that condition.
+
+No production scheduler, database, or trading settings were changed. PR #224 remains open/unmerged and its production checkpoint table remains absent. Stage 4.2 still requires explicit approval/deployment of the verifier followed by post-deploy checks; do not treat the present clean snapshot as a reason to bypass that gate.
