@@ -95,6 +95,7 @@ async def probe_r2_connection(
 ):
     """Verify R2 object-list access without uploading, deleting, or changing data."""
     _require_archive_operator(request, authorization)
+    settings = request.app.state.settings
 
     try:
         result = await asyncio.to_thread(probe_r2_bucket, settings)
