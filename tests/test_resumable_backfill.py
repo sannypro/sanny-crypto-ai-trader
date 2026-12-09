@@ -1100,7 +1100,7 @@ async def test_backfill_fairness_telemetry_is_bounded_and_does_not_change_priori
         assert result["pending_tasks_before_cycle"] == 3
         assert result["never_attempted_tasks"] == 1
         assert result["retry_eligible_tasks"] == 1
-        assert result["retry_cooldown_deferred_tasks"] == 1
+        assert result["retry_not_yet_claimable_tasks"] == 1
         assert result["oldest_pending_task_historical_age_ms"] > 0
         assert result["oldest_pending_task_key"] == backfill_task_job_name(
             *cooldown_task
