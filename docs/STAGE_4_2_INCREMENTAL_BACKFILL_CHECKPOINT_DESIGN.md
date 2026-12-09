@@ -500,3 +500,14 @@ The same daily grid was grouped by pair to measure days with all three timeframe
 | 1 | 16 | `ape_jpy`, `atom_jpy`, `axs_jpy`, `bat_jpy`, `bnb_jpy`, `chz_jpy`, `cyber_jpy`, `dot_jpy`, `gala_jpy`, `grt_jpy`, `imx_jpy`, `mask_jpy`, `op_jpy`, `trx_jpy`, `xlm_jpy`, `xym_jpy` |
 
 This distribution is a hot-table snapshot, not a proof of listing dates or exchange retention. It does show that “all 43 pairs have some candles” is materially weaker than “all 43 pairs have the required nine-day multi-timeframe history.” Keep the latter acceptance gate open.
+
+
+### Runtime follow-up after the 03:06 UTC reconciliation — 2026-12-09 03:10 UTC
+
+Read-only Supabase and Render checks confirm the deployed trigger is still active: pg_cron job 1 is `*/5 * * * *`, and the 03:10:00.170 UTC run succeeded.
+
+Render logs contain eight additional completed cycles from 02:30:28 through 03:07:25 UTC. Each reported 12 attempted / 12 completed, zero failed, and zero deferred tasks. Each cycle scanned a 43-pair history universe in a four-pair readiness batch and reported four pairs needing history; `skipped_completed` ranged from 12 to 51. All eight cycles exhausted the 12-task budget. The 03:10 cycle had been accepted and its readiness scan was still in progress at the end of this observation.
+
+This confirms continuing bounded throughput under the deployed five-minute trigger. It does not resolve the 729 empty daily cells or prove all-pair fairness: the deployed worker predates PR #224's pending-task age and bounded task-key telemetry, and the logs do not identify which of those empty pair/date/timeframe cells were visited in these cycles. Do not infer that 96 attempted tasks equal 96 distinct or newly completed historical days; retries and previously completed tasks are possible.
+
+No cron cadence, task budget, production data, schema, or runtime configuration was changed by this observation. The checkpoint implementation and fairness telemetry remain unmerged and undeployed.
