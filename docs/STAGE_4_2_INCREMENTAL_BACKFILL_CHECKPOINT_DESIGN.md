@@ -558,3 +558,17 @@ This observation supersedes the 03:17 UTC point-in-time counts above; the 03:17 
 - The remaining empty cells are concentrated in a smaller set of pairs/dates (for example, op_jpy has 24 empty cells and xym_jpy has 12 in this horizon); this is a backlog distribution, not evidence of permanent exchange unavailability. Pair eligibility and authoritative listing/retention boundaries are still not established by these counts.
 
 **Acceptance remains open:** the production legacy worker is making measurable progress, but its matching received/persisted counts cannot certify exact timestamp membership. The PR's fingerprint-based skip verification and bounded pending-task telemetry are still unmerged and undeployed. Continue read-only observation and isolated validation; do not alter production cron cadence/budget, schema, data, or live-trading settings without separate approval.
+
+
+### Superseding post-reset production reconciliation — 2026-12-09 07:12 UTC
+
+This read-only snapshot supersedes the 07:06 UTC coverage counts above; the reset interpretation remains unchanged.
+
+- The exact nine-day grid (2026-11-30 through 2026-12-08; 43 pairs × 3 intervals × 9 days) contains **1,013 full cells, 148 empty cells, and 0 partial/gapped non-empty cells**. Full means the retained `rest_historical` candle timestamp count meets the expected 1,440 / 288 / 96 values for 1m / 5m / 15m respectively.
+- All **148 remaining empty cells** join to scheduler rows still marked `completed` whose last completion timestamps predate the approximately 23:05 UTC 2026-12-08 event-table reset. They comprise 55 pair/day groups. No missing cell in this snapshot has a post-reset completion timestamp.
+- Production Render logs from 07:00, 07:05, and 07:10 UTC show three accepted five-minute cycles: 12, 12, and 6 tasks completed respectively (30 successful task completions total), with zero partial, failed, or deferred tasks. The same cycles reported 91, 69, and 48 `skipped_completed` task slots (208 total). Readiness scans saw 43 history-universe pairs, 17 scanner-eligible pairs, four-pair readiness batches, and zero readiness-query failures.
+- The cycles demonstrate that eligible work is progressing, but the skipped-completed count and the 148 still-empty cells demonstrate the unresolved legacy-state mismatch: the deployed worker trusts pre-reset scheduler completion and cannot distinguish those rows from currently persisted history. Matching received/persisted counts on newly completed tasks do not prove exact timestamp-set membership.
+- Latest exact-head GitHub Actions validation on this PR head passed all seven workflows. CI reports Ruff clean and **535 passed, 8 skipped**; the earlier intermittent aiosqlite event-loop warning did not recur in this run. The disposable PostgreSQL checkpoint/RLS/grant/restart and storage-growth rehearsal passed.
+- PR #224 remains open, mergeable, unmerged, and undeployed. Production `paper_backfill_checkpoints` remains absent. No production data, schema, scheduler settings, cron cadence, or runtime configuration was changed. Paper mode remains enabled and live trading remains disabled.
+
+**Acceptance remains open:** the next safe gate is explicit approval to merge/deploy the additive checkpoint verifier, followed by production exact-timestamp reconciliation and recovery measurement. Until then, continue read-only monitoring; do not merge, deploy, or change production state.
