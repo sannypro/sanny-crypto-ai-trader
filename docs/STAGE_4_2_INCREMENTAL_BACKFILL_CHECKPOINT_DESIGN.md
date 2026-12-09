@@ -431,3 +431,27 @@ A grouped read-only query of `public.market_events` for `exchange='bitbank'` and
 This is a snapshot of the earliest event timestamps currently persisted in the hot event table, not a Bitbank listing-start or retention catalogue. It does not prove that the exchange did not publish earlier candles, that the first stored date is complete, or that the later-starting pairs are newly listed. The grouping does not apply the checkpoint reader's exact closed-candle/source/timestamp-set verification, and raw event row counts may include repeated event timestamps or multiple sources. Do not classify a pair as permanently unavailable from this snapshot.
 
 **Follow-up:** pair-specific availability still needs authoritative listing/retention evidence or a separately approved, bounded historical source probe with exact-date semantics. No production data, schema, scheduler, or runtime configuration was changed by this read-only query.
+
+
+### Follow-up production read-only snapshot — 2026-12-09 02:28 UTC
+
+A further read-only check confirms Supabase pg_cron job 1 remains active on `*/5 * * * *`. The latest 12 recorded runs (run IDs 780–791, 01:30–02:25 UTC) all succeeded. Render logged three additional completed cycles at 02:17:21, 02:22:18, and 02:27:22 UTC; each reported 12 tasks attempted and completed, with zero failed or deferred tasks. This is additional throughput evidence only; the PR's new fairness telemetry is not deployed.
+
+The detailed task-completion log slice after the 02:12:31 cycle boundary contained 36 task completion records for those three cycles, distributed across five pairs: `sol_jpy` (3), `xlm_jpy` (2), `sui_jpy` (7), `ada_jpy` (12), and `avax_jpy` (12). This short sample demonstrates uneven task distribution, but is not sufficient to conclude starvation: it does not include a full backlog cycle, enqueue ages, or the PR's pending-task telemetry. Do not treat the separate 43-pair market-data inventory as proof that all 43 pairs received backfill tasks.
+
+A grouped read-only snapshot of the current hot `market_events` table shows candle rows for all 43 pairs in all three required intervals. Earliest currently persisted event boundaries remain split by pair cohort:
+
+| Interval | First persisted timestamp | Pairs | Rows |
+|---|---|---:|---:|
+| 1min | 2026-11-30 00:00 UTC | 21 | 139,145 |
+| 1min | 2026-12-08 00:00 UTC | 22 | 35,041 |
+| 5min | 2026-11-30 00:00 UTC | 21 | 26,535 |
+| 5min | 2026-12-08 00:00 UTC | 22 | 6,966 |
+| 15min | 2026-11-30 00:00 UTC | 19 | 8,332 |
+| 15min | 2026-12-08 00:00 UTC | 24 | 2,523 |
+
+Latest persisted timestamps in this snapshot were 02:26–02:27 UTC for 1min, 02:15 UTC for 5min, and 02:00 UTC for 15min on 2026-12-09. These are raw hot-table presence and freshness observations, not exact expected timestamp membership, closed-candle validation, daily continuity, or Bitbank listing/retention evidence. No pair is classified permanently unavailable from this snapshot.
+
+The seven required GitHub Actions workflows were rechecked on PR head `37fdc9411f8f903152904e83a04b9418994ff933`; all seven completed successfully (CI, Stage 4.2 PostgreSQL rehearsal, three Stage 3.2 PostgreSQL checks, secret-history audit, and dashboard Tailwind build). The paper-scheduler workflow file on the PR branch is byte-for-byte identical to the current `main` file; its periodic schedule remains paused on both refs, with manual dispatch retained. This PR therefore introduces no additional scheduler cadence change relative to current main.
+
+No production data/schema/scheduler/runtime configuration was changed by these checks. PR #224 remains open and unmerged; the additive checkpoint table is not deployed. Paper mode remains enabled and live trading remains disabled.
