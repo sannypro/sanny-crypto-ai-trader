@@ -110,8 +110,8 @@ class TwoCandleBitbankClient:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("persisted_offsets", [(0,), (0, 120_000)])
-async def test_completed_checkpoint_detects_partial_or_same_count_wrong_timestamp_set(
+@pytest.mark.parametrize("persisted_offsets", [(), (0,), (0, 120_000)])
+async def test_completed_checkpoint_detects_missing_partial_or_same_count_wrong_timestamp_set(
     persisted_offsets,
 ):
     repository = SQLAlchemyPaperLedgerRepository("sqlite+aiosqlite:///:memory:")
