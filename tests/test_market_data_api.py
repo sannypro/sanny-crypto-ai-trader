@@ -155,6 +155,16 @@ def test_signed_supabase_cron_can_trigger_bounded_backfill_cycle():
                 "tasks_completed": 1,
                 "tasks_failed": 0,
                 "tasks_deferred": 0,
+                "pending_tasks_before_cycle": 3,
+                "never_attempted_tasks": 1,
+                "retry_eligible_tasks": 1,
+                "retry_not_yet_claimable_tasks": 1,
+                "oldest_pending_task_historical_age_ms": 123456,
+                "oldest_pending_task_key": "candle-bf-btc-jpy-20261203-1min",
+                "pending_task_key_sample": [
+                    "candle-bf-btc-jpy-20261203-1min",
+                    "candle-bf-eth-jpy-20261203-5min",
+                ],
             }
 
     secret = "test-backfill-secret-" + ("x" * 32)
@@ -185,6 +195,13 @@ def test_signed_supabase_cron_can_trigger_bounded_backfill_cycle():
     assert status_response.status_code == 200
     assert status_response.json()["trigger_source"] == "supabase-cron"
     assert status_response.json()["cycle_id"] == response.json()["cycle_id"]
+    assert status_response.json()["summary"]["pending_tasks_before_cycle"] == 3
+    assert status_response.json()["summary"]["retry_eligible_tasks"] == 1
+    assert status_response.json()["summary"]["retry_not_yet_claimable_tasks"] == 1
+    assert status_response.json()["summary"]["oldest_pending_task_key"] == (
+        "candle-bf-btc-jpy-20261203-1min"
+    )
+    assert len(status_response.json()["summary"]["pending_task_key_sample"]) == 2
     assert response.status_code == 202
     assert response.json()["status"] == "accepted"
     assert response.json()["trigger_source"] == "supabase-cron"

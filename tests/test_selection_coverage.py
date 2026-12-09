@@ -1,7 +1,11 @@
 from decimal import Decimal
 
 from sanny_crypto.analysis.models import AnalysisCandle
-from sanny_crypto.selection.coverage import REQUIRED_COUNTS, SelectionDataReadiness
+from sanny_crypto.selection.coverage import (
+    REQUIRED_COUNTS,
+    SelectionDataReadiness,
+    requires_historical_backfill,
+)
 
 NOW = 1_800_000_000_000
 
@@ -192,3 +196,71 @@ def test_summary_readiness_preserves_missing_gap_ohlc_and_stale_blockers():
     assert result.status == "stale_data"
     assert result.blocking_reasons == ["latest_1min_candle_is_stale"]
 
+
+
+
+def test_recent_common_overlap_edge_lag_is_freshness_not_old_history():
+    frames = complete_frames()
+    frames["15min"][-1] = frames["15min"][-1].model_copy(
+        update={"timestamp": frames["15min"][-1].timestamp - 5 * 60_000}
+    )
+    result = SelectionDataReadiness().evaluate("btc_jpy", frames, now_ms=NOW)
+
+    assert result.common_coverage_minutes == 9581
+    assert result.latest_15m_age_seconds == Decimal("1200")
+    assert "insufficient_common_timeframe_overlap:9581_of_9585_minutes" in result.blocking_reasons
+    assert "latest_common_timeframe_close_is_stale" in result.blocking_reasons
+    assert result.status == "stale_data"
+    assert requires_historical_backfill(result) is False
+
+
+def test_summary_recent_overlap_edge_lag_is_freshness_not_old_history():
+    summary = complete_summary()
+    summary["15min"]["last_ts"] -= 5 * 60_000
+    result = SelectionDataReadiness().evaluate_summary(
+        "btc_jpy", summary, now_ms=NOW,
+    )
+
+    assert result.common_coverage_minutes == 9581
+    assert result.latest_15m_age_seconds == Decimal("1200")
+    assert "latest_common_timeframe_close_is_stale" in result.blocking_reasons
+    assert result.status == "stale_data"
+    assert requires_historical_backfill(result) is False
+
+
+def test_common_overlap_start_shortfall_still_requests_history_backfill():
+    summary = complete_summary()
+    summary["1min"]["first_ts"] += 20 * 60_000
+    result = SelectionDataReadiness().evaluate_summary(
+        "btc_jpy", summary, now_ms=NOW,
+    )
+
+    assert result.common_coverage_minutes == 9566
+    assert "latest_common_timeframe_close_is_stale" not in result.blocking_reasons
+    assert result.status == "insufficient_data"
+    assert requires_historical_backfill(result) is True
+
+
+def test_recent_overlap_freshness_does_not_hide_independent_history_shortfall():
+    summary = complete_summary()
+    summary["15min"]["last_ts"] -= 5 * 60_000
+    summary["1min"]["candle_count"] = 5000
+    result = SelectionDataReadiness().evaluate_summary(
+        "btc_jpy", summary, now_ms=NOW,
+    )
+
+    assert "latest_common_timeframe_close_is_stale" in result.blocking_reasons
+    assert any(reason.startswith("insufficient_1min_candles") for reason in result.blocking_reasons)
+    assert requires_historical_backfill(result) is True
+
+def test_recent_overlap_freshness_does_not_hide_start_of_history_shortfall():
+    summary = complete_summary()
+    summary["15min"]["last_ts"] -= 5 * 60_000
+    summary["1min"]["first_ts"] += 20 * 60_000
+    result = SelectionDataReadiness().evaluate_summary(
+        "btc_jpy", summary, now_ms=NOW,
+    )
+
+    assert "latest_common_timeframe_close_is_stale" not in result.blocking_reasons
+    assert result.common_coverage_minutes == 9561
+    assert requires_historical_backfill(result) is True

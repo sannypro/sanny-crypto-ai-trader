@@ -10,11 +10,15 @@ REQUIRED_COUNTS = {"1min": 9600, "5min": 1920, "15min": 640}
 MINIMUM_COMMON_COVERAGE_MINUTES = 9585
 MAX_GAP_MULTIPLIER = 3
 MAX_LATEST_1M_AGE_SECONDS = 300
+MIN_COMMON_OVERLAP_END_AGE_SECONDS = 15 * 60
+MAX_COMMON_OVERLAP_END_AGE_SECONDS = 30 * 60
+MAX_COMMON_OVERLAP_START_SKEW_SECONDS = 30 * 60
 FRESHNESS_ONLY_BLOCKERS = frozenset({
     "latest_1min_candle_is_stale",
     "latest_1min_close_timestamp_is_in_the_future",
     "latest_5min_close_timestamp_is_in_the_future",
     "latest_15min_close_timestamp_is_in_the_future",
+    "latest_common_timeframe_close_is_stale",
 })
 
 
@@ -26,9 +30,38 @@ def requires_historical_backfill(readiness: SelectionDataReadinessResponse) -> b
     If any independent history/count/gap/validation blocker exists, backfill remains
     eligible even when a freshness blocker is also present.
     """
-    return any(
-        reason not in FRESHNESS_ONLY_BLOCKERS
-        for reason in readiness.blocking_reasons
+    reasons = readiness.blocking_reasons
+    if "latest_common_timeframe_close_is_stale" in reasons:
+        # The overlap shortfall is caused by a recent trailing-edge delay, not
+        # missing old-day history. Keep independent count/gap/validation blockers.
+        reasons = tuple(
+            reason for reason in reasons
+            if not reason.startswith("insufficient_common_timeframe_overlap")
+        )
+    return any(reason not in FRESHNESS_ONLY_BLOCKERS for reason in reasons)
+
+
+def _recent_common_overlap_edge_is_stale(
+    available_ranges: list[tuple[int, int]],
+    *,
+    now_ms: int,
+) -> bool:
+    if len(available_ranges) != 3:
+        return False
+    starts = [start for start, _ in available_ranges]
+    common_end = min(end for _, end in available_ranges)
+    end_age_seconds = (now_ms - common_end) / 1000
+    start_skew_seconds = (max(starts) - min(starts)) / 1000
+    # A stale trailing edge is the sole cause only when the newest start still
+    # leaves enough history if the common end were fresh at now_ms. Otherwise the
+    # short overlap also contains a genuine start-of-history deficit.
+    available_history_if_fresh = now_ms - max(starts)
+    return (
+        MIN_COMMON_OVERLAP_END_AGE_SECONDS < end_age_seconds
+        <= MAX_COMMON_OVERLAP_END_AGE_SECONDS
+        and start_skew_seconds <= MAX_COMMON_OVERLAP_START_SKEW_SECONDS
+        and available_history_if_fresh
+        >= MINIMUM_COMMON_COVERAGE_MINUTES * 60_000
     )
 
 
@@ -97,6 +130,10 @@ class SelectionDataReadiness:
                     "insufficient_common_timeframe_overlap:"
                     f"{common_coverage_minutes}_of_{MINIMUM_COMMON_COVERAGE_MINUTES}_minutes"
                 )
+                if _recent_common_overlap_edge_is_stale(
+                    available_ranges, now_ms=now_ms,
+                ):
+                    reasons.append("latest_common_timeframe_close_is_stale")
 
         latest_close_by_interval = {
             interval: (
@@ -138,6 +175,7 @@ class SelectionDataReadiness:
                 "latest_5min_close_timestamp_is_in_the_future",
                 "latest_15min_close_timestamp_is_in_the_future",
                 "latest_1min_candle_is_stale",
+                "latest_common_timeframe_close_is_stale",
             }
             for reason in reasons
         )
@@ -232,6 +270,10 @@ class SelectionDataReadiness:
                     "insufficient_common_timeframe_overlap:"
                     f"{common_coverage_minutes}_of_{MINIMUM_COMMON_COVERAGE_MINUTES}_minutes"
                 )
+                if _recent_common_overlap_edge_is_stale(
+                    available_ranges, now_ms=now_ms,
+                ):
+                    reasons.append("latest_common_timeframe_close_is_stale")
 
         latest_close_by_interval = {
             interval: (
@@ -275,6 +317,7 @@ class SelectionDataReadiness:
                 "latest_5min_close_timestamp_is_in_the_future",
                 "latest_15min_close_timestamp_is_in_the_future",
                 "latest_1min_candle_is_stale",
+                "latest_common_timeframe_close_is_stale",
             }
             for reason in reasons
         )

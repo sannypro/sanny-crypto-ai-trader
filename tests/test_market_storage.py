@@ -1,3 +1,4 @@
+import os
 from decimal import Decimal
 
 from sqlalchemy import event
@@ -116,6 +117,68 @@ async def test_sqlite_repository_tracks_read_path_rows_and_drains_metrics():
             if key.endswith("_errors") or key.endswith("_timeouts")
         )
         assert repository.drain_read_timing_window() == {}
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_repository_batches_exact_backfill_timestamp_membership():
+    repository = SQLAlchemyMarketEventRepository("sqlite+aiosqlite:///:memory:")
+    await repository.initialize()
+    try:
+        timestamps = {
+            ("btc_jpy", "1min", 1_800_000_000_000): _candle_event(
+                "btc_jpy", "1min", 1_800_000_000_000, 1_800_000_000_100,
+                source="rest_historical", is_closed=False,
+            ),
+            ("btc_jpy", "1min", 1_800_000_060_000): _candle_event(
+                "btc_jpy", "1min", 1_800_000_060_000, 1_800_000_000_101,
+                source="aggregated_trade", is_closed=True,
+            ),
+            ("btc_jpy", "1min", 1_800_000_120_000): _candle_event(
+                "btc_jpy", "1min", 1_800_000_120_000, 1_800_000_000_102,
+                source="aggregated_trade", is_closed=False,
+            ),
+            ("btc_jpy", "5min", 1_800_000_000_000): _candle_event(
+                "btc_jpy", "5min", 1_800_000_000_000, 1_800_000_000_103,
+            ),
+            ("eth_jpy", "1min", 1_800_000_000_000): _candle_event(
+                "eth_jpy", "1min", 1_800_000_000_000, 1_800_000_000_104,
+            ),
+        }
+        for item in timestamps.values():
+            assert await repository.append_event(item) is True
+
+        result = await repository.get_persisted_candle_timestamp_sets(
+            checkpoints=[
+                {
+                    "pair": "btc_jpy", "interval": "1min",
+                    "expected_timestamps_ms": [
+                        1_800_000_000_000, 1_800_000_060_000,
+                    ],
+                },
+                {
+                    "pair": "btc_jpy", "interval": "5min",
+                    "expected_timestamps_ms": [1_800_000_000_000],
+                },
+                {
+                    "pair": "eth_jpy", "interval": "1min",
+                    "expected_timestamps_ms": [1_800_000_000_000],
+                },
+            ],
+        )
+
+        assert result[("btc_jpy", "1min")] == {
+            1_800_000_000_000, 1_800_000_060_000,
+        }
+        assert result[("btc_jpy", "5min")] == {1_800_000_000_000}
+        assert result[("eth_jpy", "1min")] == {1_800_000_000_000}
+        metrics = repository.drain_read_timing_window()
+        assert metrics["repository_read_get_persisted_candle_timestamp_sets_count"] == 1
+        assert not any(
+            value for key, value in metrics.items()
+            if key.endswith("_errors") or key.endswith("_timeouts")
+        )
     finally:
         await repository.close()
 
@@ -809,6 +872,11 @@ async def test_postgres_readiness_summary_uses_narrow_single_pass_aggregation():
     assert "payload->>'timestamp' AS payload_timestamp" in readiness_sql
     assert "payload_timestamp = event_timestamp_ms::text" in readiness_sql
     assert "payload->>'timestamp' ~" not in readiness_sql
+    assert "event_timestamp_ms > p.now_ms - c.interval_ms" in readiness_sql
+    assert "event_timestamp_ms > now_ms - interval_ms" in readiness_sql
+    closed_filter_position = readiness_sql.index("WHEN payload->>'is_closed' = 'false'")
+    limit_position = readiness_sql.index("LIMIT c.required_count")
+    assert closed_filter_position < limit_position
     assert "SELECT *" not in readiness_sql
     assert "gap_stats AS" not in readiness_sql
     assert readiness_sql.count("FROM payload_deduped") == 1
@@ -829,3 +897,117 @@ async def test_sqlite_repository_bulk_appends_events_and_returns_inserted_ids():
         assert {row.event_id for row in rows} == {first.event_id, second.event_id}
     finally:
         await repository.close()
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    not os.getenv("TEST_POSTGRES_URL"),
+    reason="requires the disposable PostgreSQL integration database",
+)
+async def test_postgres_readiness_summary_excludes_unclosed_historical_rows_before_limit():
+    """An open REST candle must not consume a slot needed by an older closed candle."""
+    repository = SQLAlchemyMarketEventRepository(os.environ["TEST_POSTGRES_URL"])
+    await repository.initialize()
+    try:
+        pair = "readiness_limit_regression_jpy"
+        now_ms = 1_800_000_000_000
+        interval_ms = {"1min": 60_000, "5min": 300_000, "15min": 900_000}
+        required_counts = {"1min": 2, "5min": 2, "15min": 2}
+        events = []
+        for interval, duration_ms in interval_ms.items():
+            for offset in (2, 1):
+                timestamp = now_ms - offset * duration_ms
+                events.append(_candle_event(
+                    pair, interval, timestamp, timestamp + 10, is_closed=True,
+                ))
+            # This latest historical response is not closed yet. Before the fix it
+            # entered the LATERAL LIMIT, then was discarded in classified, leaving
+            # only one valid candle instead of the two older closed candles.
+            events.append(_candle_event(
+                pair, interval, now_ms, now_ms + 10, is_closed=False,
+            ))
+            # Even a contradictory true flag must not make a future candle eligible.
+            events.append(_candle_event(
+                pair, interval, now_ms + duration_ms, now_ms + 20, is_closed=True,
+            ))
+
+        assert await repository.append_events(events) == len(events)
+        summary = await repository.get_candle_readiness_summary(
+            pair=pair,
+            now_ms=now_ms,
+            required_counts=required_counts,
+        )
+        assert summary is not None
+        for interval in required_counts:
+            assert summary[interval]["candle_count"] == 2
+            assert summary[interval]["last_ts"] == now_ms - interval_ms[interval]
+            assert summary[interval]["invalid_or_unclosed_count"] == 0
+            assert summary[interval]["invalid_ohlc_count"] == 0
+            assert summary[interval]["gap_count"] == 0
+    finally:
+        await repository.close()
+
+
+@pytest.mark.asyncio
+async def test_postgres_checkpoint_timestamp_membership_query_has_local_statement_timeout():
+    class CaptureResult:
+        def __init__(self, rows=None):
+            self.rows = rows or []
+
+        def mappings(self):
+            return self
+
+        def all(self):
+            return self.rows
+
+    class CaptureConnection:
+        def __init__(self):
+            self.statements = []
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def execute(self, statement, parameters=None):
+            self.statements.append((str(statement), parameters))
+            if "FROM market_events" in str(statement):
+                return CaptureResult([{
+                    "pair": "btc_jpy",
+                    "event_timestamp_ms": 1_000,
+                    "source": "rest_historical",
+                    "payload": {"interval": "1min"},
+                }])
+            return CaptureResult()
+
+    class CaptureEngine:
+        dialect = postgresql.dialect()
+
+        def __init__(self):
+            self.connection = CaptureConnection()
+
+        def connect(self):
+            return self.connection
+
+    engine = CaptureEngine()
+    repository = SQLAlchemyMarketEventRepository(
+        "postgresql+asyncpg://unused:unused@localhost/unused",
+        engine=engine,
+    )
+    result = await repository.get_persisted_candle_timestamp_sets(
+        checkpoints=[{
+            "pair": "btc_jpy",
+            "interval": "1min",
+            "expected_timestamps_ms": [1_000, 2_000],
+        }],
+    )
+
+    assert result == {("btc_jpy", "1min"): {1_000}}
+    assert len(engine.connection.statements) == 2
+    timeout_sql, timeout_params = engine.connection.statements[0]
+    assert "set_config('statement_timeout'" in timeout_sql
+    assert timeout_params == {"timeout": "15000ms"}
+    membership_sql, _ = engine.connection.statements[1]
+    assert "market_events.event_timestamp_ms IN" in membership_sql

@@ -1,6 +1,7 @@
 """One-shot GitHub Actions runner for the persistent paper-trading scheduler."""
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -27,8 +28,21 @@ BACKFILL_TASK_STALE_TIMEOUT_MS = 5 * 60 * 1000
 BACKFILL_LOOKBACK_DAYS = 9
 BACKFILL_TASKS_PER_CYCLE = 18
 BACKFILL_COVERAGE_PAIR_BATCH_SIZE = 3
+BACKFILL_CHECKPOINT_PAIR_BATCH_SIZE = 3
 BACKFILL_INTERVALS = ("1min", "5min", "15min")
 MINIMUM_FRAME_COUNTS = dict(REQUIRED_COUNTS)
+
+
+def backfill_timestamp_fingerprint(timestamps_ms) -> dict[str, int | str | list[int]]:
+    """Return a deterministic SHA-256 fingerprint for unique UTC millisecond timestamps."""
+    normalized = sorted({int(value) for value in timestamps_ms})
+    canonical = ",".join(str(value) for value in normalized).encode("ascii")
+    return {
+        "fingerprint_version": 1,
+        "expected_count": len(normalized),
+        "timestamp_digest": hashlib.sha256(canonical).hexdigest(),
+        "expected_timestamps_ms": normalized,
+    }
 
 
 def has_walk_forward_history(pair: str, frames: dict, *, now_ms: int) -> bool:
@@ -108,6 +122,13 @@ async def run_resumable_backfill_tasks(
         "task_budget": max_tasks,
         "budget_exhausted": False,
         "unvisited_tasks": 0,
+        "pending_tasks_before_cycle": 0,
+        "never_attempted_tasks": 0,
+        "retry_eligible_tasks": 0,
+        "retry_not_yet_claimable_tasks": 0,
+        "oldest_pending_task_historical_age_ms": 0,
+        "oldest_pending_task_key": None,
+        "pending_task_key_sample": [],
         "per_pair": {},
     }
 
@@ -130,95 +151,91 @@ async def run_resumable_backfill_tasks(
         task_specs.append((index, pair, task_date, interval, job_name))
 
     data_repository = getattr(market_data_processor, "repository", None)
-    batch_counter = getattr(
-        data_repository, "count_candle_events_by_utc_day", None
+    exact_timestamp_reader = getattr(
+        data_repository, "get_persisted_candle_timestamps", None
     )
-    single_counter = getattr(
-        data_repository, "count_candle_events_for_range", None
+    checkpoint_reader = getattr(repository, "get_backfill_checkpoints", None)
+    checkpoint_writer = getattr(repository, "save_backfill_checkpoint", None)
+    checkpoint_batch_reader = getattr(
+        data_repository, "get_persisted_candle_timestamp_sets", None
     )
     existing_by_name = await repository.get_scheduler_job_statuses(
         job_names=[item[4] for item in task_specs]
     )
-    exact_timestamp_reader = getattr(
-        data_repository, "get_persisted_candle_timestamps", None
-    )
     completed_specs = [
         item for item in task_specs
-        if (
-            (existing_by_name.get(item[4]) or {}).get("last_state") == "completed"
-        )
+        if (existing_by_name.get(item[4]) or {}).get("last_state") == "completed"
     ]
-    # Completed checkpoints need a cheap persisted-coverage check before they can
-    # be skipped. New tasks are verified by exact timestamps after ingestion, so
-    # do not scan their entire date range up front.
-    coverage_specs = (
-        completed_specs
-        if callable(exact_timestamp_reader)
-        else task_specs
-    )
-    persisted_counts_by_day = None
-    if coverage_specs and callable(batch_counter):
-        persisted_counts_by_day = {}
-        coverage_pairs = sorted({item[1] for item in coverage_specs})
-        for offset in range(0, len(coverage_pairs), BACKFILL_COVERAGE_PAIR_BATCH_SIZE):
-            pair_batch = coverage_pairs[
-                offset:offset + BACKFILL_COVERAGE_PAIR_BATCH_SIZE
-            ]
-            batch_specs = [
-                item for item in coverage_specs if item[1] in pair_batch
-            ]
-            first_day = min(item[2] for item in batch_specs)
-            last_day = max(item[2] for item in batch_specs)
-            range_start = datetime.combine(
-                first_day, datetime.min.time(), tzinfo=timezone.utc
-            )
-            range_end = datetime.combine(
-                last_day + timedelta(days=1),
-                datetime.min.time(),
-                tzinfo=timezone.utc,
-            )
-            # Keep each aggregate query small enough to stay comfortably below
-            # the 15-second PostgreSQL statement timeout on production data.
-            try:
-                batch_counts = await batch_counter(
-                    pairs=pair_batch,
-                    start_timestamp_ms=int(range_start.timestamp() * 1000),
-                    end_timestamp_ms=int(range_end.timestamp() * 1000),
-                )
-            except SQLAlchemyError as exc:
-                if not callable(exact_timestamp_reader):
-                    raise
-                # A coverage aggregate is only a preflight optimization. If it
-                # times out, re-fetch completed tasks in this small batch and let
-                # exact timestamp verification decide whether the task is complete.
-                # This avoids aborting the entire cycle or treating unknown coverage
-                # as complete.
-                LOGGER.warning(
-                    "Backfill coverage batch failed; retrying with exact timestamp "
-                    "verification: pair_count=%d error_type=%s",
-                    len(pair_batch),
-                    type(exc).__name__,
-                )
-                batch_counts = {}
-            persisted_counts_by_day.update(batch_counts)
+    checkpoint_by_name = {}
+    if completed_specs and callable(checkpoint_reader):
+        checkpoint_by_name = await checkpoint_reader(
+            job_names=[item[4] for item in completed_specs]
+        )
 
-    async def persisted_count_for_task(pair: str, task_date, interval: str) -> int | None:
-        if persisted_counts_by_day is not None:
-            utc_day_bucket = (task_date - date(1970, 1, 1)).days
-            return persisted_counts_by_day.get((pair, interval, utc_day_bucket), 0)
-        if not callable(single_counter):
-            return None
-        day_start = datetime.combine(
-            task_date, datetime.min.time(), tzinfo=timezone.utc
+    verified_completed_names = set()
+    checkpoint_records = []
+    if callable(checkpoint_batch_reader):
+        for _, pair, _, interval, job_name in completed_specs:
+            checkpoint = checkpoint_by_name.get(job_name)
+            expected_timestamps = (
+                checkpoint.get("expected_timestamps_ms") if checkpoint else None
+            )
+            if (
+                not checkpoint
+                or int(checkpoint.get("fingerprint_version") or 0) != 1
+                or not isinstance(expected_timestamps, list)
+                or not expected_timestamps
+            ):
+                # Legacy completed rows are unverified; reconcile them from source.
+                continue
+            checkpoint_records.append({
+                "pair": pair,
+                "interval": interval,
+                "job_name": job_name,
+                "expected_timestamps_ms": expected_timestamps,
+                "expected_count": int(checkpoint["expected_count"]),
+                "timestamp_digest": str(checkpoint["timestamp_digest"]),
+            })
+
+    # Batch checkpoint membership by at most three pairs to cap the timestamp IN
+    # list below 50,000 values and avoid one database round-trip per completed task.
+    checkpoint_pairs = sorted({item["pair"] for item in checkpoint_records})
+    for offset in range(0, len(checkpoint_pairs), BACKFILL_CHECKPOINT_PAIR_BATCH_SIZE):
+        pair_batch = set(
+            checkpoint_pairs[offset:offset + BACKFILL_CHECKPOINT_PAIR_BATCH_SIZE]
         )
-        start_ms = int(day_start.timestamp() * 1000)
-        end_ms = start_ms + 24 * 60 * 60 * 1000
-        return await single_counter(
-            pair=pair,
-            interval=interval,
-            start_timestamp_ms=start_ms,
-            end_timestamp_ms=end_ms,
-        )
+        batch_records = [
+            item for item in checkpoint_records if item["pair"] in pair_batch
+        ]
+        try:
+            persisted_by_pair_interval = await checkpoint_batch_reader(
+                checkpoints=[
+                    {
+                        "pair": item["pair"],
+                        "interval": item["interval"],
+                        "expected_timestamps_ms": item["expected_timestamps_ms"],
+                    }
+                    for item in batch_records
+                ]
+            )
+        except SQLAlchemyError as exc:
+            LOGGER.warning(
+                "Backfill checkpoint batch verification failed; tasks will be revalidated: "
+                "pair_count=%d error_type=%s",
+                len(pair_batch), type(exc).__name__,
+            )
+            continue
+        for item in batch_records:
+            expected = set(int(value) for value in item["expected_timestamps_ms"])
+            persisted = persisted_by_pair_interval.get(
+                (item["pair"], item["interval"]), set()
+            )
+            actual = backfill_timestamp_fingerprint(expected.intersection(persisted))
+            if (
+                actual["expected_count"] == item["expected_count"]
+                and actual["timestamp_digest"] == item["timestamp_digest"]
+            ):
+                verified_completed_names.add(item["job_name"])
 
     # Inspect all checkpoints in one database round-trip. A full universe can
     # create hundreds of pair/date/timeframe tasks; querying each key separately
@@ -230,17 +247,10 @@ async def run_resumable_backfill_tasks(
     for index, pair, task_date, interval, job_name in task_specs:
         stats = pair_stats(pair)
         existing = existing_by_name.get(job_name)
-        if existing and existing.get("last_state") == "completed":
-            # A historical task is only truly complete when its candles still exist in
-            # persistent storage. Older runners could mark duplicate-only responses
-            # complete even when the requested date/timeframe was never written.
-            persisted_count = await persisted_count_for_task(
-                pair, task_date, interval
-            )
-            if persisted_count is None or persisted_count > 0:
-                aggregate["tasks_skipped_completed"] += 1
-                stats["tasks_skipped_completed"] += 1
-                continue
+        if job_name in verified_completed_names:
+            aggregate["tasks_skipped_completed"] += 1
+            stats["tasks_skipped_completed"] += 1
+            continue
 
         last_started_at_ms = (
             int(existing.get("last_started_at_ms") or 0)
@@ -259,6 +269,63 @@ async def run_resumable_backfill_tasks(
     # New work first; then retry the oldest previously attempted tasks first.
     # The original task index is a stable tie-breaker for deterministic runs.
     pending_tasks.sort(key=lambda item: (item[0], item[1], item[2]))
+
+    # Snapshot bounded fairness diagnostics before claims. These are observational
+    # only: they do not reorder tasks, claim rows, or change the execution budget.
+    aggregate["pending_tasks_before_cycle"] = len(pending_tasks)
+    aggregate["never_attempted_tasks"] = sum(
+        1 for item in pending_tasks if not item[0]
+    )
+
+    def retry_is_claimable(item) -> bool:
+        last_started_at_ms = item[1]
+        if not item[0] or now_ms < last_started_at_ms:
+            return False
+        existing = existing_by_name.get(item[6]) or {}
+        state = existing.get("last_state")
+        last_completed_at_ms = existing.get("last_completed_at_ms")
+        running_unfinished = (
+            state == "running"
+            and (
+                last_completed_at_ms is None
+                or int(last_completed_at_ms) < last_started_at_ms
+            )
+        )
+        age_ms = now_ms - last_started_at_ms
+        return (
+            state == "interrupted"
+            or (running_unfinished and age_ms >= BACKFILL_TASK_STALE_TIMEOUT_MS)
+            or age_ms >= BACKFILL_TASK_RETRY_INTERVAL_MS
+        )
+
+    aggregate["retry_eligible_tasks"] = sum(
+        1 for item in pending_tasks if retry_is_claimable(item)
+    )
+    aggregate["retry_not_yet_claimable_tasks"] = (
+        aggregate["pending_tasks_before_cycle"]
+        - aggregate["never_attempted_tasks"]
+        - aggregate["retry_eligible_tasks"]
+    )
+    if pending_tasks:
+        oldest_task = min(
+            pending_tasks,
+            key=lambda item: (
+                item[4],
+                item[3],
+                item[5],
+                item[2],
+            ),
+        )
+        oldest_task_start_ms = int(datetime.combine(
+            oldest_task[4], datetime.min.time(), tzinfo=timezone.utc
+        ).timestamp() * 1000)
+        aggregate["oldest_pending_task_historical_age_ms"] = max(
+            0, now_ms - oldest_task_start_ms
+        )
+        aggregate["oldest_pending_task_key"] = oldest_task[6]
+    aggregate["pending_task_key_sample"] = [
+        item[6] for item in pending_tasks[:5]
+    ]
 
     for pending_index, (_, _, _, pair, task_date, interval, job_name) in enumerate(pending_tasks):
         stats = pair_stats(pair)
@@ -355,14 +422,10 @@ async def run_resumable_backfill_tasks(
                             persisted_timestamps
                         )
                     else:
-                        # Compatibility for test doubles and older repository adapters.
-                        persisted_count = await persisted_count_for_task(
-                            pair, task_date, interval
-                        )
-                        persistence_matches = (
-                            persisted_count is None
-                            or persisted_count >= len(unique_timestamps)
-                        )
+                        # A daily count cannot prove timestamp-set equality. Fail closed
+                        # rather than marking an unverifiable task complete.
+                        persisted_count = None
+                        persistence_matches = False
                 else:
                     # Reject the complete response instead of ingesting any out-of-scope
                     # or duplicate timestamps from a malformed exchange response.
@@ -383,6 +446,20 @@ async def run_resumable_backfill_tasks(
                     task_error = None
 
                 task_state = "completed" if task_error is None else "partial"
+                if (
+                    task_state == "completed"
+                    and callable(exact_timestamp_reader)
+                    and callable(checkpoint_writer)
+                ):
+                    fingerprint = backfill_timestamp_fingerprint(unique_timestamps)
+                    await checkpoint_writer(
+                        job_name=job_name,
+                        fingerprint_version=int(fingerprint["fingerprint_version"]),
+                        expected_count=int(fingerprint["expected_count"]),
+                        timestamp_digest=str(fingerprint["timestamp_digest"]),
+                        expected_timestamps_ms=list(fingerprint["expected_timestamps_ms"]),
+                        updated_at_ms=claimed_at_ms + 1,
+                    )
                 await repository.complete_scheduler_job(
                     job_name=job_name,
                     now_ms=claimed_at_ms + 1,

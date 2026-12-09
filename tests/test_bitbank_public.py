@@ -314,6 +314,36 @@ async def test_current_utc_day_not_published_yet_uses_previous_day_history():
 
 
 @pytest.mark.asyncio
+async def test_explicit_day_404_code_10000_remains_an_error_for_current_and_past_dates():
+    today = datetime.now(timezone.utc).date()
+    explicit_dates = [
+        today.strftime("%Y%m%d"),
+        (today - timedelta(days=1)).strftime("%Y%m%d"),
+    ]
+    now_utc = datetime.combine(
+        today, datetime.min.time(), tzinfo=timezone.utc
+    ).replace(hour=12)
+
+    for date_text in explicit_dates:
+        async def handler(request):
+            assert request.url.path.endswith(date_text)
+            return httpx.Response(
+                404, json={"success": 0, "data": {"code": 10000}}
+            )
+
+        client, http_client = _client_with_handler(handler)
+        try:
+            with pytest.raises(BitbankAPIError) as exc:
+                await client.get_candlesticks(
+                    "btc_jpy", "1min", date=date_text, now_utc=now_utc
+                )
+            assert exc.value.status_code == 404
+            assert exc.value.api_code == 10000
+        finally:
+            await http_client.aclose()
+
+
+@pytest.mark.asyncio
 async def test_intraday_candles_skip_previous_day_when_lookback_does_not_cross_utc_midnight():
     requested_paths = []
     now_utc = datetime(2026, 12, 6, 5, 0, tzinfo=timezone.utc)

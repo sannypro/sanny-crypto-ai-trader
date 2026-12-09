@@ -287,3 +287,196 @@ async def test_news_repository_can_share_market_database_engine():
     finally:
         await news_repository.close()
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_paper_backfill_checkpoint_metadata_is_backend_only_under_postgres():
+    from sqlalchemy.dialects.postgresql.base import PGDialect
+
+    from sanny_crypto.database import initialize_metadata
+    from sanny_crypto.paper.storage import metadata as paper_metadata
+
+    class FakeConnection:
+        dialect = PGDialect()
+
+        def __init__(self):
+            self.calls = []
+            self.scalar_values = iter(
+                value
+                for _ in paper_metadata.sorted_tables
+                for value in (True, False)
+            )
+
+        async def run_sync(self, callback, *args):
+            self.calls.append(("run_sync", None, None))
+
+        async def scalar(self, statement, params=None):
+            self.calls.append(("scalar", str(statement), params))
+            return next(self.scalar_values)
+
+        async def execute(self, statement, params=None):
+            self.calls.append(("execute", str(statement), params))
+
+    checkpoint_table = paper_metadata.tables["paper_backfill_checkpoints"]
+    assert checkpoint_table.primary_key.columns.keys() == ["job_name"]
+    assert checkpoint_table.c.expected_timestamps_ms.nullable is False
+
+    connection = FakeConnection()
+    await initialize_metadata(connection, paper_metadata)
+
+    table_checks = [
+        params for kind, _, params in connection.calls
+        if kind == "scalar" and params
+        and params.get("table_name") == "paper_backfill_checkpoints"
+    ]
+    assert table_checks == [
+        {"schema_name": "public", "table_name": "paper_backfill_checkpoints"},
+        {"schema_name": "public", "table_name": "paper_backfill_checkpoints"},
+    ]
+    assert not [
+        statement for kind, statement, _ in connection.calls
+        if kind == "execute" and statement
+    ]
+
+
+@pytest.mark.asyncio
+async def test_postgres_checkpoint_metadata_rls_grants_and_restart():
+    import os
+
+    from sqlalchemy import text
+
+    from sanny_crypto.database import initialize_metadata
+    from sanny_crypto.paper.storage import metadata as paper_metadata
+    from sanny_crypto.paper.storage import paper_backfill_checkpoints
+
+    database_url = os.getenv("TEST_POSTGRES_URL")
+    if not database_url:
+        pytest.skip("TEST_POSTGRES_URL is not configured for disposable PostgreSQL integration")
+
+    engine = create_database_engine(database_url)
+    try:
+        async with engine.begin() as connection:
+            await initialize_metadata(connection, paper_metadata)
+            await connection.execute(
+                paper_backfill_checkpoints.insert().values(
+                    job_name="probe-day",
+                    fingerprint_version=1,
+                    expected_count=2,
+                    timestamp_digest="a" * 64,
+                    expected_timestamps_ms=[123, 456],
+                    updated_at_ms=789,
+                )
+            )
+            rls_enabled = await connection.scalar(text(
+                "SELECT relrowsecurity FROM pg_class "
+                "WHERE oid = to_regclass('public.paper_backfill_checkpoints')"
+            ))
+            assert rls_enabled is True
+            for role in ("anon", "authenticated"):
+                has_select = await connection.scalar(text(
+                    "SELECT has_table_privilege(:role_name, "
+                    "'public.paper_backfill_checkpoints', 'SELECT')"
+                ), {"role_name": role})
+                assert has_select is False
+            public_acl = await connection.scalar(text(
+                "SELECT EXISTS (SELECT 1 FROM pg_class c "
+                "CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, "
+                "acldefault('r', c.relowner))) a "
+                "WHERE c.oid = to_regclass('public.paper_backfill_checkpoints') "
+                "AND a.grantee = 0 AND a.privilege_type = 'SELECT')"
+            ))
+            assert public_acl is False
+
+        # A second independent startup transaction must preserve the actual row.
+        async with engine.begin() as connection:
+            await initialize_metadata(connection, paper_metadata)
+            saved = (await connection.execute(
+                paper_backfill_checkpoints.select().where(
+                    paper_backfill_checkpoints.c.job_name == "probe-day"
+                )
+            )).mappings().one()
+            assert saved["expected_timestamps_ms"] == [123, 456]
+            assert saved["timestamp_digest"] == "a" * 64
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(text(
+                "DROP TABLE IF EXISTS public.paper_backfill_checkpoints"
+            ))
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_postgres_checkpoint_json_storage_growth_projection():
+    import hashlib
+    import os
+
+    from sqlalchemy import text
+
+    from sanny_crypto.database import initialize_metadata
+    from sanny_crypto.paper.storage import metadata as paper_metadata
+    from sanny_crypto.paper.storage import paper_backfill_checkpoints
+
+    database_url = os.getenv("TEST_POSTGRES_URL")
+    if not database_url:
+        pytest.skip("TEST_POSTGRES_URL is not configured for disposable PostgreSQL integration")
+
+    pairs = [f"pair{index:03d}_jpy" for index in range(43)]
+    intervals = (("1min", 60_000, 1_440), ("5min", 300_000, 288), ("15min", 900_000, 96))
+    base_ms = 1_800_000_000_000
+    rows = []
+    total_timestamps = 0
+    for pair in pairs:
+        for interval, step_ms, count in intervals:
+            timestamps = [base_ms + index * step_ms for index in range(count)]
+            digest = hashlib.sha256(
+                ",".join(str(value) for value in timestamps).encode("ascii")
+            ).hexdigest()
+            rows.append({
+                "job_name": f"bench-{pair}-{interval}",
+                "fingerprint_version": 1,
+                "expected_count": count,
+                "timestamp_digest": digest,
+                "expected_timestamps_ms": timestamps,
+                "updated_at_ms": base_ms,
+            })
+            total_timestamps += count
+
+    engine = create_database_engine(database_url)
+    try:
+        async with engine.begin() as connection:
+            await initialize_metadata(connection, paper_metadata)
+            baseline_relation_bytes = int(await connection.scalar(text(
+                "SELECT pg_total_relation_size('public.paper_backfill_checkpoints')"
+            )))
+            await connection.execute(paper_backfill_checkpoints.insert(), rows)
+            measured = (await connection.execute(text(
+                "SELECT COUNT(*) AS rows, "
+                "SUM(json_array_length(expected_timestamps_ms)) AS timestamps, "
+                "SUM(pg_column_size(expected_timestamps_ms)) AS json_bytes "
+                "FROM public.paper_backfill_checkpoints "
+                "WHERE job_name LIKE 'bench-pair%'"
+            ))).mappings().one()
+            relation_delta_bytes = int(await connection.scalar(text(
+                "SELECT pg_total_relation_size('public.paper_backfill_checkpoints')"
+            ))) - baseline_relation_bytes
+            assert measured["rows"] == 43 * 3
+            assert measured["timestamps"] == total_timestamps == 78_432
+            daily_bytes = int(measured["json_bytes"])
+            annual_bytes = daily_bytes * 365
+            annual_relation_bytes = relation_delta_bytes * 365
+            print(
+                "CHECKPOINT_STORAGE_BENCHMARK "
+                f"rows_per_day={measured['rows']} "
+                f"timestamps_per_day={total_timestamps} "
+                f"json_bytes_per_day={daily_bytes} "
+                f"relation_delta_bytes_per_day={relation_delta_bytes} "
+                f"projected_json_mib_per_year={annual_bytes / (1024 ** 2):.2f} "
+                f"projected_relation_delta_mib_per_year={annual_relation_bytes / (1024 ** 2):.2f}"
+            )
+            await connection.execute(
+                paper_backfill_checkpoints.delete().where(
+                    paper_backfill_checkpoints.c.job_name.like("bench-pair%")
+                )
+            )
+    finally:
+        await engine.dispose()

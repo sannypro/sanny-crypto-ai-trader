@@ -68,13 +68,25 @@ async def _run_backfill_cycle_background(app_state, worker, run_id: str, cycle_i
             "summary": summary,
         }
         LOGGER.info(
-            "Scheduled historical backfill cycle finished: state=%s tasks_attempted=%d "
-            "tasks_completed=%d tasks_failed=%d tasks_deferred=%d",
+            "Scheduled historical backfill cycle finished: state=%s "
+            "tasks_attempted=%d tasks_completed=%d tasks_failed=%d "
+            "tasks_deferred=%d pending=%d never_attempted=%d "
+            "retry_eligible=%d retry_not_yet_claimable=%d "
+            "oldest_historical_age_ms=%d oldest_task=%s unvisited=%d "
+            "task_sample=%s",
             state,
             int(summary.get("tasks_attempted", 0) or 0),
             int(summary.get("tasks_completed", 0) or 0),
             int(summary.get("tasks_failed", 0) or 0),
             int(summary.get("tasks_deferred", 0) or 0),
+            int(summary.get("pending_tasks_before_cycle", 0) or 0),
+            int(summary.get("never_attempted_tasks", 0) or 0),
+            int(summary.get("retry_eligible_tasks", 0) or 0),
+            int(summary.get("retry_not_yet_claimable_tasks", 0) or 0),
+            int(summary.get("oldest_pending_task_historical_age_ms", 0) or 0),
+            str(summary.get("oldest_pending_task_key") or "-"),
+            int(summary.get("unvisited_tasks", 0) or 0),
+            json.dumps(summary.get("pending_task_key_sample", [])[:5]),
         )
 
 
@@ -313,6 +325,13 @@ async def historical_backfill_cycle_status(request: Request) -> dict:
         "tasks_skipped_completed",
         "budget_exhausted",
         "unvisited_tasks",
+        "pending_tasks_before_cycle",
+        "never_attempted_tasks",
+        "retry_eligible_tasks",
+        "retry_not_yet_claimable_tasks",
+        "oldest_pending_task_historical_age_ms",
+        "oldest_pending_task_key",
+        "pending_task_key_sample",
     )
     safe_summary = (
         {key: summary[key] for key in summary_fields if key in summary}
