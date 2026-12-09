@@ -125,7 +125,7 @@ async def run_resumable_backfill_tasks(
         "pending_tasks_before_cycle": 0,
         "never_attempted_tasks": 0,
         "retry_eligible_tasks": 0,
-        "retry_cooldown_deferred_tasks": 0,
+        "retry_not_yet_claimable_tasks": 0,
         "oldest_pending_task_historical_age_ms": 0,
         "oldest_pending_task_key": None,
         "pending_task_key_sample": [],
@@ -300,7 +300,7 @@ async def run_resumable_backfill_tasks(
     aggregate["retry_eligible_tasks"] = sum(
         1 for item in pending_tasks if retry_is_claimable(item)
     )
-    aggregate["retry_cooldown_deferred_tasks"] = (
+    aggregate["retry_not_yet_claimable_tasks"] = (
         aggregate["pending_tasks_before_cycle"]
         - aggregate["never_attempted_tasks"]
         - aggregate["retry_eligible_tasks"]
