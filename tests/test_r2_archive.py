@@ -279,7 +279,15 @@ async def test_export_helper_requires_enable_gate_and_passes_a_single_utc_partit
 
 @pytest.mark.asyncio
 async def test_export_helper_returns_empty_without_creating_or_calling_an_object_store():
-    settings = Settings(_env_file=None)
+    settings = Settings(
+        _env_file=None,
+        r2_archive_enabled=True,
+        r2_account_id="account123",
+        r2_access_key_id=SecretStr("access-key"),
+        r2_secret_access_key=SecretStr("secret-key"),
+        r2_bucket_name="archive-bucket",
+        r2_endpoint_url="https://account123.r2.cloudflarestorage.com",
+    )
     class EmptyRepository:
         async def list_historical_candle_archive_page(self, **kwargs):
             return []
