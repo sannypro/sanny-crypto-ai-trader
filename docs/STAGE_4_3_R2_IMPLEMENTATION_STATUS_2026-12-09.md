@@ -19,9 +19,9 @@
 
 ## CI evidence
 
-The latest head's required checks completed successfully:
+The latest code-and-inventory head's required checks completed successfully:
 - Ruff: passed.
-- Pytest: **551 passed, 8 skipped**.
+- Pytest: **555 passed, 8 skipped**.
 - Build: passed.
 - Disposable PostgreSQL checkpoint schema rehearsal: passed.
 - Reachable Git history scan: passed.
