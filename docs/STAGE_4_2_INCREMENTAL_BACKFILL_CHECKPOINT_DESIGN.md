@@ -588,3 +588,17 @@ Sources:
 - Bitbank official pair catalogue: https://github.com/bitbankinc/bitbank-api-docs/blob/master/pairs.md
 
 No production requests, data, schema, scheduler state, or configuration were changed during this documentation review.
+
+
+### Superseding production reconciliation — 2026-12-09 07:40 UTC
+
+A fresh read-only reconciliation after the 07:15–07:35 UTC production cycles supersedes the 07:12 coverage snapshot above.
+
+- The nine-day, 43-pair × 3-timeframe grid now has **1,070 full cells, 91 empty cells, and 0 partial/gapped non-empty cells** (up from 1,013 full / 148 empty at 07:12 UTC).
+- The 91 remaining empty cells are all associated with scheduler jobs whose latest completion timestamps predate the approximately 23:05 UTC 2026-12-08 market-event reset. No missing cell has a post-reset completion timestamp; no task is currently running.
+- The missing cells are concentrated in recent historical dates: OP_JPY has 12 (2026-12-04 through 2026-12-07), CYBER_JPY 10, BTC_JPY 9, CHZ_JPY 5; most other affected pairs have only the three timeframes for 2026-12-07. The snapshot contains no missing 2026-12-08 cells.
+- Render logs show successful legacy-worker recovery of previously completed scheduler tasks, including OP_JPY 2026-11-30 through 2026-12-03. In the 07:35 cycle, readiness found only one of the four sampled pairs still needing history and executed three tasks successfully. Across 07:15–07:35 cycles there were no partial, failed, deferred, or readiness-query-failure counts. This is measurable progress by the currently deployed worker, but it is not evidence that the PR's exact timestamp fingerprint verifier is live.
+- Production still has 673,783 retained historical candle rows at the 07:40 UTC snapshot, zero running scheduler jobs, and no `paper_backfill_checkpoints` table. The production schema remains unchanged.
+- PR #224 remains open, mergeable, unmerged, and undeployed. Its latest source-code validation is still the successful CI/schema rehearsal on code commit `f1586ac97ed753eb9f2867ecfefe28d92b256819`; subsequent commits are documentation-only. CI reported 535 passed, 8 skipped, Ruff clean, and no recurrence of the earlier aiosqlite warning.
+
+**Interpretation:** the legacy scheduler is gradually repairing the reset-era missing cells by re-fetching older tasks after their retry interval. This reduces the immediate gap but does not remove the need for exact timestamp-set verification: completion status and count-level logs remain insufficient to certify the persisted timestamp set. Continue read-only monitoring; merge/deploy still requires explicit approval.
