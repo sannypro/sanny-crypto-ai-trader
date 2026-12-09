@@ -572,3 +572,19 @@ This read-only snapshot supersedes the 07:06 UTC coverage counts above; the rese
 - PR #224 remains open, mergeable, unmerged, and undeployed. Production `paper_backfill_checkpoints` remains absent. No production data, schema, scheduler settings, cron cadence, or runtime configuration was changed. Paper mode remains enabled and live trading remains disabled.
 
 **Acceptance remains open:** the next safe gate is explicit approval to merge/deploy the additive checkpoint verifier, followed by production exact-timestamp reconciliation and recovery measurement. Until then, continue read-only monitoring; do not merge, deploy, or change production state.
+
+
+### Bitbank source-boundary evidence check — 2026-12-09
+
+Reviewed Bitbank's current official public API documentation and pair catalogue while investigating the remaining empty history cells.
+
+- The documented public candlestick endpoint is `GET /{pair}/candlestick/{candle-type}/{YYYY}`; for `1min`, `5min`, and `15min`, the date parameter is `YYYYMMDD`. The documented response includes OHLCV values and Unix-millisecond candle timestamps.
+- The official pair catalogue exposes an `Order suspended flag (delisted)` for each pair. This is useful current pair-status evidence, but it is not a historical listing-start date.
+- The reviewed public documentation does **not** specify a per-pair first-available candle date, a historical retention boundary, or a guarantee that a successful empty response means the pair never traded on that date. Direct requests to the public API endpoint were not accessible through the documentation retrieval channel, so no live endpoint response is claimed here.
+- Therefore, neither an empty local day nor an ambiguous HTTP/API error is sufficient to classify a pair/date as permanently unavailable. Keep those tasks retryable/unverified unless a pair-specific authoritative source or an actual validated endpoint response establishes the boundary.
+
+Sources:
+- Bitbank official public API documentation: https://github.com/bitbankinc/bitbank-api-docs/blob/master/public-api.md
+- Bitbank official pair catalogue: https://github.com/bitbankinc/bitbank-api-docs/blob/master/pairs.md
+
+No production requests, data, schema, scheduler state, or configuration were changed during this documentation review.
