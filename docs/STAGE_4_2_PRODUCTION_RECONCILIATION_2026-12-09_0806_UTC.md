@@ -146,3 +146,22 @@ Render application logs clarify the recent worker behavior:
 This evidence shows the legacy worker can recover some completed-but-empty tasks when the bounded readiness scan rediscovers them, but the remaining seven are not yet reconciled and scan sampling has not produced a retry for them in the observed 08:40 cycle. It is not a retry-fairness acceptance pass. PR #224 remains open/unmerged and the production checkpoint table remains absent; exact timestamp-fingerprint verification is still not deployed.
 
 No production data/schema/config/scheduler edits, merge, or deployment were made. Paper-only mode remains; `LIVE_TRADING_ENABLED=false`. Existing Cloudflare R2 remains the planned Stage 4.3 archive target.
+
+
+## Follow-up read-only production snapshot — 2026-12-09 09:03 UTC
+
+The nine-day candle grid now reports **1,160 full / 1 empty / 0 partial** cells out of 1,161, or **99.9% nominal row-count coverage**. The only remaining empty cell is:
+
+| Pair | UTC date | Interval | Persisted / expected |
+|---|---|---|---:|
+| mona_jpy | 2026-12-07 | 15min | 0 / 96 |
+
+The six prior `cyber_jpy` and `dai_jpy` empty cells now meet their nominal expected row counts. Their scheduler rows were retried at approximately 08:55 UTC and are marked completed with no error. The earlier `xym_jpy` gaps also remain full. These are row-count observations only; exact timestamp-set equality is still not certified.
+
+Supabase historical-backfill cron job 1 remains active at `*/5 * * * *`. Runs 868–871 (08:45, 08:50, 08:55, and 09:00 UTC) all report `succeeded`. Production still has no `public.paper_backfill_checkpoints` table, and PR #224 remains open/unmerged; Stage 4.2 is therefore not accepted.
+
+### Separate paper-entry scheduler observation
+
+A read-only query found the `autonomous-paper-entry` scheduler row in `running` state with a start timestamp of 09:03:00.172 UTC. The latest Render deployment remains commit `563465595a132f02c92abf9eaeafb29dd9e4ea18`, whose message says scheduled paper cycles are paused. The Render environment-variable inventory includes the paper-entry and trading-mode controls, but the inventory API exposes key names only, not values. A Render log at 09:03:07 reports a paper-entry news refresh completed with one failed source; this alone does not prove an order attempt. Read-only counts since the scheduler row's 09:03 start found zero new paper orders, fills, ledger entries, or paper-entry decision-audit rows. The row's running state is being treated as an unresolved runtime-status discrepancy, not as evidence of trading activity. No scheduler cancellation or configuration change was made.
+
+No production data, schema, scheduler, deployment, or trading configuration was changed. No order was placed. Keep live trading disabled and do not infer the separate paper-entry scheduler's effective enablement from the variable-name inventory alone. Cloudflare R2 remains the existing planned Stage 4.3 archive target.
