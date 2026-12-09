@@ -37,6 +37,15 @@ class Settings(BaseSettings):
     bitbank_request_timeout_seconds: float = Field(default=8.0, gt=0, le=60)
     bitbank_max_retries: int = Field(default=2, ge=0, le=5)
     database_url: str = "sqlite+aiosqlite:///./sanny_crypto_market.db"
+    r2_archive_enabled: bool = False
+    r2_account_id: str | None = None
+    r2_access_key_id: SecretStr | None = None
+    r2_secret_access_key: SecretStr | None = None
+    r2_bucket_name: str | None = None
+    r2_endpoint_url: str | None = None
+    r2_prefix: str = Field(default="market-events/v1", max_length=240)
+    r2_export_page_size: int = Field(default=500, ge=1, le=1000)
+    r2_export_statement_timeout_ms: int = Field(default=15000, ge=1000, le=120000)
     market_data_stream_enabled: bool = False
     market_data_pairs: str = "btc_jpy,eth_jpy,xrp_jpy"
     market_data_candle_refresh_enabled: bool = False
@@ -89,6 +98,41 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr | None = None
     openrouter_model: str = "openrouter/free"
     ai_provider_timeout_seconds: float = Field(default=35.0, gt=0, le=90)
+
+    @property
+    def r2_effective_endpoint_url(self) -> str | None:
+        if self.r2_endpoint_url and self.r2_endpoint_url.strip():
+            return self.r2_endpoint_url.strip().rstrip("/")
+        if self.r2_account_id and self.r2_account_id.strip():
+            return f"https://{self.r2_account_id.strip()}.r2.cloudflarestorage.com"
+        return None
+
+    @model_validator(mode="after")
+    def validate_r2_archive_configuration(self) -> "Settings":
+        prefix = self.r2_prefix.strip("/")
+        if prefix and any(part in {"", ".", ".."} for part in prefix.split("/")):
+            raise ValueError("R2_PREFIX must contain safe, non-empty path segments.")
+        if self.r2_archive_enabled:
+            required = {
+                "R2_ACCOUNT_ID": self.r2_account_id,
+                "R2_ACCESS_KEY_ID": (
+                    self.r2_access_key_id.get_secret_value()
+                    if self.r2_access_key_id else ""
+                ),
+                "R2_SECRET_ACCESS_KEY": (
+                    self.r2_secret_access_key.get_secret_value()
+                    if self.r2_secret_access_key else ""
+                ),
+                "R2_BUCKET_NAME": self.r2_bucket_name,
+                "R2_ENDPOINT_URL": self.r2_effective_endpoint_url,
+            }
+            missing = [name for name, value in required.items() if not value or not str(value).strip()]
+            if missing:
+                raise ValueError(
+                    "R2 archive is enabled but required configuration is missing: "
+                    + ", ".join(missing)
+                )
+        return self
 
     @model_validator(mode="after")
     def prevent_unapproved_live_mode(self) -> "Settings":

@@ -2,11 +2,12 @@
 
 import logging
 import time
+from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from collections import Counter
 from typing import Any
 
-from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, event as sqlalchemy_event, func, or_, select, text
+from sqlalchemy import BigInteger, Column, Index, JSON, MetaData, String, Table, cast, event as sqlalchemy_event, func, or_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import distinct_on, insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -1073,6 +1074,203 @@ class SQLAlchemyMarketEventRepository:
             persisted.add(int(row["event_timestamp_ms"]))
         self._record_read_timing(method, read_started, rows=len(rows))
         return persisted
+
+
+    async def list_historical_candle_archive_page(
+        self,
+        *,
+        pair: str,
+        interval: str,
+        start_timestamp_ms: int,
+        end_timestamp_ms: int,
+        limit: int = 500,
+        cursor: tuple[int, int, str] | None = None,
+        statement_timeout_ms: int = CANDLE_COVERAGE_QUERY_TIMEOUT_MS,
+    ) -> list[NormalizedMarketEvent]:
+        """Return a bounded keyset page of every historical REST candle revision.
+
+        Unlike the strategy history readers, this archive query deliberately does
+        not collapse revisions: every source event is preserved in the archive.
+        Ordering is stable and cursor-safe across timestamp/received_at/event_id.
+        """
+        normalized_pair = pair.strip().lower()
+        if not normalized_pair or len(normalized_pair) > 40:
+            raise ValueError("Archive pair is invalid.")
+        if interval not in {"1min", "5min", "15min"}:
+            raise ValueError("Unsupported archive candle interval.")
+        if start_timestamp_ms < 0 or end_timestamp_ms <= start_timestamp_ms:
+            raise ValueError("Archive UTC timestamp range is invalid.")
+        if not 1 <= limit <= 1000:
+            raise ValueError("Archive page limit must be between 1 and 1000.")
+        if not 1 <= statement_timeout_ms <= 120000:
+            raise ValueError("Archive statement timeout must be between 1 and 120000 ms.")
+        if cursor is not None:
+            if (
+                len(cursor) != 3
+                or int(cursor[0]) < start_timestamp_ms
+                or int(cursor[0]) >= end_timestamp_ms
+                or int(cursor[1]) < 0
+                or not str(cursor[2])
+            ):
+                raise ValueError("Archive cursor is invalid.")
+
+        filters = [
+            market_events.c.exchange == "bitbank",
+            market_events.c.pair == normalized_pair,
+            market_events.c.event_type == "candle",
+            market_events.c.source == "rest_historical",
+            market_events.c.payload["interval"].as_string() == interval,
+            market_events.c.event_timestamp_ms >= start_timestamp_ms,
+            market_events.c.event_timestamp_ms < end_timestamp_ms,
+        ]
+        statement = select(market_events).where(*filters)
+        if cursor is not None:
+            statement = statement.where(
+                tuple_(
+                    market_events.c.event_timestamp_ms,
+                    market_events.c.received_at_ms,
+                    market_events.c.event_id,
+                ) > tuple_(int(cursor[0]), int(cursor[1]), str(cursor[2]))
+            )
+        statement = statement.order_by(
+            market_events.c.event_timestamp_ms.asc(),
+            market_events.c.received_at_ms.asc(),
+            market_events.c.event_id.asc(),
+        ).limit(limit)
+
+        method = "list_historical_candle_archive_page"
+        read_started = time.perf_counter()
+        try:
+            async with self._timed_read_connection(
+                method, transactional=True
+            ) as connection:
+                if self.engine.dialect.name == "postgresql":
+                    # One page is a read-only, bounded snapshot. SET TRANSACTION must
+                    # precede the statement-timeout query so the transaction stays read-only.
+                    await self._execute_read_statement(
+                        method, connection, text("SET TRANSACTION READ ONLY")
+                    )
+                    await self._set_read_statement_timeout(
+                        method, connection, statement_timeout_ms
+                    )
+                rows = await self._execute_read_rows(method, connection, statement)
+                events = [
+                    NormalizedMarketEvent.model_validate(dict(row))
+                    for row in rows
+                ]
+        except Exception as exc:
+            self._record_read_timing(method, read_started, error=exc)
+            raise
+        self._record_read_timing(method, read_started, rows=len(rows))
+        return events
+
+
+
+    async def list_historical_candle_archive_inventory(
+        self,
+        *,
+        start_timestamp_ms: int,
+        end_timestamp_ms: int,
+        pair: str | None = None,
+        limit: int = 1000,
+        statement_timeout_ms: int = CANDLE_COVERAGE_QUERY_TIMEOUT_MS,
+    ) -> list[dict[str, Any]]:
+        """Return a bounded read-only partition inventory for the initial R2 scope.
+
+        The payload byte estimate is the UTF-8-ish textual representation length
+        of the JSON payload in the database. It is not a compressed object-size
+        prediction and is used only for capacity planning.
+        """
+        day_ms = 86_400_000
+        if start_timestamp_ms < 0 or end_timestamp_ms <= start_timestamp_ms:
+            raise ValueError("Archive inventory timestamp range is invalid.")
+        if end_timestamp_ms - start_timestamp_ms > 31 * day_ms:
+            raise ValueError("Archive inventory range cannot exceed 31 days.")
+        if not 1 <= limit <= 1000:
+            raise ValueError("Archive inventory limit must be between 1 and 1000.")
+        if not 1 <= statement_timeout_ms <= 120000:
+            raise ValueError("Archive inventory statement timeout is invalid.")
+        normalized_pair = pair.strip().lower() if pair else None
+        if normalized_pair is not None and (
+            not normalized_pair or len(normalized_pair) > 40
+        ):
+            raise ValueError("Archive inventory pair is invalid.")
+
+        interval_value = market_events.c.payload["interval"].as_string()
+        utc_day_bucket = func.floor(
+            market_events.c.event_timestamp_ms / day_ms
+        ).label("utc_day_bucket")
+        payload_bytes = func.sum(
+            func.length(cast(market_events.c.payload, String))
+        ).label("payload_text_bytes_estimate")
+        statement = (
+            select(
+                market_events.c.pair,
+                interval_value.label("interval"),
+                utc_day_bucket,
+                func.count().label("source_row_count"),
+                payload_bytes,
+            )
+            .where(
+                market_events.c.exchange == "bitbank",
+                market_events.c.event_type == "candle",
+                market_events.c.source == "rest_historical",
+                interval_value.in_(("1min", "5min", "15min")),
+                market_events.c.event_timestamp_ms >= start_timestamp_ms,
+                market_events.c.event_timestamp_ms < end_timestamp_ms,
+                *(
+                    [market_events.c.pair == normalized_pair]
+                    if normalized_pair is not None else []
+                ),
+            )
+            .group_by(
+                market_events.c.pair,
+                interval_value,
+                utc_day_bucket,
+            )
+            .order_by(
+                utc_day_bucket.asc(),
+                market_events.c.pair.asc(),
+                interval_value.asc(),
+            )
+            .limit(limit)
+        )
+        method = "list_historical_candle_archive_inventory"
+        read_started = time.perf_counter()
+        try:
+            async with self._timed_read_connection(
+                method, transactional=True
+            ) as connection:
+                if self.engine.dialect.name == "postgresql":
+                    await self._execute_read_statement(
+                        method, connection, text("SET TRANSACTION READ ONLY")
+                    )
+                    await self._set_read_statement_timeout(
+                        method, connection, statement_timeout_ms
+                    )
+                rows = await self._execute_read_rows(
+                    method, connection, statement, mappings=False
+                )
+        except Exception as exc:
+            self._record_read_timing(method, read_started, error=exc)
+            raise
+        inventory = [
+            {
+                "pair": str(row.pair),
+                "interval": str(row.interval),
+                "event_date_utc": datetime.fromtimestamp(
+                    int(row.utc_day_bucket) * day_ms / 1000,
+                    tz=timezone.utc,
+                ).date().isoformat(),
+                "source_row_count": int(row.source_row_count),
+                "payload_text_bytes_estimate": int(
+                    row.payload_text_bytes_estimate or 0
+                ),
+            }
+            for row in rows
+        ]
+        self._record_read_timing(method, read_started, rows=len(rows))
+        return inventory
 
     async def close(self) -> None:
         if self._pool_event_target is not None:

@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from sanny_crypto.analysis.service import TechnicalAnalysisService
 from sanny_crypto.api.analysis import router as analysis_router
+from sanny_crypto.api.archive import router as archive_router
 from sanny_crypto.api.backtest import router as backtest_router
 from sanny_crypto.api.bitbank_account import router as bitbank_account_router
 from sanny_crypto.api.health import router as health_router
@@ -556,6 +557,7 @@ def dashboard_tailwind_stylesheet():
     stylesheet = Path(__file__).parent / "static" / "dashboard_tailwind.css"
     return FileResponse(stylesheet, media_type="text/css", headers={"Cache-Control": "public, max-age=3600"})
 app.include_router(health_router, prefix=settings.api_prefix)
+app.include_router(archive_router, prefix=settings.api_prefix)
 app.include_router(bitbank_account_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(market_data_router, prefix=settings.api_prefix)
