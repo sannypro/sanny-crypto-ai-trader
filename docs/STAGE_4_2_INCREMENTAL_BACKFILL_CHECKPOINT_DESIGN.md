@@ -511,3 +511,36 @@ Render logs contain eight additional completed cycles from 02:30:28 through 03:0
 This confirms continuing bounded throughput under the deployed five-minute trigger. It does not resolve the 729 empty daily cells or prove all-pair fairness: the deployed worker predates PR #224's pending-task age and bounded task-key telemetry, and the logs do not identify which of those empty pair/date/timeframe cells were visited in these cycles. Do not infer that 96 attempted tasks equal 96 distinct or newly completed historical days; retries and previously completed tasks are possible.
 
 No cron cadence, task budget, production data, schema, or runtime configuration was changed by this observation. The checkpoint implementation and fairness telemetry remain unmerged and undeployed.
+
+
+### Correction: event-table reset explains most apparent empty historical cells — 2026-12-09 03:17 UTC
+
+A follow-up read-only comparison materially changes the interpretation of the 03:06 snapshot above. The earlier report correctly counted current UTC-day candle rows, but it did not account for the recent reset of the `market_events` table.
+
+Across every currently present `market_events` source/type, the earliest `received_at_ms` is clustered at 2026-12-08 23:05 UTC:
+- ticker / socketio: 23:05:05.044
+- trade / socketio: 23:05:27.997
+- candle / aggregated_trade: 23:05:34.001
+- candle / rest_historical: 23:05:45.051
+
+No currently retained market event row predates this cluster. This is strong evidence that the market-event data was cleared/reset at approximately 23:05 UTC on 2026-12-08 and then began repopulating. The exact actor, SQL operation, and mechanism are not recorded in the retained rows, so this document does not attribute the reset to a person or a particular command.
+
+A fresh join of the same 43-pair × 9-day × 3-interval grid to scheduler state found 1,161 cells:
+- 705 cells currently empty, all with scheduler tasks whose last completion timestamp predates the 23:05 UTC event-table reset.
+- 456 cells currently non-empty, all with scheduler tasks whose last completion timestamp is at or after the reset.
+- 0 empty cells with a post-reset completion timestamp; 0 empty cells without a scheduler row.
+
+A fresh exact daily coverage aggregation at 03:17 UTC gives:
+
+| Interval | Expected cells | Full UTC days | Empty UTC days | Partial/gapped |
+|---|---:|---:|---:|---:|
+| 1min | 387 | 155 | 232 | 0 |
+| 5min | 387 | 152 | 235 | 0 |
+| 15min | 387 | 149 | 238 | 0 |
+| **Total** | **1,161** | **456** | **705** | **0** |
+
+**Revised interpretation:** the 705 empty cells are explained by historical market-event rows no longer being present after the apparent table reset, while their scheduler metadata survived. They are not evidence that Bitbank returned empty history, that 705 tasks failed, or that the backfill worker permanently skipped those dates. The earlier statement that all 729 empty cells represented an unresolved source-provenance gap is superseded. The 03:06 snapshot's 432 full / 729 empty counts were a point-in-time pre-repopulation snapshot; the later 03:17 snapshot is now the current one.
+
+This also explains why scheduler completion cannot certify the *current* state of the event table: scheduler job rows survived while the corresponding market-event rows did not. A safe post-reset acceptance process must compare retained scheduler metadata to actual exact timestamp membership and re-fetch missing rows; it must not assume that a pre-reset `completed` state still means data is present. PR #224's exact timestamp-set checkpoint verifier helps prevent false skips when checkpoint rows exist, but its acceptance must still be tested against a table-reset scenario and legacy completed scheduler rows without valid checkpoints.
+
+No production rows, schema, cron configuration, cadence, or runtime settings were changed by these read-only checks. Paper mode remains enabled and live trading remains disabled.
