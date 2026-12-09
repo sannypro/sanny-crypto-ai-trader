@@ -394,3 +394,9 @@ The bounded metrics are also included in the existing authenticated-trigger cycl
 
 
 The background-cycle completion log now emits the same bounded fairness counters and a JSON-encoded sample capped at five task keys. This makes the metrics available in Render logs as well as the cycle status endpoint. The historical-age field is deliberately named to avoid implying queue-wait age; true enqueue time is not stored in the existing scheduler schema.
+
+
+Exact-head validation for fairness telemetry — 2026-12-09 00:02 UTC:
+- Code/test head `4242bb135a404eeaea9159dd9ac3cdbe5b3a26bf`: Ruff clean; **534 passed, 8 skipped**.
+- All seven required workflows passed on that exact head: CI, Stage 4.2 PostgreSQL Checkpoint Schema Rehearsal, Stage 3.2 Activity Analytics, Risk Snapshot, Performance Summary, Secret history audit, and Dashboard Tailwind build.
+- This validates the bounded counters, status API allowlist, and worker completion log format in CI. It does not establish production fairness because Supabase cron job 1 remains inactive; no production deployment or scheduler change was performed.
