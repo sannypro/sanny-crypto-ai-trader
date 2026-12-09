@@ -380,11 +380,11 @@ Added observational fields to the resumable backfill cycle summary:
 - pending task count before claims;
 - never-attempted task count;
 - retry-eligible count using the same 15-minute retry cooldown, five-minute abandoned-running recovery threshold, and interrupted-state exception as the claim path;
-- cooldown-deferred estimate;
+- not-yet-claimable retry estimate;
 - oldest pending historical task date/UTC-midnight age (explicitly **not** queue wait age);
 - oldest pending stable task key and a maximum-five-key sample in the existing deterministic task priority order;
 - existing `unvisited_tasks` continues to report work left after the bounded task budget is reached.
 
-The telemetry is calculated from the already-fetched scheduler snapshot before execution. It does not make additional database calls, change task sorting, alter claim decisions, or increase the 12-task deployed endpoint budget. The key sample is bounded to five entries; it contains stable pair/date/timeframe task identifiers only, not exchange payloads or credentials. Added a regression test with one never-attempted task, one retry-eligible task, and one cooldown-deferred task; it asserts counts, bounded task-key sample, budget-unvisited count, and that the never-attempted task remains first.
+The telemetry is calculated from the already-fetched scheduler snapshot before execution. It does not make additional database calls, change task sorting, alter claim decisions, or increase the 12-task deployed endpoint budget. The key sample is bounded to five entries; it contains stable pair/date/timeframe task identifiers only, not exchange payloads or credentials. Added a regression test with one never-attempted task, one retry-eligible task, and one retry-not-yet-claimable task; it asserts counts, bounded task-key sample, budget-unvisited count, and that the never-attempted task remains first.
 
 This is an isolated code/test change on PR #224. It is not yet accepted until exact-head Ruff, full test suite, and all required workflows pass. Production scheduler job 1 remains inactive, so this telemetry cannot yet produce live fairness evidence. PR remains open/unmerged; no production change, merge, deployment, or R2 operation occurred.
