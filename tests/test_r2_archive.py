@@ -1,5 +1,6 @@
 import gzip
 import hashlib
+import io
 import json
 from datetime import datetime, timezone
 
@@ -10,8 +11,10 @@ from pydantic import SecretStr
 
 from sanny_crypto.api import archive as archive_api
 from sanny_crypto.archive.r2 import (
+    R2ConfigurationError,
     R2ObjectStore,
     R2VerificationError,
+    create_r2_archive_store,
     build_archive_batch,
 )
 from sanny_crypto.config import Settings
@@ -63,6 +66,11 @@ def test_r2_endpoint_is_derived_from_account_id_when_not_overridden():
     assert settings.r2_effective_endpoint_url == "https://abc123.r2.cloudflarestorage.com"
 
 
+def test_export_store_factory_refuses_to_create_client_while_archive_is_disabled():
+    with pytest.raises(R2ConfigurationError, match="disabled"):
+        create_r2_archive_store(Settings(_env_file=None))
+
+
 def test_archive_batch_is_canonical_content_addressed_and_preserves_revisions():
     first = _candle(timestamp=1_800_000_000_000, received=1_800_000_000_020)
     older_revision = _candle(timestamp=1_800_000_000_000, received=1_800_000_000_010)
@@ -111,10 +119,11 @@ def test_archive_batch_rejects_mixed_partition_and_wrong_source():
 
 
 class FakeS3Client:
-    def __init__(self, *, corrupt_data_head=False):
+    def __init__(self, *, corrupt_data_head=False, corrupt_data_readback=False):
         self.objects = {}
         self.calls = []
         self.corrupt_data_head = corrupt_data_head
+        self.corrupt_data_readback = corrupt_data_readback
 
     def put_object(self, **kwargs):
         self.calls.append(("put", kwargs["Key"]))
@@ -132,6 +141,13 @@ class FakeS3Client:
             length += 1
         return {"ContentLength": length, "Metadata": item["Metadata"]}
 
+    def get_object(self, *, Bucket, Key):
+        self.calls.append(("get", Key))
+        body = self.objects[Key]["Body"]
+        if self.corrupt_data_readback and Key.endswith(".jsonl.gz"):
+            body = body + b"corrupt"
+        return {"Body": io.BytesIO(body)}
+
 
 def test_r2_uploader_verifies_data_before_manifest_and_is_non_destructive():
     batch = build_archive_batch([_candle()])
@@ -142,8 +158,10 @@ def test_r2_uploader_verifies_data_before_manifest_and_is_non_destructive():
     assert client.calls == [
         ("put", batch.object_key),
         ("head", batch.object_key),
+        ("get", batch.object_key),
         ("put", batch.manifest_key),
         ("head", batch.manifest_key),
+        ("get", batch.manifest_key),
     ]
     assert not any(call[0] == "delete" for call in client.calls)
 
@@ -154,6 +172,18 @@ def test_r2_uploader_does_not_publish_manifest_when_data_verification_fails():
     with pytest.raises(R2VerificationError):
         R2ObjectStore(client, "archive-bucket").upload_batch(batch)
     assert client.calls == [("put", batch.object_key), ("head", batch.object_key)]
+
+
+def test_r2_uploader_does_not_publish_manifest_when_readback_hash_mismatches():
+    batch = build_archive_batch([_candle()])
+    client = FakeS3Client(corrupt_data_readback=True)
+    with pytest.raises(R2VerificationError, match="SHA-256 read-back"):
+        R2ObjectStore(client, "archive-bucket").upload_batch(batch)
+    assert client.calls == [
+        ("put", batch.object_key),
+        ("head", batch.object_key),
+        ("get", batch.object_key),
+    ]
 
 
 def test_r2_probe_endpoint_requires_operator_auth_and_returns_no_credentials(monkeypatch):
