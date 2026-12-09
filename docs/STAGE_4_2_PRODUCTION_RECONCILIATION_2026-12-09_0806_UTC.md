@@ -100,3 +100,35 @@ Supabase cron job 1 remains active at `*/5 * * * *`. Its eight most recent recor
 The latest PR #224 head remains documentation-only relative to the validated code change. All seven workflows fetched for the validated code commit `0e10b2e4c54391b3bd5d253c98ebae43bcd9c361` completed successfully; the latest head `e36c5aa9977cf07881e91995c6e6be609915ae40` also has seven successful workflow runs. The checkpoint table is still absent in production, so exact fingerprint verification remains undeployed.
 
 No production writes, schema changes, scheduler edits, merges, or deployments were performed in this follow-up. Paper mode remains the only permitted trading mode and live trading stays disabled. Cloudflare R2 remains the existing planned archive target; no new archive service is required.
+
+
+## Follow-up read-only production snapshot — 2026-12-09 08:35 UTC
+
+A fresh read-only recount of the same 43-pair × 3-interval × 9-day horizon (1,161 cells) found:
+
+| Status | Cells |
+|---|---:|
+| Full nominal daily timestamp count | 1,154 |
+| Partial | 0 |
+| Empty | 7 |
+| Total | 1,161 |
+
+Nominal row-count coverage is **99.4%**. Compared with 08:30 UTC, three previously empty cells now meet their expected daily row counts; this is a net snapshot improvement, not attribution to a particular cron run. No partial cells were observed. This remains a count-based indicator, not exact timestamp-set fingerprint acceptance.
+
+The seven remaining empty cells are all on 2026-12-07 and still have matching canonical scheduler rows marked `completed` with no error:
+
+| Pair | Interval | Persisted / expected |
+|---|---|---:|
+| cyber_jpy | 1min | 0 / 1,440 |
+| cyber_jpy | 5min | 0 / 288 |
+| cyber_jpy | 15min | 0 / 96 |
+| dai_jpy | 1min | 0 / 1,440 |
+| dai_jpy | 5min | 0 / 288 |
+| dai_jpy | 15min | 0 / 96 |
+| mona_jpy | 15min | 0 / 96 |
+
+The earlier xym_jpy 2026-12-07 three-interval gap is now full by nominal row count. No claim is made about the exact timestamp sequence for those newly full cells.
+
+Supabase cron job 1 remains active at `*/5 * * * *`; the 08:35:00 UTC invocation (run 866) succeeded. PR #224 remains open and unmerged, and `public.paper_backfill_checkpoints` remains absent from production. Therefore the deployed worker still lacks the exact timestamp-fingerprint verification needed for Stage 4.2 acceptance.
+
+No production data, schema, scheduler, deployment, or trading configuration was changed. Keep paper-only operation; `LIVE_TRADING_ENABLED=false`. Cloudflare R2 remains the planned existing archive target for Stage 4.3.
