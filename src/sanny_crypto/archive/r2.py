@@ -8,7 +8,6 @@ import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urlparse
 
 from sanny_crypto.market_data.models import NormalizedMarketEvent
 
@@ -165,8 +164,14 @@ def build_archive_batch(
     )
 
 
-def create_r2_s3_client(settings):
-    """Create an AWS SDK S3 client for Cloudflare R2 without exposing credentials."""
+def create_r2_s3_client(settings, *, allow_probe: bool = False):
+    """Create an AWS SDK S3 client for Cloudflare R2 without exposing credentials.
+
+    Object export clients are fail-closed while R2_ARCHIVE_ENABLED is false.
+    A read-only connection probe may explicitly bypass that export gate.
+    """
+    if not settings.r2_archive_enabled and not allow_probe:
+        raise R2ConfigurationError("R2 archive export is disabled.")
     access_key = (
         settings.r2_access_key_id.get_secret_value()
         if settings.r2_access_key_id else ""
@@ -279,8 +284,16 @@ class R2ObjectStore:
         }
 
 
+def create_r2_archive_store(settings) -> R2ObjectStore:
+    """Create an export-capable store only after the explicit archive enable gate."""
+    if not settings.r2_archive_enabled:
+        raise R2ConfigurationError("R2 archive export is disabled.")
+    client = create_r2_s3_client(settings)
+    return R2ObjectStore(client, settings.r2_bucket_name)
+
+
 def probe_r2_bucket(settings, *, client=None) -> dict[str, Any]:
     """Perform a non-mutating authenticated bucket-list check."""
     if client is None:
-        client = create_r2_s3_client(settings)
+        client = create_r2_s3_client(settings, allow_probe=True)
     return R2ObjectStore(client, settings.r2_bucket_name).probe_bucket_access()
