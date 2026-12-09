@@ -276,6 +276,7 @@ async def run_resumable_backfill_tasks(
     aggregate["never_attempted_tasks"] = sum(
         1 for item in pending_tasks if not item[0]
     )
+
     def retry_is_claimable(item) -> bool:
         last_started_at_ms = item[1]
         if not item[0] or now_ms < last_started_at_ms:
