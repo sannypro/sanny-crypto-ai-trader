@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 from typing import Any
 
 from sanny_crypto.market_data.models import NormalizedMarketEvent
@@ -323,6 +324,74 @@ def create_r2_archive_store(settings) -> R2ObjectStore:
     client = create_r2_s3_client(settings)
     return R2ObjectStore(client, settings.r2_bucket_name)
 
+
+
+
+async def export_historical_candle_partition_page(
+    settings,
+    repository,
+    *,
+    event_date_utc: str,
+    pair: str,
+    interval: str,
+    cursor: tuple[int, int, str] | None = None,
+    store: R2ObjectStore | None = None,
+) -> dict[str, Any]:
+    """Export one explicitly requested, bounded UTC partition page.
+
+    This helper is intentionally not scheduled or exposed as an HTTP write route.
+    It refuses to run unless R2_ARCHIVE_ENABLED is explicitly true.
+    """
+    if not settings.r2_archive_enabled:
+        raise R2ConfigurationError("R2 archive export is disabled.")
+    try:
+        partition_date = date.fromisoformat(event_date_utc)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Archive event date must use YYYY-MM-DD.") from exc
+    if partition_date.isoformat() != event_date_utc:
+        raise ValueError("Archive event date must use YYYY-MM-DD.")
+    if interval not in {"1min", "5min", "15min"}:
+        raise ValueError("Archive interval is unsupported.")
+    normalized_pair = pair.strip().lower()
+    if not normalized_pair or len(normalized_pair) > 40:
+        raise ValueError("Archive pair is invalid.")
+
+    start = datetime.combine(partition_date, time.min, tzinfo=timezone.utc)
+    end = datetime.combine(
+        partition_date.fromordinal(partition_date.toordinal() + 1),
+        time.min,
+        tzinfo=timezone.utc,
+    )
+    start_ms = int(start.timestamp() * 1000)
+    end_ms = int(end.timestamp() * 1000)
+    events = await repository.list_historical_candle_archive_page(
+        pair=normalized_pair,
+        interval=interval,
+        start_timestamp_ms=start_ms,
+        end_timestamp_ms=end_ms,
+        limit=settings.r2_export_page_size,
+        cursor=cursor,
+        statement_timeout_ms=settings.r2_export_statement_timeout_ms,
+    )
+    if not events:
+        return {"status": "empty", "row_count": 0, "next_cursor": None}
+
+    batch = build_archive_batch(events, prefix=settings.r2_prefix)
+    active_store = store or create_r2_archive_store(settings)
+    uploaded = await asyncio.to_thread(active_store.upload_batch, batch)
+    last = events[-1]
+    next_cursor = None
+    if len(events) == settings.r2_export_page_size:
+        next_cursor = {
+            "event_timestamp_ms": last.event_timestamp_ms,
+            "received_at_ms": last.received_at_ms,
+            "event_id": last.event_id,
+        }
+    return {
+        **uploaded,
+        "row_count": batch.row_count,
+        "next_cursor": next_cursor,
+    }
 
 def probe_r2_bucket(settings, *, client=None) -> dict[str, Any]:
     """Perform a non-mutating authenticated bucket-list check."""
