@@ -314,3 +314,77 @@ def test_r2_batch_rejects_payload_partition_mismatch():
     })
     with pytest.raises(ValueError, match="outside its declared partition"):
         build_archive_batch([invalid])
+
+def test_r2_archive_inventory_is_authenticated_and_never_contacts_r2():
+    token = "archive-inventory-test-token-long-enough"
+    app = FastAPI()
+    app.include_router(archive_api.router, prefix="/api/v1")
+    app.state.settings = Settings(
+        _env_file=None,
+        backfill_admin_token=SecretStr(token),
+    )
+
+    class FakeRepository:
+        def __init__(self):
+            self.kwargs = None
+
+        async def list_historical_candle_archive_inventory(self, **kwargs):
+            self.kwargs = kwargs
+            return [
+                {
+                    "pair": "btc_jpy",
+                    "interval": "1min",
+                    "event_date_utc": "2026-12-01",
+                    "source_row_count": 12,
+                    "payload_text_bytes_estimate": 2400,
+                }
+            ]
+
+    repository = FakeRepository()
+    app.state.market_event_repository = repository
+    client = TestClient(app)
+
+    unauthenticated = client.get(
+        "/api/v1/archive/r2/inventory",
+        params={
+            "start_date_utc": "2026-12-01",
+            "end_date_utc_exclusive": "2026-12-02",
+        },
+    )
+    assert unauthenticated.status_code == 401
+
+    response = client.get(
+        "/api/v1/archive/r2/inventory",
+        params={
+            "start_date_utc": "2026-12-01",
+            "end_date_utc_exclusive": "2026-12-02",
+            "pair": "BTC_JPY",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "dry_run"
+    assert response.json()["r2_contacted"] is False
+    assert response.json()["source_row_count"] == 12
+    assert repository.kwargs["pair"] == "BTC_JPY"
+
+
+def test_r2_archive_inventory_rejects_more_than_31_days():
+    token = "archive-inventory-test-token-long-enough"
+    app = FastAPI()
+    app.include_router(archive_api.router, prefix="/api/v1")
+    app.state.settings = Settings(
+        _env_file=None,
+        backfill_admin_token=SecretStr(token),
+    )
+    client = TestClient(app)
+    response = client.get(
+        "/api/v1/archive/r2/inventory",
+        params={
+            "start_date_utc": "2026-12-01",
+            "end_date_utc_exclusive": "2027-01-02",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 422
+
