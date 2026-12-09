@@ -206,3 +206,16 @@ A read-only query of the exact nine-day scheduler-key horizon (43 pairs × 9 dat
 Supabase pg_cron job 1 remains active at `*/5 * * * *`. Its latest 12 recorded invocations (08:30 through 09:25 UTC) all report `succeeded`. This confirms current horizon backlog is zero and the five-minute trigger is continuing. It does **not** constitute a sustained fairness stress test under a non-empty retry backlog; the live horizon currently has no pending tasks to exercise that condition.
 
 No production scheduler, database, or trading settings were changed. PR #224 remains open/unmerged and its production checkpoint table remains absent. Stage 4.2 still requires explicit approval/deployment of the verifier followed by post-deploy checks; do not treat the present clean snapshot as a reason to bypass that gate.
+
+
+## Stage 4.2 code-path review — 2026-12-09 09:26 UTC
+
+Reviewed the current PR #224 patch for checkpoint verification, retry fairness, and schema rehearsal without merging or deploying.
+
+- Completed tasks are skipped only when a version-1 checkpoint exists and the persisted timestamp membership matches both expected count and SHA-256 digest. Legacy completed tasks without a checkpoint remain pending for source reconciliation.
+- Checkpoint reads are batched by at most three pairs; a SQLAlchemy failure in a membership batch causes those tasks to be revalidated rather than treated as verified.
+- After source response validation and ingestion, the worker reads back persisted timestamps. It marks the task completed only when the exact expected timestamp set is present; count-only fallback fails closed. The fingerprint is written only after that read-back.
+- Pending tasks sort never-attempted work first, then previously attempted work by oldest start timestamp, with stable task-order tie-breaking. The patch also records pending count, never-attempted count, retry-eligible/not-yet-claimable counts, oldest pending age/key, and a bounded key sample. These diagnostics are observational and do not alter the task budget.
+- The readiness scanner uses a deterministic rotating batch of four pairs from the sorted history universe per five-minute cycle. For 43 candidates, the batch start advances by four positions each cycle; the sequence spans the full universe rather than repeatedly selecting only the first four. A live backlog stress test is still needed to validate end-to-end fairness under failures and source delays.
+- The PostgreSQL schema rehearsal uses a disposable PostgreSQL 16 service and checks RLS, grants, restart/idempotency, and storage growth. It is not a staging/production rehearsal.
+- The PR patch review found no reason to change production state during this audit. No merge, deployment, scheduler/configuration change, data write, or deletion was performed. PR #224 remains open/unmerged; explicit merge/deployment approval is still required.
