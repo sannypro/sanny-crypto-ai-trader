@@ -165,3 +165,18 @@ Supabase historical-backfill cron job 1 remains active at `*/5 * * * *`. Runs 86
 A read-only query found the `autonomous-paper-entry` scheduler row in `running` state with a start timestamp of 09:03:00.172 UTC. The latest Render deployment remains commit `563465595a132f02c92abf9eaeafb29dd9e4ea18`, whose message says scheduled paper cycles are paused. The Render environment-variable inventory includes the paper-entry and trading-mode controls, but the inventory API exposes key names only, not values. A Render log at 09:03:07 reports a paper-entry news refresh completed with one failed source; this alone does not prove an order attempt. Read-only counts since the scheduler row's 09:03 start found zero new paper orders, fills, ledger entries, or paper-entry decision-audit rows. The row's running state is being treated as an unresolved runtime-status discrepancy, not as evidence of trading activity. No scheduler cancellation or configuration change was made.
 
 No production data, schema, scheduler, deployment, or trading configuration was changed. No order was placed. Keep live trading disabled and do not infer the separate paper-entry scheduler's effective enablement from the variable-name inventory alone. Cloudflare R2 remains the existing planned Stage 4.3 archive target.
+
+
+## Follow-up read-only production snapshot — 2026-12-09 09:19 UTC
+
+The nine-day historical-candle grid was re-counted across 43 pairs × 3 intervals × 9 UTC dates (1,161 cells). The result is **1,161 full / 0 empty / 0 partial** by nominal daily timestamp count. This is 100% nominal row-count coverage, not exact timestamp-fingerprint acceptance: a full count alone cannot prove that every expected timestamp is present.
+
+The final previously empty cell, `mona_jpy` / 2026-12-07 / `15min`, was retried by its canonical scheduler task at 09:10:00.686 UTC and completed at 09:10:00.687 UTC with no error. A direct read-only candle query confirmed **96 rows and 96 distinct timestamps**, spanning the expected UTC day. Thus the last known empty cell is now full by count and uniqueness.
+
+Supabase pg_cron job 1, `sanny-crypto-historical-backfill`, remains active on `*/5 * * * *`. Production still has no `public.paper_backfill_checkpoints` table. PR #224 remains open and unmerged, so the exact timestamp-fingerprint verifier has not been deployed and Stage 4.2 is not accepted.
+
+### Autonomous paper-entry status reconciliation
+
+The `autonomous-paper-entry` scheduler row that was observed running at 09:03 UTC has since completed: `last_state=no_trade`, started 09:03:00.172 UTC, completed 09:07:00.742 UTC, with no recorded error. Since that start timestamp, read-only counts show zero new paper orders, zero fills, and zero ledger entries; one paper-entry decision-audit row was generated. This is consistent with a completed no-trade evaluation, not evidence of an executed order. No scheduler/configuration change was made.
+
+No production data, schema, scheduler settings, deployment, or trading configuration was changed. The audit was read-only. Maintain paper-only operation and keep `LIVE_TRADING_ENABLED=false`. Cloudflare R2 remains the existing planned Stage 4.3 archive target; no additional archive service is needed.
