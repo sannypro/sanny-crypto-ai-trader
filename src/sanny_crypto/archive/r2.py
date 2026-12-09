@@ -251,6 +251,22 @@ class R2ObjectStore:
             or data_metadata.get("sha256") != batch.sha256
         ):
             raise R2VerificationError("Uploaded archive data object failed HEAD verification.")
+        data_readback = self.client.get_object(
+            Bucket=self.bucket_name,
+            Key=batch.object_key,
+        )
+        data_stream = data_readback["Body"]
+        try:
+            retrieved_data = data_stream.read()
+        finally:
+            close = getattr(data_stream, "close", None)
+            if callable(close):
+                close()
+        if (
+            len(retrieved_data) != len(batch.compressed_body)
+            or hashlib.sha256(retrieved_data).hexdigest() != batch.sha256
+        ):
+            raise R2VerificationError("Uploaded archive data object failed SHA-256 read-back.")
 
         manifest_sha = hashlib.sha256(batch.manifest_body).hexdigest()
         self.client.put_object(
@@ -273,6 +289,22 @@ class R2ObjectStore:
             or manifest_metadata.get("sha256") != manifest_sha
         ):
             raise R2VerificationError("Uploaded archive manifest failed HEAD verification.")
+        manifest_readback = self.client.get_object(
+            Bucket=self.bucket_name,
+            Key=batch.manifest_key,
+        )
+        manifest_stream = manifest_readback["Body"]
+        try:
+            retrieved_manifest = manifest_stream.read()
+        finally:
+            close = getattr(manifest_stream, "close", None)
+            if callable(close):
+                close()
+        if (
+            len(retrieved_manifest) != len(batch.manifest_body)
+            or hashlib.sha256(retrieved_manifest).hexdigest() != manifest_sha
+        ):
+            raise R2VerificationError("Uploaded archive manifest failed SHA-256 read-back.")
         return {
             "status": "verified",
             "bucket": self.bucket_name,
