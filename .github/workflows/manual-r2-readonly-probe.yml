@@ -1,0 +1,40 @@
+name: Manual R2 read-only probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-r2-read-only-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Validate required secret without displaying it
+        env:
+          BACKFILL_ADMIN_TOKEN: ${{ secrets.BACKFILL_ADMIN_TOKEN }}
+        run: |
+          if [ -z "$BACKFILL_ADMIN_TOKEN" ]; then
+            echo "::error::Repository Actions secret BACKFILL_ADMIN_TOKEN is not configured."
+            exit 1
+          fi
+
+      - name: Run authenticated read-only R2 bucket probe
+        env:
+          BACKFILL_ADMIN_TOKEN: ${{ secrets.BACKFILL_ADMIN_TOKEN }}
+          ARCHIVE_API_URL: https://sanny-crypto-ai-trader.onrender.com/api/v1/archive/r2/probe
+        run: |
+          set +x
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --connect-timeout 10 \
+            --max-time 45 \
+            --header "Authorization: Bearer $BACKFILL_ADMIN_TOKEN" \
+            --header "Accept: application/json" \
+            "$ARCHIVE_API_URL"
+          printf '\\n'
