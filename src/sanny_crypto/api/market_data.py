@@ -313,6 +313,13 @@ async def historical_backfill_cycle_status(request: Request) -> dict:
         "tasks_skipped_completed",
         "budget_exhausted",
         "unvisited_tasks",
+        "pending_tasks_before_cycle",
+        "never_attempted_tasks",
+        "retry_eligible_tasks",
+        "retry_not_yet_claimable_tasks",
+        "oldest_pending_task_historical_age_ms",
+        "oldest_pending_task_key",
+        "pending_task_key_sample",
     )
     safe_summary = (
         {key: summary[key] for key in summary_fields if key in summary}
