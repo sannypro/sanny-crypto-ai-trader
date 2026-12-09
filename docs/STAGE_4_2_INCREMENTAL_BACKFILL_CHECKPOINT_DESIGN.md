@@ -484,3 +484,19 @@ The 729 empty cells are pair/date/timeframe combinations with no qualifying pers
 
 
 **Follow-up on the empty-cell task records (same 03:06 UTC read-only session):** all 729 empty cells join to scheduler rows still marked `completed`, and all 729 have no `last_error` text. By interval: 239 empty 1m cells, 243 empty 5m cells, and 247 empty 15m cells. Their scheduler completion timestamps are populated. The current scheduler schema therefore does not retain a reason that explains these empty historical days. This strengthens the audit finding that the legacy task state is insufficient for provenance; it does not establish that the exchange returned an empty response. Do not convert these records into terminal unavailable states without source evidence.
+
+
+The same daily grid was grouped by pair to measure days with all three timeframes fully present. Across the nine-day window, only 2 pairs have 8 complete multi-timeframe days; 16 pairs have only 1 complete multi-timeframe day:
+
+| Complete 1m+5m+15m days | Pair count | Pairs |
+|---:|---:|---|
+| 8 | 2 | `ltc_jpy`, `pol_jpy` |
+| 7 | 3 | `link_jpy`, `mana_jpy`, `sol_jpy` |
+| 6 | 5 | `avax_jpy`, `btc_jpy`, `doge_jpy`, `eth_jpy`, `render_jpy` |
+| 5 | 5 | `ada_jpy`, `arb_jpy`, `bcc_jpy`, `sky_jpy`, `xrp_jpy` |
+| 4 | 2 | `flr_jpy`, `sui_jpy` |
+| 3 | 2 | `boba_jpy`, `dai_jpy` |
+| 2 | 8 | `astr_jpy`, `klay_jpy`, `lpt_jpy`, `mona_jpy`, `oas_jpy`, `omg_jpy`, `qtum_jpy`, `sand_jpy` |
+| 1 | 16 | `ape_jpy`, `atom_jpy`, `axs_jpy`, `bat_jpy`, `bnb_jpy`, `chz_jpy`, `cyber_jpy`, `dot_jpy`, `gala_jpy`, `grt_jpy`, `imx_jpy`, `mask_jpy`, `op_jpy`, `trx_jpy`, `xlm_jpy`, `xym_jpy` |
+
+This distribution is a hot-table snapshot, not a proof of listing dates or exchange retention. It does show that “all 43 pairs have some candles” is materially weaker than “all 43 pairs have the required nine-day multi-timeframe history.” Keep the latter acceptance gate open.
