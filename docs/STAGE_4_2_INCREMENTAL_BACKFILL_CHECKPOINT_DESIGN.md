@@ -400,3 +400,16 @@ Exact-head validation for fairness telemetry — 2026-12-09 00:02 UTC:
 - Code/test head `4242bb135a404eeaea9159dd9ac3cdbe5b3a26bf`: Ruff clean; **534 passed, 8 skipped**.
 - All seven required workflows passed on that exact head: CI, Stage 4.2 PostgreSQL Checkpoint Schema Rehearsal, Stage 3.2 Activity Analytics, Risk Snapshot, Performance Summary, Secret history audit, and Dashboard Tailwind build.
 - This validates the bounded counters, status API allowlist, and worker completion log format in CI. It does not establish production fairness because Supabase cron job 1 remains inactive; no production deployment or scheduler change was performed.
+
+
+### Correction and extended production backfill observation — 2026-12-09 02:13 UTC
+
+This section supersedes the earlier point-in-time statements that pg_cron job 1 was inactive and production fairness observation was blocked. Those earlier observations were accurate for their query times, but a fresh read-only check at 02:13 UTC now reports job 1 configured as `*/5 * * * *` with `active=true`.
+
+- Supabase `cron.job_run_details` records 18 consecutive successful runs, IDs 771–788, from 00:45 through 02:10 UTC at five-minute cadence.
+- Render recorded 18 corresponding completed backfill cycles from 00:47:13 through 02:12:31 UTC. Every cycle accepted the deployed `max_tasks=12` argument and reported 12 tasks attempted / 12 completed, with zero partial, failed, or deferred tasks. Every readiness scan reported zero query failures and zero unfinished-task recoveries. Each cycle exhausted its 12-task budget.
+- Paginated task-level Render logs returned exactly 216 completion records across 28 distinct pairs and seven UTC dates (2026-11-30 through 2026-12-08). Aggregate candle counts were 134,016 received, 131,901 accepted, 2,115 duplicates, zero rejected, and 134,016 persisted.
+- The per-cycle summaries also show completed-task skips increasing during the observation window (up to 29 in one cycle), while the worker continued attempting and completing 12 other tasks per cycle. This is useful evidence of actual backlog throughput, but the log sample does not expose enqueue timestamps or exact pending-task age.
+- Pair coverage is not yet uniform: only 28 of the 43-pair history universe appear in this task-log window, with different task counts by pair. This is not enough to declare starvation or fairness failure, but it means sustained all-pair fairness is not yet demonstrated.
+
+**Interpretation and boundary:** the observed production worker predates PR #224's exact timestamp fingerprint checkpoint implementation and bounded fairness telemetry. The 216 successful task logs establish throughput and ingestion outcomes only; they do not prove exact persisted timestamp-set verification, historical completeness for every pair/date, or retry fairness. The telemetry fields added to PR #224 are not present in these deployed logs because the PR remains unmerged and undeployed. Continue read-only monitoring and isolated deterministic regression work; do not alter cron cadence/budget, merge, deploy, or modify production data/schema without separate approval. No production mutation occurred during this observation.
