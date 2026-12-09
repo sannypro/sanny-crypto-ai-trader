@@ -413,3 +413,21 @@ This section supersedes the earlier point-in-time statements that pg_cron job 1 
 - Pair coverage is not yet uniform: only 28 of the 43-pair history universe appear in this task-log window, with different task counts by pair. This is not enough to declare starvation or fairness failure, but it means sustained all-pair fairness is not yet demonstrated.
 
 **Interpretation and boundary:** the observed production worker predates PR #224's exact timestamp fingerprint checkpoint implementation and bounded fairness telemetry. The 216 successful task logs establish throughput and ingestion outcomes only; they do not prove exact persisted timestamp-set verification, historical completeness for every pair/date, or retry fairness. The telemetry fields added to PR #224 are not present in these deployed logs because the PR remains unmerged and undeployed. Continue read-only monitoring and isolated deterministic regression work; do not alter cron cadence/budget, merge, deploy, or modify production data/schema without separate approval. No production mutation occurred during this observation.
+
+
+### Read-only first-persisted-candle boundary snapshot — 2026-12-09 02:20 UTC
+
+A grouped read-only query of `public.market_events` for `exchange='bitbank'` and `event_type='candle'`, grouped by pair and payload interval, found the following earliest currently stored event timestamps:
+
+| Interval | Earliest stored event (UTC) | Pairs | Raw event rows in those groups |
+|---|---|---:|---:|
+| 1min | 2026-11-30 00:00 | 19 | 121,262 |
+| 1min | 2026-12-08 00:00 | 24 | 37,947 |
+| 5min | 2026-11-30 00:00 | 19 | 23,556 |
+| 5min | 2026-12-08 00:00 | 24 | 7,549 |
+| 15min | 2026-11-30 00:00 | 17 | 7,240 |
+| 15min | 2026-12-08 00:00 | 26 | 2,707 |
+
+This is a snapshot of the earliest event timestamps currently persisted in the hot event table, not a Bitbank listing-start or retention catalogue. It does not prove that the exchange did not publish earlier candles, that the first stored date is complete, or that the later-starting pairs are newly listed. The grouping does not apply the checkpoint reader's exact closed-candle/source/timestamp-set verification, and raw event row counts may include repeated event timestamps or multiple sources. Do not classify a pair as permanently unavailable from this snapshot.
+
+**Follow-up:** pair-specific availability still needs authoritative listing/retention evidence or a separately approved, bounded historical source probe with exact-date semantics. No production data, schema, scheduler, or runtime configuration was changed by this read-only query.
