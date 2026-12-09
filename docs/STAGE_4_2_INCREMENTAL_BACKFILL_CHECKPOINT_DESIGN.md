@@ -544,3 +544,17 @@ A fresh exact daily coverage aggregation at 03:17 UTC gives:
 This also explains why scheduler completion cannot certify the *current* state of the event table: scheduler job rows survived while the corresponding market-event rows did not. A safe post-reset acceptance process must compare retained scheduler metadata to actual exact timestamp membership and re-fetch missing rows; it must not assume that a pre-reset `completed` state still means data is present. PR #224's exact timestamp-set checkpoint verifier helps prevent false skips when checkpoint rows exist, but its acceptance must still be tested against a table-reset scenario and legacy completed scheduler rows without valid checkpoints.
 
 No production rows, schema, cron configuration, cadence, or runtime settings were changed by these read-only checks. Paper mode remains enabled and live trading remains disabled.
+
+
+### Superseding post-reset production reconciliation — 2026-12-09 07:06 UTC
+
+This observation supersedes the 03:17 UTC point-in-time counts above; the 03:17 interpretation of the reset itself remains unchanged.
+
+- The active production pg_cron job continued at five-minute cadence. Its latest 12 recorded invocations (06:10–07:05 UTC) all succeeded.
+- Render recorded 13 completed cycles from 06:00–07:02 UTC: 12 cycles completed 12 tasks each and one completed 11; all had zero partial, failed, or deferred tasks. A further 07:05 cycle had started before the observation cutoff.
+- Task-level logs from 06:00–07:05 UTC contained 158 successful completion records across 30 distinct pairs. Each record had matching received/persisted counts (1,440 for 1m, 288 for 5m, or 96 for 15m as applicable). This is count-level evidence from the pre-PR worker, not exact timestamp-set verification.
+- The refreshed nine-day grid now contains 1,007 full cells and 154 empty cells, with zero partial/gapped non-empty cells: 339/387 full for 1m, 337/387 for 5m, and 331/387 for 15m. The preceding snapshot had 1,004 full / 157 empty, so three additional cells became populated.
+- All 154 remaining empty cells still join to scheduler rows marked completed before the approximately 23:05 UTC market-event reset. All 1,007 populated cells have post-reset completion timestamps. No running historical task remained at the final read.
+- The remaining empty cells are concentrated in a smaller set of pairs/dates (for example, op_jpy has 24 empty cells and xym_jpy has 12 in this horizon); this is a backlog distribution, not evidence of permanent exchange unavailability. Pair eligibility and authoritative listing/retention boundaries are still not established by these counts.
+
+**Acceptance remains open:** the production legacy worker is making measurable progress, but its matching received/persisted counts cannot certify exact timestamp membership. The PR's fingerprint-based skip verification and bounded pending-task telemetry are still unmerged and undeployed. Continue read-only observation and isolated validation; do not alter production cron cadence/budget, schema, data, or live-trading settings without separate approval.
