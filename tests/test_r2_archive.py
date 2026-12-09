@@ -310,7 +310,7 @@ def test_r2_config_prefix_rejects_parent_path_segments():
 def test_r2_batch_rejects_payload_partition_mismatch():
     item = _candle()
     invalid = item.model_copy(update={
-        "payload": {**item.payload, "interval": "5min"},
+        "payload": {**item.payload, "pair": "eth_jpy"},
     })
     with pytest.raises(ValueError, match="outside its declared partition"):
         build_archive_batch([invalid])
