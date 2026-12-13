@@ -1,13 +1,7 @@
 name: Crypto paper scheduler
 
 on:
-  # The periodic schedule is intentionally paused while historical data is cleared.
-  # Manual runs remain available through workflow_dispatch.
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/runtime-validation-trigger"
+  # Automatic triggers are paused; manual runs remain available.
   workflow_dispatch:
 
 permissions:
